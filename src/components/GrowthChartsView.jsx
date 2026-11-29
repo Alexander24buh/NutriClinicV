@@ -307,7 +307,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
           </div>
 
           {/* 3 Grupos de Tablas Oficiales en Tarjetas Organizadas */}
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {GROWTH_CHARTS_CATALOG.map(group => {
               const isGroupSuggested = suggested.groupId === group.groupId;
               return (

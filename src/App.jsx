@@ -949,7 +949,7 @@ const sanitizeNumInput = (raw, allowSigned = false) => {
   return norm;
 };
 
-function In({ path, unit, num: isNum, signed, type, className = '', placeholder }) {
+function In({ path, unit, num: isNum, signed, type, className = '', placeholder, inputMode }) {
   const { p, set } = useCtx();
   const v = getIn(p, path);
   const allowSigned = Boolean(signed || path === 'req.ajuste');
@@ -975,7 +975,7 @@ function In({ path, unit, num: isNum, signed, type, className = '', placeholder 
         value={v ?? ''}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
-        inputMode={isNum ? 'decimal' : undefined}
+        inputMode={inputMode || (isNum ? 'decimal' : undefined)}
         type={type === 'date' ? 'date' : isNum && !allowSigned ? 'number' : 'text'}
         min={isNum && !allowSigned ? '0' : undefined}
         step={isNum && !allowSigned ? 'any' : undefined}
@@ -1294,9 +1294,9 @@ function TabPaciente({ removeP }) {
             <Field label="No. de expediente"><In path="gen.expediente" /></Field>
             <Field label="Servicio / Unidad hospitalaria"><In path="gen.servicio" placeholder="Ej. Medicina Interna, Cirugía..." /></Field>
             <div className="grid grid-cols-3 gap-2">
-              <Field label="No. Cama"><In path="gen.cama" placeholder="12" /></Field>
-              <Field label="DEIH"><In path="gen.deih" placeholder="4°" hint="Días Estancia Hosp." /></Field>
-              <Field label="Día Evol."><In path="gen.diaEvolucion" placeholder="6°" /></Field>
+              <Field label="No. Cama"><In path="gen.cama" inputMode="numeric" placeholder="12" /></Field>
+              <Field label="DEIH"><In path="gen.deih" inputMode="numeric" placeholder="4°" hint="Días Estancia Hosp." /></Field>
+              <Field label="Día Evol."><In path="gen.diaEvolucion" inputMode="numeric" placeholder="6°" /></Field>
             </div>
             <Field label="Responsable de la nota" className="sm:col-span-2"><In path="gen.responsable" placeholder="Lic. / Nutricionista Clínico" /></Field>
             <Field label="Diagnóstico médico" className="sm:col-span-2"><In path="gen.dx" /></Field>
