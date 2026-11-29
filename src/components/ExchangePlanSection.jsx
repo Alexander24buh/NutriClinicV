@@ -66,6 +66,7 @@ function splitExchanges(total, weights, allowHalf = false) {
 
 export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
   const [variantIdx, setVariantIdx] = useState(0);
+  const [mobileMealIdx, setMobileMealIdx] = useState(0);
   const [costLevel, setCostLevel] = useState(p.plan?.costLevel || 'regular');
   const [showCatalog, setShowCatalog] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -1096,7 +1097,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         </div>
 
         {/* TABLA 1: CÁLCULO DE INTERCAMBIOS PASO A PASO (IDÉNTICA AL EXCEL) */}
-        <div className="table-responsive">
+        {/* Vista Escritorio y Tablet */}
+        <div className="hidden sm:block table-responsive">
           <table className="tbl" style={{ minWidth: '50rem' }}>
             <thead>
               <tr className="bg-sunken">
@@ -1311,6 +1313,59 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             </tfoot>
           </table>
         </div>
+
+        {/* VISTA MÓVIL (sm:hidden): Tarjetas de Intercambio por Paso sin desbordamiento */}
+        <div className="sm:hidden space-y-3 mt-3">
+          {[
+            { step: 1, title: 'Paso 1: Lácteos, Vegetales y Frutas' },
+            { step: 2, title: 'Paso 2: Almidones / Harinas' },
+            { step: 3, title: 'Paso 3: Carnes y Sustitutos Proteicos' },
+            { step: 4, title: 'Paso 4: Grasas y Azúcares' }
+          ].map(st => {
+            const groups = EXCHANGE_GROUPS.filter(g => g.step === st.step);
+            return (
+              <div key={st.step} className="p-3 bg-surface-alt/70 border border-line rounded-xl">
+                <div className="text-xs font-bold text-ink uppercase tracking-wider mb-2">{st.title}</div>
+                <div className="space-y-2">
+                  {groups.map(g => {
+                    const row = excelCalc.byGroup[g.k];
+                    return (
+                      <div key={g.k} className="p-2.5 bg-surface border border-line rounded-lg shadow-2xs">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="font-semibold text-xs text-ink">{g.n}</span>
+                          <span className="text-[10px] text-muted">{g.cho}C · {g.p}P · {g.l}G · {g.kcal} kcal/op</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <label className="text-[11px] text-muted">Intercambios:</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              className="inp inp-sm min-h-[44px] w-20 text-center font-bold"
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={getGroupTotalRaw(g.k)}
+                              onKeyDown={preventInvalidNumKeys}
+                              onChange={e => setGroupTotal(g.k, e.target.value)}
+                              aria-label={`Intercambios de ${g.n}`}
+                            />
+                          </div>
+                          <div className="text-right">
+                            <div className="text-xs font-bold text-brand">{row.nInt ? f0(row.kcal) : '0'} kcal</div>
+                            <div className="text-[10px] text-muted">
+                              {row.nInt ? `${f1(row.cho)}g C · ${f1(row.p)}g P · ${f1(row.l)}g G` : '0 g'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* 2. DISTRIBUCIÓN DE INTERCAMBIOS POR TIEMPOS DE COMIDA (TABLA DERECHA DEL EXCEL) */}
@@ -1368,7 +1423,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           </div>
         </div>
 
-        <div className="table-responsive">
+        {/* Vista Escritorio y Tablet */}
+        <div className="hidden sm:block table-responsive">
           <table className="tbl" style={{ minWidth: '64rem' }}>
             <thead>
               <tr className="bg-sunken">
@@ -1538,6 +1594,106 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </tr>
             </tfoot>
           </table>
+        </div>
+
+        {/* VISTA MÓVIL (sm:hidden): Selector de Tiempos de Comida en Tarjetas */}
+        <div className="sm:hidden space-y-3 mt-3">
+          {/* Selector de Tiempos de Comida en Móvil */}
+          <div className="flex overflow-x-auto gap-1.5 p-1 bg-sunken rounded-lg border border-line no-scrollbar">
+            {MEAL_TIMES.map((mt, idx) => {
+              const isSelected = (mobileMealIdx || 0) === idx;
+              return (
+                <button
+                  key={mt.k}
+                  type="button"
+                  className={`px-3 py-2 rounded-md text-xs font-bold whitespace-nowrap min-h-[44px] transition-all flex flex-col items-center justify-center ${
+                    isSelected
+                      ? 'bg-brand text-white shadow-xs'
+                      : 'text-ink bg-surface border border-line'
+                  }`}
+                  onClick={() => setMobileMealIdx(idx)}
+                >
+                  <span>{mt.n}</span>
+                  <span className="text-[9px] font-normal opacity-80">{f0(distCalc.mealKcals[idx])} kcal</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Información y distribución para el tiempo de comida activo */}
+          {(() => {
+            const curIdx = mobileMealIdx || 0;
+            const curMt = MEAL_TIMES[curIdx];
+            const curMeta = getMealTimeMeta(curMt);
+            const isSnack = curMt.k === 'c1' || curMt.k === 'c2';
+            return (
+              <div className="p-3 bg-surface-alt/70 border border-line rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-line">
+                  <div>
+                    <span className="font-bold text-xs text-ink">{curMt.n}</span>
+                    <span className="text-[11px] text-muted ml-1.5">Meta: {curMeta.rangeLabel}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`pill text-[10px] font-bold ${curMeta.isTargetMet ? 'ok' : 'warn'}`}>
+                      {f0(distCalc.mealKcals[curIdx])} kcal
+                    </span>
+                    {isSnack && (
+                      <button
+                        type="button"
+                        className="btn btn-2xs text-xs"
+                        onClick={() => handleToggleMeal(curMt.k)}
+                      >
+                        {curMeta.active ? '✕ Omitir' : '+ Activar'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Lista de alimentos para distribuir en este tiempo */}
+                <div className="space-y-2">
+                  {distCalc.rows.map(r => {
+                    const valStr = ((p.plan.eq && p.plan.eq[r.g.k]) || [])[curIdx] ?? '';
+                    const kcalVal = r.mealKcals[curIdx];
+                    const isPending = Math.abs(r.remainingInt) > 0.01;
+                    return (
+                      <div key={r.g.k} className="p-2.5 bg-surface border border-line rounded-lg flex items-center justify-between gap-3 shadow-2xs">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-ink truncate">{r.g.n}</div>
+                          <div className="text-[10px] text-muted">
+                            {r.targetInt > 0 ? (
+                              <span className={isPending ? 'text-warn font-semibold' : 'text-ok'}>
+                                {r.remainingInt === 0 ? 'Completado ✓' : `Pendiente: ${f1(r.remainingInt)} de ${r.targetInt}`}
+                              </span>
+                            ) : (
+                              'Sin intercambios asignados'
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            className="inp inp-sm min-h-[44px] w-20 text-center font-bold"
+                            inputMode="decimal"
+                            placeholder={curMeta.active ? "0" : "—"}
+                            disabled={!curMeta.active}
+                            value={curMeta.active ? valStr : ''}
+                            onKeyDown={preventInvalidNumKeys}
+                            onChange={e => set(`plan.eq.${r.g.k}.${curIdx}`, sanitizePositiveDecimal(e.target.value))}
+                            aria-label={`${r.g.n} en ${curMt.n}`}
+                          />
+                          <span className="num text-xs text-muted w-14 text-right">
+                            {curMeta.active && kcalVal > 0 ? `${f0(kcalVal)} kcal` : '0 kcal'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </section>
 
@@ -1713,14 +1869,14 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           <div>
             {/* Barra de Navegación por Días de la Semana */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 p-2 bg-sunken rounded-xl border border-line">
-              <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+              <div className="flex items-center gap-2 overflow-x-auto py-1 snap-x no-scrollbar">
                 {DAYS_OF_WEEK.map((d) => {
                   const isSelected = selectedDayKey === d.key;
                   return (
                     <button
                       key={d.key}
                       type="button"
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+                      className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap snap-start ${
                         isSelected
                           ? 'bg-brand text-white shadow-xs'
                           : 'bg-surface hover:bg-surface-alt border border-line text-ink'

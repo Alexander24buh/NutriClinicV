@@ -1161,6 +1161,14 @@ function Header({ tab, setTab, theme, toggleTheme, onOpenCloud, isCloudActive, s
           </div>
         </div>
 
+        {/* Micro-resumen clínico persistente en celular */}
+        <div className="sm:hidden flex items-center justify-between gap-1.5 py-1 px-1 border-t border-line/60 text-[11px] font-mono overflow-x-auto no-scrollbar bg-surface-alt/40">
+          <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">IMC {f1(c.imc)}</span>
+          <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">VCT {f0(c.vct)} kcal</span>
+          <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">Prot {c.macros ? f0(c.macros.p.g) : '—'} g</span>
+          {c.egfr != null && <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line">eGFR {f0(c.egfr)}</span>}
+        </div>
+
         <nav role="tablist" aria-label="Módulos" className="flex overflow-x-auto -mb-px">
           {TABS.map(([k, n], i) => (
             <button
@@ -1528,7 +1536,40 @@ function SubB() {
 
       <section className="card p-5">
         <h3 className="h3">Parámetros bioquímicos</h3>
-        <div className="table-responsive">
+        {/* Vista Móvil: Tarjetas apiladas ergonómicas sin desbordamiento horizontal */}
+        <div className="sm:hidden grid gap-2.5 mb-3">
+          {c.bio.map(b => (
+            <div key={b.k} className="p-3 bg-surface border border-line rounded-lg flex items-center justify-between gap-3 shadow-2xs">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-ink truncate">{b.n}</div>
+                <div className="text-[11px] text-muted">Ref: {b.ref} {b.u}</div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="w-20">
+                  <input
+                    id={'f-bio-m-' + b.k}
+                    type="number"
+                    min="0"
+                    step="any"
+                    className="inp num text-xs min-h-[44px] text-center"
+                    inputMode="decimal"
+                    placeholder="—"
+                    value={p.bio[b.k] ?? ''}
+                    onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                    onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
+                    aria-label={b.n}
+                  />
+                </div>
+                <div className="w-20 text-right">
+                  {b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-[11px]">Normal</span>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Vista Tablet y Escritorio: Tabla completa */}
+        <div className="hidden sm:block table-responsive">
           <table className="tbl" style={{ minWidth: '42rem' }}>
             <thead>
               <tr>
@@ -2362,9 +2403,19 @@ function TabPES() {
                   <span className="num text-muted text-sm">{i + 1}.</span>
                   <div className="min-w-0 text-sm"><PesLine it={it} /></div>
                 </div>
-                <div className="flex gap-2 mt-2 justify-end">
-                  <button className="btn btn-sm" onClick={() => edit(it)}>Editar</button>
-                  <button className="btn btn-sm btn-danger" onClick={() => remove(it.id)}>Quitar</button>
+                <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-line/60">
+                  <button type="button" className="btn btn-sm min-h-[36px]" onClick={() => edit(it)}>Editar diagnóstico</button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger min-h-[36px] text-danger hover:bg-danger/10 border-danger/30"
+                    onClick={() => {
+                      if (window.confirm('¿Desea quitar este diagnóstico PES del paciente?')) {
+                        remove(it.id);
+                      }
+                    }}
+                  >
+                    Quitar
+                  </button>
                 </div>
               </li>
             ))}
@@ -3205,6 +3256,7 @@ export default function App() {
   const [state, setState] = useState(loadState);
   const [tab, setTab] = useState('paciente');
   const [sub, setSub] = useState('A');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   });
@@ -3380,15 +3432,54 @@ export default function App() {
         onOpenNoteModal={() => setIsNoteModalOpen(true)}
       />
       <div className="print-layout mx-auto max-w-[1400px] px-4 sm:px-6 py-5 grid gap-5 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
-        <Sidebar
-          state={state}
-          setActive={setActive}
-          addP={addP}
-          onExportJson={handleExportJson}
-          onImportJson={handleImportJson}
-          onOpenCloud={() => setIsCloudOpen(true)}
-          isCloudActive={isCloudActive}
-        />
+        {/* En móvil / tablet: Barra colapsable de paciente activo para no tapar la consulta */}
+        <div className="lg:hidden no-print col-span-full">
+          <div className="card p-3 flex items-center justify-between gap-3 shadow-2xs">
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-brand shrink-0 animate-pulse" />
+              <div className="min-w-0">
+                <div className="text-[11px] text-muted">Paciente activo:</div>
+                <div className="font-bold text-ink text-sm truncate">{p.gen.nombre || 'Paciente sin nombre'}</div>
+                <div className="text-[11px] text-muted truncate">
+                  {[p.gen.expediente && `Exp: ${p.gen.expediente}`, p.gen.edad && `${p.gen.edad} a`, p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : ''].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm shrink-0 min-h-[44px] px-3 font-semibold text-brand border-brand/30"
+              onClick={() => setMobileSidebarOpen(v => !v)}
+            >
+              {mobileSidebarOpen ? 'Ocultar lista ▲' : 'Cambiar paciente ▾'}
+            </button>
+          </div>
+          {mobileSidebarOpen && (
+            <div className="mt-2.5">
+              <Sidebar
+                state={state}
+                setActive={id => { setActive(id); setMobileSidebarOpen(false); }}
+                addP={() => { addP(); setMobileSidebarOpen(false); }}
+                onExportJson={handleExportJson}
+                onImportJson={handleImportJson}
+                onOpenCloud={() => setIsCloudOpen(true)}
+                isCloudActive={isCloudActive}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* En escritorio: Barra lateral fija permanente */}
+        <div className="hidden lg:block">
+          <Sidebar
+            state={state}
+            setActive={setActive}
+            addP={addP}
+            onExportJson={handleExportJson}
+            onImportJson={handleImportJson}
+            onOpenCloud={() => setIsCloudOpen(true)}
+            isCloudActive={isCloudActive}
+          />
+        </div>
         <main className="min-w-0" key={p.id}>
           {tab === 'paciente' && <TabPaciente removeP={removeP} />}
           {tab === 'valoracion' && <TabValoracion sub={sub} setSub={setSub} />}
