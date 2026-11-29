@@ -379,6 +379,17 @@ textarea.inp {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.table-responsive::-webkit-scrollbar {
+  height: 6px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb {
+  background-color: var(--line);
+  border-radius: 3px;
 }
 
 .tbl {
@@ -418,14 +429,21 @@ textarea.inp {
   position: sticky;
   left: 0;
   background: var(--surface);
-  z-index: 2;
-  box-shadow: 1px 0 0 var(--line);
+  z-index: 5;
+  box-shadow: 2px 0 5px -1px rgba(0, 0, 0, 0.08);
+}
+
+.tbl thead th {
+  position: sticky;
+  top: 0;
+  background: var(--sunken);
+  z-index: 6;
 }
 
 .tbl thead .stick,
 .tbl tfoot .stick {
   background: var(--sunken);
-  z-index: 3;
+  z-index: 7;
 }
 
 .tbl tfoot td {

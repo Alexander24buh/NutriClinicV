@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback, useContext, createCon
 import {
   Plus, Trash2, Copy, Check as CheckIcon, Sun, Moon, Cloud, CloudOff,
   Download, Upload, Search, Database, AlertTriangle, RefreshCw, X, ExternalLink, Activity,
-  FileDown, Printer, CheckCircle2, FileText
+  FileDown, Printer, CheckCircle2, FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2
 } from 'lucide-react';
 import {
   getCloudConfig, saveCloudConfig, isCloudConfigured, testCloudConnection,
@@ -1101,13 +1101,44 @@ function SaveStatusBadge({ saveStatus, lastSavedAt, isCloudActive }) {
   );
 }
 
-function Header({ tab, setTab, theme, toggleTheme, onOpenCloud, isCloudActive, saveStatus, lastSavedAt, onOpenNoteModal }) {
+function Header({
+  tab,
+  setTab,
+  theme,
+  toggleTheme,
+  onOpenCloud,
+  isCloudActive,
+  saveStatus,
+  lastSavedAt,
+  onOpenNoteModal,
+  sidebarVisible,
+  toggleSidebar,
+  isWideMode,
+  toggleWideMode
+}) {
   const { p, c } = useCtx();
   return (
-    <header className="sticky z-30 bg-surface border-b border-line no-print" style={{ top: 'env(safe-area-inset-top, 0px)' }}>
-      <div className="mx-auto max-w-[1400px] px-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
+    <header
+      className="sticky top-0 z-40 bg-surface/95 backdrop-blur-md border-b border-line shadow-xs no-print transition-colors"
+      style={{ top: 0, paddingTop: 'env(safe-area-inset-top, 0px)' }}
+    >
+      <div className={`mx-auto ${isWideMode ? 'max-w-[1720px]' : 'max-w-[1440px]'} px-4 sm:px-6 transition-all duration-200`}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
           <div className="flex items-center gap-3 min-w-0">
+            {/* Botón para colapsar/expandir barra lateral de pacientes en escritorio */}
+            <button
+              type="button"
+              className={`btn btn-sm hidden lg:flex items-center gap-1.5 transition-colors ${
+                !sidebarVisible ? 'border-brand text-brand font-semibold bg-brand-soft/40 shadow-xs' : ''
+              }`}
+              onClick={toggleSidebar}
+              title={sidebarVisible ? "Ocultar barra lateral de pacientes (más espacio para tablas anchas)" : "Mostrar barra lateral de pacientes"}
+              aria-label="Alternar barra lateral"
+            >
+              {sidebarVisible ? <PanelLeftClose className="w-4 h-4 text-muted" /> : <PanelLeftOpen className="w-4 h-4 text-brand" />}
+              <span className="text-xs">{sidebarVisible ? 'Ocultar pacientes' : 'Ver pacientes'}</span>
+            </button>
+
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="brandname">NutriClínica</h1>
@@ -1120,8 +1151,8 @@ function Header({ tab, setTab, theme, toggleTheme, onOpenCloud, isCloudActive, s
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <div className="hidden sm:flex flex-wrap gap-x-5 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="hidden sm:flex flex-wrap gap-x-4 gap-y-1">
               <Stat label="IMC" value={f1(c.imc)} unit="kg/m²" />
               <Stat label="Cambio" value={c.cambio == null ? '—' : fs(-c.cambio)} unit="%" />
               <Stat label="GEB" value={f0(c.geb)} unit="kcal" />
@@ -1131,26 +1162,41 @@ function Header({ tab, setTab, theme, toggleTheme, onOpenCloud, isCloudActive, s
             </div>
 
             <div className="flex items-center gap-2">
+              {/* Botón de Modo Pantalla Ancha (Espacio extendido para tablas grandes) */}
               <button
-                className="btn btn-sm btn-primary text-xs flex items-center gap-1.5 shadow-sm"
+                type="button"
+                className={`btn btn-sm hidden md:flex items-center gap-1.5 transition-colors ${
+                  isWideMode ? 'border-brand text-brand font-semibold bg-brand-soft/40 shadow-xs' : ''
+                }`}
+                onClick={toggleWideMode}
+                title={isWideMode ? "Restaurar ancho estándar (1440px)" : "Modo expandido: Pantalla completa (1720px) para leer tablas anchas sin hacer zoom"}
+                aria-label="Alternar modo pantalla ancha"
+              >
+                {isWideMode ? <Minimize2 className="w-3.5 h-3.5 text-brand" /> : <Maximize2 className="w-3.5 h-3.5 text-muted" />}
+                <span className="text-xs hidden xl:inline">{isWideMode ? 'Ancho normal' : 'Pantalla ancha'}</span>
+              </button>
+
+              <button
+                className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[44px] px-3 touch-manipulation"
                 onClick={onOpenNoteModal}
                 title="Generar nota de atención nutricional hospitalaria editable en Word (.docx)"
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Generar nota nutricional</span>
+                <FileText className="w-4 h-4" />
+                <span className="hidden md:inline">Generar nota</span>
               </button>
 
               <button
-                className={`btn btn-sm ${isCloudActive ? 'border-brand text-brand' : ''}`}
+                className={`btn btn-sm min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 touch-manipulation ${isCloudActive ? 'border-brand text-brand' : ''}`}
                 onClick={onOpenCloud}
                 title="Configuración de base de datos en la nube (Supabase)"
+                aria-label="Configuración de base de datos en la nube"
               >
                 {isCloudActive ? <Cloud className="w-4 h-4 text-brand" /> : <CloudOff className="w-4 h-4 text-muted" />}
-                <span className="hidden md:inline">{isCloudActive ? 'Nube Conectada' : 'Nube'}</span>
+                <span className="hidden md:inline ml-1.5">{isCloudActive ? 'Nube Conectada' : 'Nube'}</span>
               </button>
 
               <button
-                className="btn btn-sm"
+                className="btn btn-sm min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 touch-manipulation"
                 onClick={toggleTheme}
                 title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
                 aria-label="Cambiar tema claro / oscuro"
@@ -3257,6 +3303,22 @@ export default function App() {
   const [tab, setTab] = useState('paciente');
   const [sub, setSub] = useState('A');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarVisible, setSidebarVisible] = useState(() => {
+    try {
+      const saved = localStorage.getItem('nutriclinica_sidebar_visible');
+      return saved !== null ? saved === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+  const [isWideMode, setIsWideMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('nutriclinica_wide_mode');
+      return saved !== null ? saved === 'true' : false;
+    } catch {
+      return false;
+    }
+  });
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   });
@@ -3265,6 +3327,22 @@ export default function App() {
   const [saveStatus, setSaveStatus] = useState('saved_local');
   const [lastSavedAt, setLastSavedAt] = useState(formatTimeHHMM);
   const isCloudActive = isCloudConfigured();
+
+  const toggleSidebar = () => {
+    setSidebarVisible(prev => {
+      const next = !prev;
+      try { localStorage.setItem('nutriclinica_sidebar_visible', String(next)); } catch {}
+      return next;
+    });
+  };
+
+  const toggleWideMode = () => {
+    setIsWideMode(prev => {
+      const next = !prev;
+      try { localStorage.setItem('nutriclinica_wide_mode', String(next)); } catch {}
+      return next;
+    });
+  };
 
   // Gestión del tema (Modo claro / oscuro)
   useEffect(() => {
@@ -3430,8 +3508,12 @@ export default function App() {
         saveStatus={saveStatus}
         lastSavedAt={lastSavedAt}
         onOpenNoteModal={() => setIsNoteModalOpen(true)}
+        sidebarVisible={sidebarVisible}
+        toggleSidebar={toggleSidebar}
+        isWideMode={isWideMode}
+        toggleWideMode={toggleWideMode}
       />
-      <div className="print-layout mx-auto max-w-[1400px] px-4 sm:px-6 py-5 grid gap-5 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+      <div className={`print-layout mx-auto ${isWideMode ? 'max-w-[1720px]' : 'max-w-[1440px]'} px-4 sm:px-6 py-5 grid gap-5 ${sidebarVisible ? 'lg:grid-cols-[16.5rem_minmax(0,1fr)]' : 'grid-cols-1'} transition-all duration-200`}>
         {/* En móvil / tablet: Barra colapsable de paciente activo para no tapar la consulta */}
         <div className="lg:hidden no-print col-span-full">
           <div className="card p-3 flex items-center justify-between gap-3 shadow-2xs">
@@ -3468,19 +3550,41 @@ export default function App() {
           )}
         </div>
 
-        {/* En escritorio: Barra lateral fija permanente */}
-        <div className="hidden lg:block">
-          <Sidebar
-            state={state}
-            setActive={setActive}
-            addP={addP}
-            onExportJson={handleExportJson}
-            onImportJson={handleImportJson}
-            onOpenCloud={() => setIsCloudOpen(true)}
-            isCloudActive={isCloudActive}
-          />
-        </div>
+        {/* En escritorio: Barra lateral fija adherente cuando está visible */}
+        {sidebarVisible && (
+          <div className="hidden lg:block sticky top-[4.5rem] self-start max-h-[calc(100vh-5.5rem)] overflow-y-auto pr-1">
+            <Sidebar
+              state={state}
+              setActive={setActive}
+              addP={addP}
+              onExportJson={handleExportJson}
+              onImportJson={handleImportJson}
+              onOpenCloud={() => setIsCloudOpen(true)}
+              isCloudActive={isCloudActive}
+            />
+          </div>
+        )}
+
         <main className="min-w-0" key={p.id}>
+          {/* Aviso discreto cuando la barra lateral está oculta en pantalla grande */}
+          {!sidebarVisible && (
+            <div className="hidden lg:flex items-center justify-between gap-3 p-2.5 mb-4 bg-surface border border-line rounded-xl shadow-2xs">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="w-2 h-2 rounded-full bg-brand animate-pulse" />
+                <span className="font-semibold text-muted">Paciente en consulta:</span>
+                <span className="font-bold text-ink">{p.gen.nombre || 'Paciente sin nombre'}</span>
+                <span className="text-muted">({[p.gen.expediente && `Exp: ${p.gen.expediente}`, p.gen.edad && `${p.gen.edad} a`, p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : ''].filter(Boolean).join(' · ')})</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost text-xs text-brand border border-brand/30 hover:bg-brand-soft/40 flex items-center gap-1.5 font-semibold"
+                onClick={toggleSidebar}
+              >
+                <PanelLeftOpen className="w-3.5 h-3.5" />
+                <span>Mostrar lista de pacientes</span>
+              </button>
+            </div>
+          )}
           {tab === 'paciente' && <TabPaciente removeP={removeP} />}
           {tab === 'valoracion' && <TabValoracion sub={sub} setSub={setSub} />}
           {tab === 'req' && <TabReq />}

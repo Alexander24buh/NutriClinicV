@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Calculator, Utensils, BookOpen, Sparkles, RefreshCw, Check, Search, ChevronDown, ChevronUp, ArrowRight, ShieldCheck, DollarSign, AlertCircle, Clock, Pill as PillIcon, Calendar, Download, ShoppingCart, Shuffle, FileText, CheckCircle2, ListOrdered, X, Bot, Lock, LogIn, LogOut, AlertTriangle
+  Calculator, Utensils, BookOpen, Sparkles, RefreshCw, Check, Search, ChevronDown, ChevronUp, ArrowRight, ShieldCheck, DollarSign, AlertCircle, Clock, Pill as PillIcon, Calendar, Download, ShoppingCart, Shuffle, FileText, CheckCircle2, ListOrdered, X, Bot, Lock, LogIn, LogOut, AlertTriangle, Table, LayoutGrid
 } from 'lucide-react';
 import {
   EXCHANGE_GROUPS, MEAL_TIMES, FOOD_EXCHANGE_CATALOG, generateMealMenuFromExchanges
@@ -67,6 +67,21 @@ function splitExchanges(total, weights, allowHalf = false) {
 export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
   const [variantIdx, setVariantIdx] = useState(0);
   const [mobileMealIdx, setMobileMealIdx] = useState(0);
+  const [distViewMode, setDistViewMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('nutriclinica_dist_view_mode');
+      if (saved) return saved;
+      return typeof window !== 'undefined' && window.innerWidth < 1024 ? 'cards' : 'matrix';
+    } catch {
+      return 'matrix';
+    }
+  }); // 'matrix' | 'cards'
+  const handleSetDistViewMode = (mode) => {
+    setDistViewMode(mode);
+    try {
+      localStorage.setItem('nutriclinica_dist_view_mode', mode);
+    } catch {}
+  };
   const [costLevel, setCostLevel] = useState(p.plan?.costLevel || 'regular');
   const [showCatalog, setShowCatalog] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -1423,9 +1438,191 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           </div>
         </div>
 
-        {/* Vista Escritorio y Tablet */}
-        <div className="hidden sm:block table-responsive">
-          <table className="tbl" style={{ minWidth: '64rem' }}>
+        {/* Selector de Modo de Visualización para Tablet y Escritorio */}
+        <div className="hidden sm:flex items-center justify-between gap-3 mb-3 p-2 bg-surface border border-line rounded-xl shadow-2xs">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-muted">Vista:</span>
+            <div className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
+              <button
+                type="button"
+                className={`px-3 py-1 text-xs rounded-md font-semibold transition-all flex items-center gap-1.5 ${
+                  distViewMode === 'matrix' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'
+                }`}
+                onClick={() => handleSetDistViewMode('matrix')}
+              >
+                <Table className="w-3.5 h-3.5" />
+                <span>Matriz Completa (Excel)</span>
+              </button>
+              <button
+                type="button"
+                className={`px-3 py-1 text-xs rounded-md font-semibold transition-all flex items-center gap-1.5 ${
+                  distViewMode === 'cards' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'
+                }`}
+                onClick={() => handleSetDistViewMode('cards')}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Por Tiempo de Comida (Sin scroll)</span>
+              </button>
+            </div>
+          </div>
+          <div className="text-[11px] text-muted flex items-center gap-1">
+            {distViewMode === 'matrix' ? (
+              <span>💡 Para ver todas las columnas con total holgura, activa <strong>"Pantalla ancha"</strong> o <strong>"Ocultar pacientes"</strong> en la cabecera superior.</span>
+            ) : (
+              <span>✓ Vista cómoda enfocada: distribuya los intercambios en cada tiempo con total amplitud sin reducir la pantalla.</span>
+            )}
+          </div>
+        </div>
+
+        {/* VISTA POR TIEMPOS DE COMIDA EN ESCRITORIO Y TABLET (Sin scroll horizontal) */}
+        {distViewMode === 'cards' && (
+          <div className="hidden sm:block space-y-4 mb-4">
+            {/* Selector interactivo de tiempos */}
+            <div className="grid grid-cols-5 gap-2.5">
+              {MEAL_TIMES.map((mt, idx) => {
+                const isSelected = (mobileMealIdx || 0) === idx;
+                const curMeta = getMealTimeMeta(mt);
+                const mealItem = distCalc.mealTotals[idx];
+                const kcalVal = mealItem?.kcal || 0;
+                const isSnack = mt.k === 'c1' || mt.k === 'c2';
+                const isInRange = Boolean(mealItem?.inRange);
+                return (
+                  <div
+                    key={mt.k}
+                    onClick={() => setMobileMealIdx(idx)}
+                    className={`p-3 rounded-xl border text-center cursor-pointer transition-all ${
+                      isSelected
+                        ? 'bg-brand text-white border-brand shadow-sm ring-2 ring-brand/30'
+                        : curMeta.active
+                        ? 'bg-surface hover:bg-surface-alt border-line text-ink'
+                        : 'bg-sunken border-line/60 text-muted opacity-70'
+                    }`}
+                  >
+                    <div className="font-bold text-xs truncate">{mt.n}</div>
+                    <div className={`text-[11px] font-mono mt-0.5 ${isSelected ? 'text-white/95' : 'text-muted'}`}>
+                      {f0(kcalVal)} kcal
+                    </div>
+                    <div className="mt-1 flex items-center justify-center gap-1">
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                        isSelected ? 'bg-white/20 text-white' : isInRange ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn'
+                      }`}>
+                        {isInRange ? '✓ ' : ''}{f1(mealItem?.pctVct || 0)}%
+                      </span>
+                    </div>
+                    {isSnack && (
+                      <button
+                        type="button"
+                        className={`mt-1.5 text-[10px] underline block mx-auto transition-colors ${
+                          isSelected ? 'text-white/80 hover:text-white' : 'text-brand hover:text-brand-dark'
+                        }`}
+                        onClick={(e) => { e.stopPropagation(); handleToggleMeal(mt.k); }}
+                      >
+                        {curMeta.active ? '✕ Omitir' : '+ Activar'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Contenido amplio y ergonómico del tiempo de comida activo */}
+            {(() => {
+              const curIdx = mobileMealIdx || 0;
+              const curMt = MEAL_TIMES[curIdx] || MEAL_TIMES[0];
+              const curMeta = getMealTimeMeta(curMt);
+              const curMeal = distCalc.mealTotals[curIdx];
+              const targetMinKcal = vctMeta > 0 ? Math.round((vctMeta * curMeta.minPct) / 100) : 0;
+              const targetMaxKcal = vctMeta > 0 ? Math.round((vctMeta * curMeta.maxPct) / 100) : 0;
+              const isMealInRange = Boolean(curMeal?.inRange);
+              return (
+                <div className="p-4 bg-surface border border-line rounded-xl space-y-4 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
+                    <div className="flex items-center gap-3">
+                      <span className="font-bold text-base text-ink">{curMt.n}</span>
+                      <span className="text-xs text-muted">
+                        Rango meta: <strong>{curMeta.rangeLabel}</strong> {targetMaxKcal > 0 ? `(${f0(targetMinKcal)} – ${f0(targetMaxKcal)} kcal)` : ''}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="text-xs text-muted">
+                        Aporte actual: <strong className="text-ink font-mono">{f0(curMeal?.kcal || 0)} kcal</strong> ({f1(curMeal?.pctVct || 0)}% del VCT)
+                      </div>
+                      <span className={`pill font-bold text-xs ${isMealInRange ? 'ok' : 'warn'}`}>
+                        {isMealInRange ? '✓ En rango meta' : 'Ajustar intercambios'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {distCalc.rows.map(r => {
+                      const valStr = ((p.plan.eq && p.plan.eq[r.g.k]) || [])[curIdx] ?? '';
+                      const kcalVal = r.mealKcals[curIdx];
+                      const isPending = Math.abs(r.remainingInt) > 0.01;
+                      return (
+                        <div key={r.g.k} className="p-3 bg-surface-alt/50 border border-line rounded-lg flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-ink truncate">{r.g.n}</div>
+                            <div className="text-[11px] text-muted">
+                              {r.targetInt > 0 ? (
+                                <span className={isPending ? 'text-warn font-semibold' : 'text-ok font-semibold'}>
+                                  {r.remainingInt === 0 ? '✓ Asignado' : `Resta: ${f1(r.remainingInt)} de ${r.targetInt}`}
+                                </span>
+                              ) : (
+                                '0 int. pautados'
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              className="inp inp-sm w-16 text-center font-bold text-xs"
+                              inputMode="decimal"
+                              placeholder={curMeta.active ? "0" : "—"}
+                              disabled={!curMeta.active}
+                              value={curMeta.active ? valStr : ''}
+                              onKeyDown={preventInvalidNumKeys}
+                              onChange={e => set(`plan.eq.${r.g.k}.${curIdx}`, sanitizePositiveDecimal(e.target.value))}
+                              aria-label={`${r.g.n} en ${curMt.n}`}
+                            />
+                            <span className="num text-[11px] text-muted w-14 text-right">
+                              {curMeta.active && kcalVal > 0 ? `${f0(kcalVal)} kcal` : '0 kcal'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Micro-resumen clínico de macronutrientes al pie del tiempo de comida */}
+                  <div className="pt-3 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                    <div className="font-mono flex items-center gap-2">
+                      <span className="font-semibold text-ink">Macronutrientes:</span>
+                      <span>CHO: <strong className="text-ink">{f1(curMeal?.cho || 0)} g</strong></span>
+                      <span>·</span>
+                      <span>Prot: <strong className="text-ink">{f1(curMeal?.p || 0)} g</strong></span>
+                      <span>·</span>
+                      <span>Grasas: <strong className="text-ink">{f1(curMeal?.l || 0)} g</strong></span>
+                    </div>
+                    <div className="text-[11px]">
+                      {isMealInRange ? (
+                        <span className="text-ok font-semibold">✓ Distribución calórica adecuada</span>
+                      ) : (
+                        <span className="text-warn font-semibold">Ajuste porciones para alcanzar el {curMeta.rangeLabel}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Vista Escritorio y Tablet: MATRIZ COMPLETA (Optimizada a 54rem con stick column firme) */}
+        {distViewMode === 'matrix' && (
+          <div className="hidden sm:block table-responsive">
+            <table className="tbl" style={{ minWidth: '54rem' }}>
             <thead>
               <tr className="bg-sunken">
                 <th className="stick" rowSpan={2}>Alimentos</th>
@@ -1595,6 +1792,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             </tfoot>
           </table>
         </div>
+      )}
 
         {/* VISTA MÓVIL (sm:hidden): Selector de Tiempos de Comida en Tarjetas */}
         <div className="sm:hidden space-y-3 mt-3">
@@ -1602,6 +1800,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           <div className="flex overflow-x-auto gap-1.5 p-1 bg-sunken rounded-lg border border-line no-scrollbar">
             {MEAL_TIMES.map((mt, idx) => {
               const isSelected = (mobileMealIdx || 0) === idx;
+              const mealKcal = distCalc.mealTotals[idx]?.kcal || 0;
               return (
                 <button
                   key={mt.k}
@@ -1614,7 +1813,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   onClick={() => setMobileMealIdx(idx)}
                 >
                   <span>{mt.n}</span>
-                  <span className="text-[9px] font-normal opacity-80">{f0(distCalc.mealKcals[idx])} kcal</span>
+                  <span className="text-[9px] font-normal opacity-80">{f0(mealKcal)} kcal</span>
                 </button>
               );
             })}
@@ -1623,24 +1822,31 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           {/* Información y distribución para el tiempo de comida activo */}
           {(() => {
             const curIdx = mobileMealIdx || 0;
-            const curMt = MEAL_TIMES[curIdx];
+            const curMt = MEAL_TIMES[curIdx] || MEAL_TIMES[0];
             const curMeta = getMealTimeMeta(curMt);
             const isSnack = curMt.k === 'c1' || curMt.k === 'c2';
+            const curMeal = distCalc.mealTotals[curIdx];
+            const curMealKcal = curMeal?.kcal || 0;
+            const isMealInRange = Boolean(curMeal?.inRange);
+            const targetMinKcal = vctMeta > 0 ? Math.round((vctMeta * curMeta.minPct) / 100) : 0;
+            const targetMaxKcal = vctMeta > 0 ? Math.round((vctMeta * curMeta.maxPct) / 100) : 0;
             return (
               <div className="p-3 bg-surface-alt/70 border border-line rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-line">
                   <div>
                     <span className="font-bold text-xs text-ink">{curMt.n}</span>
-                    <span className="text-[11px] text-muted ml-1.5">Meta: {curMeta.rangeLabel}</span>
+                    <span className="text-[11px] text-muted ml-1.5">
+                      Meta: {curMeta.rangeLabel} {targetMaxKcal > 0 ? `(${f0(targetMinKcal)}–${f0(targetMaxKcal)} kcal)` : ''}
+                    </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className={`pill text-[10px] font-bold ${curMeta.isTargetMet ? 'ok' : 'warn'}`}>
-                      {f0(distCalc.mealKcals[curIdx])} kcal
+                    <span className={`pill text-[10px] font-bold ${isMealInRange ? 'ok' : 'warn'}`}>
+                      {isMealInRange ? '✓ ' : ''}{f0(curMealKcal)} kcal
                     </span>
                     {isSnack && (
                       <button
                         type="button"
-                        className="btn btn-2xs text-xs"
+                        className="btn btn-xs min-h-[44px] px-3 text-xs font-semibold"
                         onClick={() => handleToggleMeal(curMt.k)}
                       >
                         {curMeta.active ? '✕ Omitir' : '+ Activar'}
@@ -1690,6 +1896,19 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Micro-resumen de macronutrientes en móvil */}
+                <div className="pt-2 border-t border-line/60 flex items-center justify-between text-[11px] text-muted font-mono">
+                  <span>CHO {f1(curMeal?.cho || 0)}g</span>
+                  <span>·</span>
+                  <span>Prot {f1(curMeal?.p || 0)}g</span>
+                  <span>·</span>
+                  <span>Grasa {f1(curMeal?.l || 0)}g</span>
+                  <span>·</span>
+                  <span className={`font-semibold ${isMealInRange ? 'text-ok' : 'text-warn'}`}>
+                    {f1(curMeal?.pctVct || 0)}% VCT
+                  </span>
                 </div>
               </div>
             );
