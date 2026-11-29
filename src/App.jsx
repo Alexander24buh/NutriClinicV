@@ -158,8 +158,8 @@ const DW = {
 
 function clasifIMC(imc, edad) {
   if (imc == null) return null;
-  if (edad != null && edad >= 65) {
-    if (imc < 23) return lv('warn', 'Bajo peso (adulto mayor)', '↓');
+  if (edad != null && edad >= 60) {
+    if (imc < 23) return lv('warn', 'Bajo peso / Riesgo de desnutrición (adulto mayor)', '↓');
     if (imc < 28) return lv('ok', 'Peso normal', '✓');
     if (imc < 32) return lv('warn', 'Sobrepeso', '↑');
     return lv('crit', 'Obesidad', '↑');
@@ -292,7 +292,7 @@ function calc(p) {
     }
   } else {
     o.imcCl = clasifIMC(o.imc, edad);
-    o.imcEscala = edad != null && edad >= 65 ? 'OPS, adulto mayor' : 'OMS, adulto';
+    o.imcEscala = edad != null && edad >= 60 ? 'OPS / Lipschitz, adulto mayor' : 'OMS, adulto';
   }
   const per = PERIODOS.find(x => x.k === a.periodo) || PERIODOS[2];
   o.per = per;

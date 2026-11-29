@@ -1,0 +1,8 @@
+{
+  "Stop": [
+    {
+      "type": "command",
+      "command": "node .agents/scripts/verify-clinical-tests.mjs"
+    }
+  ]
+}
