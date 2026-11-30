@@ -2,7 +2,7 @@
 
 export const EXCHANGE_GROUPS = [
   // Paso 1: Lácteos, Vegetales y Frutas (Base de Carbohidratos)
-  { k: 'incaparina', n: 'Incaparina', cho: 15, p: 4, l: 1, kcal: 85, step: 1, cat: 'Carbohidratos' },
+  { k: 'incaparina', n: 'Incaparina', cho: 12, p: 4, l: 1, kcal: 70, step: 1, cat: 'Carbohidratos' },
   { k: 'leche_dc', n: 'Leche DC (sin grasa / 1%)', cho: 12, p: 8, l: 2, kcal: 100, step: 1, cat: 'Lácteos' },
   { k: 'leche_sd', n: 'Leche SD (reducida 2%)', cho: 12, p: 8, l: 5, kcal: 120, step: 1, cat: 'Lácteos' },
   { k: 'leche_entera', n: 'Leche entera (4%)', cho: 12, p: 8, l: 8, kcal: 160, step: 1, cat: 'Lácteos' },
@@ -316,7 +316,7 @@ export const FOOD_EXCHANGE_CATALOG = [
   {
     groupKey: 'incaparina',
     title: 'Incaparina / Mezclas Vegetales Fortificadas',
-    nutrientNote: '1 opción = 15 g CHO, 4 g proteína, 1 g grasa y 85 calorías.',
+    nutrientNote: '1 opción = 12 g CHO, 4 g proteína, 1 g grasa y 70 calorías.',
     subcategories: [
       {
         name: 'Atoles y Bebidas Fortificadas',
