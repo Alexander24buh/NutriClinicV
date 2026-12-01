@@ -4,20 +4,40 @@ const CONFIG_KEY = 'nutriclinica_cloud_config';
 
 export const SQL_SETUP_SCRIPT = `-- Copia y ejecuta este script en el 'SQL Editor' de tu proyecto Supabase:
 
--- 1. Tabla de pacientes (Sincronización de expediente)
+-- 1. Tabla de pacientes vinculada al profesional autenticado (Multitenant seguro)
 create table if not exists public.patients (
-  id text primary key,
+  id text not null,
+  user_id uuid default auth.uid() references auth.users(id) on delete cascade,
   data jsonb not null,
-  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  primary key (id, user_id)
 );
+
+-- Migración segura si la tabla ya existía sin columna user_id
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns 
+    where table_schema = 'public' and table_name = 'patients' and column_name = 'user_id'
+  ) then
+    alter table public.patients add column user_id uuid default auth.uid() references auth.users(id) on delete cascade;
+  end if;
+end $$;
 
 alter table public.patients enable row level security;
 
-create policy "Acceso público pacientes"
+-- Limpieza de políticas públicas e inseguras anteriores
+drop policy if exists "Acceso público pacientes" on public.patients;
+drop policy if exists "Nutricionista solo gestiona sus pacientes" on public.patients;
+drop policy if exists "Nutricionista gestiona sus pacientes" on public.patients;
+
+-- Política RLS estricta: cada nutricionista autenticado SOLO puede ver y gestionar SUS pacientes
+create policy "Nutricionista solo gestiona sus pacientes"
   on public.patients
   for all
-  using (true)
-  with check (true);
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
 -- 2. Tabla de control de uso mensual de IA (Protección de costos y límite)
 create table if not exists public.uso_ia_mensual (
@@ -32,6 +52,9 @@ create table if not exists public.uso_ia_mensual (
 
 alter table public.uso_ia_mensual enable row level security;
 
+drop policy if exists "Usuario autenticado solo puede ver sus propios usos de IA" on public.uso_ia_mensual;
+drop policy if exists "Usuario autenticado solo puede ver sus usos" on public.uso_ia_mensual;
+
 -- El usuario autenticado solo puede hacer SELECT de su propio registro (ver sus usos)
 create policy "Usuario autenticado solo puede ver sus propios usos de IA"
   on public.uso_ia_mensual
@@ -39,7 +62,7 @@ create policy "Usuario autenticado solo puede ver sus propios usos de IA"
   to authenticated
   using (auth.uid() = user_id);
 
--- Función RPC atómica para verificar y descontar uso de forma segura
+-- 3. Función RPC atómica para verificar y consumir uso de IA (blindada contra spoofing y condiciones de carrera)
 create or replace function public.verificar_y_consumir_uso_ia(
   p_user_id uuid,
   p_periodo text,
@@ -56,15 +79,24 @@ language plpgsql
 security definer
 as $$
 declare
+  v_user_id uuid;
   v_registro public.uso_ia_mensual%rowtype;
 begin
+  -- Blindaje: si la llamada viene firmada por un JWT de cliente, respetar auth.uid()
+  v_user_id := coalesce(auth.uid(), p_user_id);
+
+  if v_user_id is null then
+    return query select false, 0, p_limite_defecto, 0, 'Usuario no autenticado.'::text;
+    return;
+  end if;
+
   insert into public.uso_ia_mensual (user_id, periodo, usos_actuales, limite_mensual, updated_at)
-  values (p_user_id, p_periodo, 0, p_limite_defecto, now())
+  values (v_user_id, p_periodo, 0, p_limite_defecto, now())
   on conflict (user_id, periodo) do nothing;
 
   select * into v_registro
   from public.uso_ia_mensual
-  where user_id = p_user_id and periodo = p_periodo
+  where user_id = v_user_id and periodo = p_periodo
   for update;
 
   if v_registro.usos_actuales >= v_registro.limite_mensual then
@@ -80,7 +112,7 @@ begin
   update public.uso_ia_mensual
   set usos_actuales = usos_actuales + 1,
       updated_at = now()
-  where user_id = p_user_id and periodo = p_periodo
+  where user_id = v_user_id and periodo = p_periodo
   returning * into v_registro;
 
   return query select 
@@ -89,6 +121,28 @@ begin
     v_registro.limite_mensual, 
     (v_registro.limite_mensual - v_registro.usos_actuales), 
     'Uso registrado exitosamente.'::text;
+end;
+$$;
+
+-- 4. Función RPC para revertir consumo si el servicio de IA falla
+create or replace function public.revertir_consumo_uso_ia(
+  p_user_id uuid,
+  p_periodo text
+)
+returns void
+language plpgsql
+security definer
+as $$
+declare
+  v_user_id uuid;
+begin
+  v_user_id := coalesce(auth.uid(), p_user_id);
+  if v_user_id is not null then
+    update public.uso_ia_mensual
+    set usos_actuales = greatest(0, usos_actuales - 1),
+        updated_at = now()
+    where user_id = v_user_id and periodo = p_periodo;
+  end if;
 end;
 $$;
 `;
@@ -171,11 +225,19 @@ export async function savePatientToCloud(patient) {
   if (!client) return { success: false, error: 'Sin conexión a la nube configurada.' };
 
   try {
-    const { error } = await client.from('patients').upsert({
+    const session = await getAuthSession();
+    const userId = session?.user?.id;
+
+    const record = {
       id: patient.id,
       data: patient,
       updated_at: new Date().toISOString()
-    });
+    };
+    if (userId) {
+      record.user_id = userId;
+    }
+
+    const { error } = await client.from('patients').upsert(record);
     if (error) throw error;
     return { success: true };
   } catch (e) {
@@ -188,11 +250,20 @@ export async function syncAllPatientsToCloud(patients) {
   if (!client) return { success: false, error: 'Sin conexión a la nube configurada.' };
 
   try {
-    const records = patients.map(p => ({
-      id: p.id,
-      data: p,
-      updated_at: new Date().toISOString()
-    }));
+    const session = await getAuthSession();
+    const userId = session?.user?.id;
+
+    const records = patients.map(p => {
+      const rec = {
+        id: p.id,
+        data: p,
+        updated_at: new Date().toISOString()
+      };
+      if (userId) {
+        rec.user_id = userId;
+      }
+      return rec;
+    });
 
     const { error } = await client.from('patients').upsert(records);
     if (error) throw error;
@@ -207,7 +278,15 @@ export async function fetchAllPatientsFromCloud() {
   if (!client) return { success: false, error: 'Sin conexión a la nube configurada.' };
 
   try {
-    const { data, error } = await client.from('patients').select('data, updated_at');
+    const session = await getAuthSession();
+    let query = client.from('patients').select('id, data, updated_at').order('updated_at', { ascending: false });
+    
+    // Si el usuario está autenticado, PostgREST y RLS filtran sus registros
+    if (session?.user?.id) {
+      query = query.eq('user_id', session.user.id);
+    }
+
+    const { data, error } = await query;
     if (error) throw error;
     if (!data || !data.length) return { success: true, patients: [] };
 

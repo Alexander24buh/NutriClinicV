@@ -73,24 +73,59 @@ const PERIODOS = [
   { k: '6m+', l: 'Más de 6 meses', sig: 10, sev: 10 }
 ];
 
+const BIO_CATS = [
+  { id: 'glucemico', label: 'Perfil glucémico' },
+  { id: 'renal', label: 'Función renal y ácido úrico' },
+  { id: 'hepatico', label: 'Perfil hepático y biliar' },
+  { id: 'enzimas', label: 'Enzimas pancreáticas y musculares' },
+  { id: 'electrolitos', label: 'Electrolitos y minerales' },
+  { id: 'lipidico', label: 'Perfil lipídico' },
+  { id: 'proteico', label: 'Proteínas, inflamación y hematología' },
+];
+
 const BIO = [
-  { k: 'glucosa', n: 'Glucosa en ayunas', s: 'glucosa en ayunas', u: 'mg/dL', ref: () => '70 – 99', f: v => v < 70 ? lv('low', 'Baja', '↓') : v < 100 ? lv('ok', 'Normal', '✓') : v < 126 ? lv('warn', 'Elevada (prediabetes)', '↑') : lv('crit', 'Alta (rango diabético)', '↑') },
-  { k: 'hba1c', n: 'Hemoglobina glucosilada (HbA1c)', s: 'HbA1c', u: '%', ref: () => '< 5.7', f: v => v < 5.7 ? lv('ok', 'Normal', '✓') : v < 6.5 ? lv('warn', 'Prediabetes', '↑') : v < 7 ? lv('warn', 'Rango diabético', '↑') : lv('crit', 'Sobre la meta (≥ 7 %)', '↑') },
-  { k: 'creatinina', n: 'Creatinina sérica', s: 'creatinina', u: 'mg/dL', ref: s => s === 'M' ? '0.7 – 1.3' : s === 'F' ? '0.6 – 1.1' : '0.6 – 1.3', f: (v, s) => s === 'M' ? rng(v, 0.7, 1.3) : s === 'F' ? rng(v, 0.6, 1.1) : rng(v, 0.6, 1.3) },
-  { k: 'bun', n: 'Nitrógeno ureico (BUN)', s: 'BUN', u: 'mg/dL', ref: () => '7 – 20', f: v => rng(v, 7, 20) },
-  { k: 'urea', n: 'Urea', s: 'urea', u: 'mg/dL', ref: () => '15 – 45', f: v => rng(v, 15, 45) },
-  { k: 'albumina', n: 'Albúmina sérica', s: 'albúmina', u: 'g/dL', ref: () => '3.5 – 5.0', f: v => v > 5 ? lv('warn', 'Alta', '↑') : v >= 3.5 ? lv('ok', 'Normal', '✓') : v >= 2.8 ? lv('warn', 'Hipoalbuminemia leve', '↓') : v >= 2.1 ? lv('crit', 'Hipoalbuminemia moderada', '↓') : lv('crit', 'Hipoalbuminemia grave', '↓') },
-  { k: 'fosforo', n: 'Fósforo sérico', s: 'fósforo', u: 'mg/dL', ref: () => '2.5 – 4.5', f: v => v < 2.5 ? lv('crit', 'Hipofosfatemia (alerta realimentación)', '↓') : v > 4.5 ? lv('warn', 'Hiperfosfatemia', '↑') : lv('ok', 'Normal', '✓') },
-  { k: 'calcio', n: 'Calcio sérico', s: 'calcio', u: 'mg/dL', ref: () => '8.5 – 10.2', f: v => v < 8.5 ? lv('warn', 'Hipocalcemia', '↓') : v > 10.2 ? lv('warn', 'Hipercalcemia', '↑') : lv('ok', 'Normal', '✓') },
-  { k: 'magnesio', n: 'Magnesio sérico', s: 'magnesio', u: 'mg/dL', ref: () => '1.7 – 2.4', f: v => v < 1.7 ? lv('warn', 'Hipomagnesemia', '↓') : v > 2.4 ? lv('warn', 'Hipermagnesemia', '↑') : lv('ok', 'Normal', '✓') },
-  { k: 'pcr', n: 'Proteína C Reactiva (PCR)', s: 'PCR', u: 'mg/L', ref: () => '< 5.0', f: v => v > 10 ? lv('crit', 'Inflamación aguda / severa', '↑') : v > 5 ? lv('warn', 'Elevada (inflamación leve)', '↑') : lv('ok', 'Normal', '✓') },
-  { k: 'colesterol', n: 'Colesterol total', s: 'colesterol total', u: 'mg/dL', ref: () => '< 200', f: v => v < 200 ? lv('ok', 'Deseable', '✓') : v < 240 ? lv('warn', 'Limítrofe', '↑') : lv('crit', 'Alto', '↑') },
-  { k: 'ldl', n: 'Colesterol LDL', s: 'LDL', u: 'mg/dL', ref: () => '< 100', f: v => v < 100 ? lv('ok', 'Óptimo', '✓') : v < 130 ? lv('ok', 'Cercano al óptimo', '✓') : v < 160 ? lv('warn', 'Limítrofe alto', '↑') : v < 190 ? lv('crit', 'Alto', '↑') : lv('crit', 'Muy alto', '↑') },
-  { k: 'hdl', n: 'Colesterol HDL', s: 'HDL', u: 'mg/dL', ref: s => s === 'M' ? '≥ 40' : s === 'F' ? '≥ 50' : '≥ 40 (H) / ≥ 50 (M)', f: (v, s) => { const lo = s === 'F' ? 50 : 40; return v < lo ? lv('warn', 'Bajo', '↓') : v >= 60 ? lv('ok', 'Alto (protector)', '✓') : lv('ok', 'Aceptable', '✓'); } },
-  { k: 'tg', n: 'Triglicéridos', s: 'triglicéridos', u: 'mg/dL', ref: () => '< 150', f: v => v < 150 ? lv('ok', 'Normal', '✓') : v < 200 ? lv('warn', 'Limítrofe', '↑') : v < 500 ? lv('crit', 'Alto', '↑') : lv('crit', 'Muy alto', '↑') },
-  { k: 'potasio', n: 'Potasio', s: 'potasio', u: 'mEq/L', ref: () => '3.5 – 5.0', f: v => rng(v, 3.5, 5.0) },
-  { k: 'sodio', n: 'Sodio', s: 'sodio', u: 'mEq/L', ref: () => '135 – 145', f: v => rng(v, 135, 145) },
-  { k: 'hemoglobina', n: 'Hemoglobina', s: 'hemoglobina', u: 'g/dL', ref: s => s === 'M' ? '13.5 – 17.5' : s === 'F' ? '12.0 – 15.5' : '12.0 – 17.5', f: (v, s) => s === 'M' ? rng(v, 13.5, 17.5) : s === 'F' ? rng(v, 12, 15.5) : rng(v, 12, 17.5) },
+  // Perfil glucémico
+  { k: 'glucosa', cat: 'glucemico', n: 'Glucosa en ayunas', s: 'glucosa en ayunas', u: 'mg/dL', ref: () => '70 – 99', f: v => v < 54 ? lv('crit', 'Hipoglucemia clínicamente significativa (Nivel 2)', '↓') : v < 70 ? lv('low', 'Baja (hipoglucemia)', '↓') : v < 100 ? lv('ok', 'Normal', '✓') : v < 126 ? lv('warn', 'Elevada (prediabetes)', '↑') : lv('crit', 'Alta (rango diabético)', '↑') },
+  { k: 'glucosaAzar', cat: 'glucemico', n: 'Glucosa general sin ayunas', s: 'glucosa sin ayunas', u: 'mg/dL', ref: () => '70 – 139', f: v => v < 54 ? lv('crit', 'Hipoglucemia clínicamente significativa (Nivel 2)', '↓') : v < 70 ? lv('low', 'Baja (hipoglucemia)', '↓') : v < 140 ? lv('ok', 'Normal', '✓') : v < 200 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (rango diabético)', '↑') },
+  { k: 'hba1c', cat: 'glucemico', n: 'Hemoglobina glucosilada (HbA1c)', s: 'HbA1c', u: '%', ref: () => '< 5.7', f: v => v < 5.7 ? lv('ok', 'Normal', '✓') : v < 6.5 ? lv('warn', 'Prediabetes', '↑') : v < 7 ? lv('warn', 'Rango diabético', '↑') : lv('crit', 'Sobre la meta (≥ 7 %)', '↑') },
+
+  // Función renal y ácido úrico
+  { k: 'creatinina', cat: 'renal', n: 'Creatinina sérica', s: 'creatinina', u: 'mg/dL', ref: s => s === 'M' ? '0.7 – 1.3' : s === 'F' ? '0.6 – 1.1' : '0.6 – 1.3', f: (v, s) => s === 'M' ? rng(v, 0.7, 1.3) : s === 'F' ? rng(v, 0.6, 1.1) : rng(v, 0.6, 1.3) },
+  { k: 'bun', cat: 'renal', n: 'Nitrógeno ureico (BUN)', s: 'BUN', u: 'mg/dL', ref: () => '7 – 20', f: v => rng(v, 7, 20) },
+  { k: 'urea', cat: 'renal', n: 'Urea', s: 'urea', u: 'mg/dL', ref: () => '15 – 45', f: v => rng(v, 15, 45) },
+  { k: 'acidoUrico', cat: 'renal', n: 'Ácido úrico', s: 'ácido úrico', u: 'mg/dL', ref: s => s === 'M' ? '3.4 – 7.0' : s === 'F' ? '2.4 – 6.0' : '2.4 – 7.0', f: (v, s) => { const lo = s === 'M' ? 3.4 : 2.4; const hi = s === 'F' ? 6.0 : 7.0; return v < lo ? lv('low', 'Bajo', '↓') : v <= hi ? lv('ok', 'Normal', '✓') : v <= 9.0 ? lv('warn', 'Hiperuricemia', '↑') : lv('crit', 'Hiperuricemia severa', '↑'); } },
+
+  // Perfil hepático y biliar
+  { k: 'bilirrubinaTotal', cat: 'hepatico', n: 'Bilirrubina total', s: 'bilirrubina total', u: 'mg/dL', ref: () => '0.1 – 1.2', f: v => v <= 1.2 ? lv('ok', 'Normal', '✓') : v <= 2.5 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (hiperbilirrubinemia)', '↑') },
+  { k: 'bilirrubinaDirecta', cat: 'hepatico', n: 'Bilirrubina directa', s: 'bilirrubina directa', u: 'mg/dL', ref: () => '0.0 – 0.3', f: v => v <= 0.3 ? lv('ok', 'Normal', '✓') : v <= 1.0 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (colestasis / hepatopatía)', '↑') },
+  { k: 'tgo', cat: 'hepatico', n: 'Transaminasa glutámico oxalacética (TGO / AST)', s: 'TGO (AST)', u: 'U/L', ref: s => s === 'M' ? '≤ 40' : s === 'F' ? '≤ 32' : '≤ 40 (H) / ≤ 32 (M)', f: (v, s) => { const hi = s === 'F' ? 32 : 40; return v <= hi ? lv('ok', 'Normal', '✓') : v <= hi * 3 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (> 3× LSN)', '↑'); } },
+  { k: 'tgp', cat: 'hepatico', n: 'Transaminasa glutámico pirúvica (TGP / ALT)', s: 'TGP (ALT)', u: 'U/L', ref: s => s === 'M' ? '≤ 41' : s === 'F' ? '≤ 33' : '≤ 41 (H) / ≤ 33 (M)', f: (v, s) => { const hi = s === 'F' ? 33 : 41; return v <= hi ? lv('ok', 'Normal', '✓') : v <= hi * 3 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (> 3× LSN)', '↑'); } },
+  { k: 'fosfatasaAlcalina', cat: 'hepatico', n: 'Fosfatasa alcalina (FA)', s: 'fosfatasa alcalina', u: 'U/L', ref: s => s === 'M' ? '40 – 129' : s === 'F' ? '35 – 104' : '35 – 129', f: (v, s) => { const lo = s === 'M' ? 40 : 35; const hi = s === 'F' ? 104 : 129; return v < lo ? lv('low', 'Baja', '↓') : v <= hi ? lv('ok', 'Normal', '✓') : v <= hi * 2 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (colestasis / ósea)', '↑'); } },
+  { k: 'ggt', cat: 'hepatico', n: 'Gamma glutamil transferasa (GGT)', s: 'GGT', u: 'U/L', ref: s => s === 'M' ? '10 – 61' : s === 'F' ? '6 – 42' : '6 – 61', f: (v, s) => { const hi = s === 'F' ? 42 : 61; return v <= hi ? lv('ok', 'Normal', '✓') : v <= hi * 3 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (> 3× LSN)', '↑'); } },
+
+  // Enzimas pancreáticas y musculares
+  { k: 'amilasa', cat: 'enzimas', n: 'Amilasa en suero', s: 'amilasa sérica', u: 'U/L', ref: () => '28 – 100', f: v => v < 28 ? lv('low', 'Baja', '↓') : v <= 100 ? lv('ok', 'Normal', '✓') : v < 300 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (≥ 3× LSN · alerta pancreatitis)', '↑') },
+  { k: 'lipasa', cat: 'enzimas', n: 'Lipasa sérica', s: 'lipasa sérica', u: 'U/L', ref: () => '13 – 60', f: v => v < 13 ? lv('low', 'Baja', '↓') : v <= 60 ? lv('ok', 'Normal', '✓') : v < 180 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Alta (≥ 3× LSN · alerta pancreatitis)', '↑') },
+  { k: 'cpk', cat: 'enzimas', n: 'Creatinfosfokinasa (CPK)', s: 'CPK', u: 'U/L', ref: s => s === 'M' ? '39 – 308' : s === 'F' ? '26 – 192' : '26 – 308', f: (v, s) => { const lo = s === 'M' ? 39 : 26; const hi = s === 'F' ? 192 : 308; return v < lo ? lv('low', 'Baja', '↓') : v <= hi ? lv('ok', 'Normal', '✓') : v <= hi * 5 ? lv('warn', 'Elevada', '↑') : lv('crit', 'Muy alta (daño muscular)', '↑'); } },
+
+  // Electrolitos y minerales
+  { k: 'sodio', cat: 'electrolitos', n: 'Sodio', s: 'sodio', u: 'mEq/L', ref: () => '135 – 145', f: v => rng(v, 135, 145) },
+  { k: 'potasio', cat: 'electrolitos', n: 'Potasio', s: 'potasio', u: 'mEq/L', ref: () => '3.5 – 5.0', f: v => rng(v, 3.5, 5.0) },
+  { k: 'cloro', cat: 'electrolitos', n: 'Cloro', s: 'cloro', u: 'mEq/L', ref: () => '98 – 107', f: v => v < 98 ? lv('low', 'Hipocloremia', '↓') : v > 107 ? lv('warn', 'Hipercloremia', '↑') : lv('ok', 'Normal', '✓') },
+  { k: 'calcio', cat: 'electrolitos', n: 'Calcio sérico', s: 'calcio', u: 'mg/dL', ref: () => '8.5 – 10.2', f: v => v < 8.5 ? lv('warn', 'Hipocalcemia', '↓') : v > 10.2 ? lv('warn', 'Hipercalcemia', '↑') : lv('ok', 'Normal', '✓') },
+  { k: 'fosforo', cat: 'electrolitos', n: 'Fósforo sérico', s: 'fósforo', u: 'mg/dL', ref: () => '2.5 – 4.5', f: v => v < 2.5 ? lv('crit', 'Hipofosfatemia (alerta realimentación)', '↓') : v > 4.5 ? lv('warn', 'Hiperfosfatemia', '↑') : lv('ok', 'Normal', '✓') },
+  { k: 'magnesio', cat: 'electrolitos', n: 'Magnesio sérico', s: 'magnesio', u: 'mg/dL', ref: () => '1.7 – 2.4', f: v => v < 1.7 ? lv('warn', 'Hipomagnesemia', '↓') : v > 2.4 ? lv('warn', 'Hipermagnesemia', '↑') : lv('ok', 'Normal', '✓') },
+
+  // Perfil lipídico
+  { k: 'colesterol', cat: 'lipidico', n: 'Colesterol total', s: 'colesterol total', u: 'mg/dL', ref: () => '< 200', f: v => v < 200 ? lv('ok', 'Deseable', '✓') : v < 240 ? lv('warn', 'Limítrofe', '↑') : lv('crit', 'Alto', '↑') },
+  { k: 'ldl', cat: 'lipidico', n: 'Colesterol LDL', s: 'LDL', u: 'mg/dL', ref: () => '< 100', f: v => v < 100 ? lv('ok', 'Óptimo', '✓') : v < 130 ? lv('ok', 'Cercano al óptimo', '✓') : v < 160 ? lv('warn', 'Limítrofe alto', '↑') : v < 190 ? lv('crit', 'Alto', '↑') : lv('crit', 'Muy alto', '↑') },
+  { k: 'hdl', cat: 'lipidico', n: 'Colesterol HDL', s: 'HDL', u: 'mg/dL', ref: s => s === 'M' ? '≥ 40' : s === 'F' ? '≥ 50' : '≥ 40 (H) / ≥ 50 (M)', f: (v, s) => { const lo = s === 'F' ? 50 : 40; return v < lo ? lv('warn', 'Bajo', '↓') : v >= 60 ? lv('ok', 'Alto (protector)', '✓') : lv('ok', 'Aceptable', '✓'); } },
+  { k: 'tg', cat: 'lipidico', n: 'Triglicéridos', s: 'triglicéridos', u: 'mg/dL', ref: () => '< 150', f: v => v < 150 ? lv('ok', 'Normal', '✓') : v < 200 ? lv('warn', 'Limítrofe', '↑') : v < 500 ? lv('crit', 'Alto', '↑') : lv('crit', 'Muy alto', '↑') },
+
+  // Proteínas, inflamación y hematología
+  { k: 'albumina', cat: 'proteico', n: 'Albúmina sérica', s: 'albúmina', u: 'g/dL', ref: () => '3.5 – 5.0', f: v => v > 5 ? lv('warn', 'Alta', '↑') : v >= 3.5 ? lv('ok', 'Normal', '✓') : v >= 2.8 ? lv('warn', 'Hipoalbuminemia leve', '↓') : v >= 2.1 ? lv('crit', 'Hipoalbuminemia moderada', '↓') : lv('crit', 'Hipoalbuminemia grave', '↓') },
+  { k: 'pcr', cat: 'proteico', n: 'Proteína C Reactiva (PCR)', s: 'PCR', u: 'mg/L', ref: () => '< 5.0', f: v => v > 10 ? lv('crit', 'Inflamación aguda / severa', '↑') : v > 5 ? lv('warn', 'Elevada (inflamación leve)', '↑') : lv('ok', 'Normal', '✓') },
+  { k: 'hemoglobina', cat: 'proteico', n: 'Hemoglobina', s: 'hemoglobina', u: 'g/dL', ref: s => s === 'M' ? '13.5 – 17.5' : s === 'F' ? '12.0 – 15.5' : '12.0 – 17.5', f: (v, s) => s === 'M' ? rng(v, 13.5, 17.5) : s === 'F' ? rng(v, 12, 15.5) : rng(v, 12, 17.5) },
 ];
 
 const SINT = [['nauseas', 'Náuseas'], ['vomito', 'Vómito'], ['diarrea', 'Diarrea'], ['estrenimiento', 'Estreñimiento'], ['disfagia', 'Disfagia'], ['odinofagia', 'Odinofagia'], ['dolor', 'Dolor abdominal'], ['distension', 'Distensión / flatulencia'], ['pirosis', 'Pirosis / reflujo'], ['hiporexia', 'Anorexia / hiporexia'], ['saciedad', 'Saciedad temprana'], ['disgeusia', 'Disgeusia (alteración del gusto)'], ['mucositis', 'Mucositis / lesiones orales'], ['masticacion', 'Dificultad para masticar']];
@@ -356,7 +391,7 @@ function calc(p) {
   // bioquímica básica
   o.bio = BIO.map(b => {
     const v = num(p.bio[b.k]);
-    return { k: b.k, n: b.n, s: b.s, u: b.u, ref: b.ref(sexo), v, flag: v == null ? null : b.f(v, sexo) };
+    return { k: b.k, cat: b.cat, n: b.n, s: b.s, u: b.u, ref: b.ref(sexo), v, flag: v == null ? null : b.f(v, sexo) };
   });
 
   // TFG estimada (CKD-EPI 2021)
@@ -666,7 +701,15 @@ const blankPatient = () => ({
   ejemplo: false,
   gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', responsable: '', orientacion: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
   antro: { peso: '', pesoSeco: '', talla: '', habitual: '', periodo: '3m', cintura: '', cadera: '', cb: '', pct: '', pbi: '', psub: '', psup: '', pc: '', longitudTipo: 'de_pie' },
-  bio: { glucosa: '', hba1c: '', creatinina: '', bun: '', urea: '', albumina: '', fosforo: '', calcio: '', magnesio: '', pcr: '', colesterol: '', ldl: '', hdl: '', tg: '', potasio: '', sodio: '', hemoglobina: '' },
+  bio: {
+    glucosa: '', glucosaAzar: '', hba1c: '',
+    creatinina: '', bun: '', urea: '', acidoUrico: '',
+    bilirrubinaTotal: '', bilirrubinaDirecta: '', tgo: '', tgp: '', fosfatasaAlcalina: '', ggt: '',
+    amilasa: '', lipasa: '', cpk: '',
+    sodio: '', potasio: '', cloro: '', calcio: '', fosforo: '', magnesio: '',
+    colesterol: '', ldl: '', hdl: '', tg: '',
+    albumina: '', pcr: '', hemoglobina: ''
+  },
   clin: { sint: {}, pat: {}, musculo: 'normal', grasa: 'normal', edema: 'no', ascitis: 'no', fuerza: '', hidratacion: '', piel: '', oral: '', otros: '' },
   dieta: { rec: {}, ingesta: '', kcalEst: '', protEst: '', agua: '', alcohol: '', tabaco: '', suplementos: '', alergias: '', apetito: '', actividad: '', frec: {}, notas: '' },
   req: { formula: 'mifflin', pesoBase: 'real', kcalkg: '30', actKey: 'sed', actVal: '1.2', estKey: 'none', estVal: '1', etaPct: '10', ajuste: '0', modo: 'pct', pct: { p: '15', c: '55', l: '30' }, gkg: { p: '1', c: '4', l: '1' }, liq: '30' },
@@ -1208,11 +1251,11 @@ function Header({
         </div>
 
         {/* Micro-resumen clínico persistente en celular */}
-        <div className="sm:hidden flex items-center justify-between gap-1.5 py-1 px-1 border-t border-line/60 text-[11px] font-mono overflow-x-auto no-scrollbar bg-surface-alt/40">
-          <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">IMC {f1(c.imc)}</span>
-          <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">VCT {f0(c.vct)} kcal</span>
-          <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">Prot {c.macros ? f0(c.macros.p.g) : '—'} g</span>
-          {c.egfr != null && <span className="pill text-[10px] py-0.5 px-2 bg-surface border border-line">eGFR {f0(c.egfr)}</span>}
+        <div className="sm:hidden flex items-center justify-between gap-1.5 py-1 px-1 border-t border-line/60 text-[11px] font-mono overflow-x-auto no-scrollbar bg-sunken/70">
+          <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">IMC {f1(c.imc)}</span>
+          <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">VCT {f0(c.vct)} kcal</span>
+          <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">Prot {c.macros ? f0(c.macros.p.g) : '—'} g</span>
+          {c.egfr != null && <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line">eGFR {f0(c.egfr)}</span>}
         </div>
 
         <nav role="tablist" aria-label="Módulos" className="flex overflow-x-auto -mb-px">
@@ -1551,13 +1594,340 @@ function SubA() {
 
 function SubB() {
   const { p, c, set } = useCtx();
+  const [catFilter, setCatFilter] = useState('all');
+  const [bioSearch, setBioSearch] = useState('');
+
+  const normQuery = bioSearch.trim().toLowerCase();
+  const abnormalItems = c.bio.filter(b => b.v != null && b.flag && b.flag.level !== 'ok');
+  const filledCount = c.bio.filter(b => b.v != null).length;
+
+  const btVal = num(p.bio.bilirrubinaTotal);
+  const bdVal = num(p.bio.bilirrubinaDirecta);
+  const biliMismatch = btVal != null && bdVal != null && bdVal > btVal;
+
+  const effectiveFilter = normQuery ? 'all' : catFilter;
+
+  const visibleCats = BIO_CATS
+    .filter(cat => effectiveFilter === 'all' || effectiveFilter === 'altered' || cat.id === effectiveFilter)
+    .map(cat => ({
+      ...cat,
+      items: c.bio.filter(b => {
+        if (b.cat !== cat.id) return false;
+        if (effectiveFilter === 'altered' && (!b.flag || b.flag.level === 'ok')) return false;
+        if (normQuery && !b.n.toLowerCase().includes(normQuery) && !b.s.toLowerCase().includes(normQuery)) return false;
+        return true;
+      })
+    }))
+    .filter(cat => cat.items.length > 0);
+
+  const sexLabel = p.gen.sexo === 'F' ? 'Femenino' : p.gen.sexo === 'M' ? 'Masculino' : null;
+  const ageLabel = p.gen.edad ? `${p.gen.edad} años` : (p.gen.edadMeses ? `${p.gen.edadMeses} meses` : null);
+  const physContextLabel = c.isEmbarazada && c.isPediatrico
+    ? 'Gestación adolescente'
+    : c.isEmbarazada
+      ? 'Gestación'
+      : 'Pediatría';
+
+  const focusBioField = (k) => {
+    setBioSearch('');
+    setCatFilter('all');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+        const el = document.getElementById((isDesktop ? 'f-bio-' : 'f-bio-m-') + k);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      });
+    });
+  };
+
   return (
-    <div className="grid gap-4">
-      {/* Tarjetas de cálculo clínico avanzado: TFG y Calcio Corregido */}
-      <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_18.5rem] 2xl:grid-cols-[minmax(0,1fr)_20rem] items-start">
+      {/* Columna principal: Franja rápida móvil/tablet + Buscador, paneles y parámetros bioquímicos */}
+      <section className="card p-4 sm:p-5 min-w-0">
+        {/* Franja compacta en vivo para móvil/tablet (< xl) sin robar el primer pantallazo */}
+        <div className="xl:hidden flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-3 px-2.5 py-2 rounded-lg bg-sunken border border-line text-xs">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <span className="text-muted">TFG:</span>
+            <strong className="num text-ink">{c.egfr != null ? `${f1(c.egfr)} mL/min` : '—'}</strong>
+          </span>
+          <span className="text-line" aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <span className="text-muted">Ca corr.:</span>
+            <strong className="num text-ink">{c.caCorregido != null ? `${f1(c.caCorregido)} mg/dL` : '—'}</strong>
+          </span>
+          <span className="text-line" aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <span className="text-muted">Alterados:</span>
+            <strong className={`num ${abnormalItems.length > 0 ? 'text-warn' : 'text-ok'}`}>{abnormalItems.length}</strong>
+          </span>
+        </div>
+
+        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-0.5">
+              <h3 className="h3 mb-0">Parámetros bioquímicos</h3>
+              {sexLabel ? (
+                <span className="pill na">
+                  Ref: {sexLabel}{ageLabel ? ` · ${ageLabel}` : ''}
+                </span>
+              ) : (
+                <span className="pill warn">
+                  Indique sexo en «Paciente» para cortes exactos
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-muted">
+              {filledCount > 0
+                ? `${filledCount} de ${c.bio.length} registrados${abnormalItems.length > 0 ? ` · ${abnormalItems.length} fuera de rango` : ''}`
+                : `${c.bio.length} parámetros disponibles en ${BIO_CATS.length} paneles clínicos`}
+            </p>
+          </div>
+
+          <div className="relative w-full md:w-64 lg:w-72 shrink-0">
+            <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              className="inp pl-9 pr-11 text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
+              placeholder="Buscar (ej. TGO, lipasa, cloro)..."
+              value={bioSearch}
+              onChange={e => setBioSearch(e.target.value)}
+              aria-label="Buscar parámetro bioquímico"
+            />
+            {bioSearch && (
+              <button
+                type="button"
+                onClick={() => setBioSearch('')}
+                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] flex items-center justify-center text-muted hover:text-ink"
+                aria-label="Limpiar búsqueda"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Alertas clínicas de contexto y consistencia */}
+        {(c.isPediatrico || c.isEmbarazada) && (
+          <div className="mb-3 p-2.5 rounded-lg border border-line bg-sunken text-xs text-muted flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
+            <span>
+              <strong className="text-ink">Contexto fisiológico ({physContextLabel}):</strong> Los rangos mostrados corresponden a adultos no gestantes. Interpretar <strong>Fosfatasa alcalina</strong> (elevación fisiológica ósea/placentaria), creatinina y hemoglobina según edad/trimestre.
+            </span>
+          </div>
+        )}
+
+        {biliMismatch && (
+          <div className="mb-3 p-2.5 rounded-lg border border-crit bg-crit-soft text-xs text-crit flex items-start gap-2" role="alert">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              <strong>Revisar digitación:</strong> La Bilirrubina directa ({bdVal} mg/dL) es mayor que la Bilirrubina total ({btVal} mg/dL). Verifique los valores de laboratorio.
+            </span>
+          </div>
+        )}
+
+        {/* Filtros rápidos por panel clínico: carrusel horizontal en móvil, wrap en tablet/PC */}
+        <div className="relative mb-4">
+          <div
+            className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-1.5 -mx-1 px-1 pr-6 sm:pr-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            role="group"
+            aria-label="Filtrar por panel bioquímico"
+          >
+            <button
+              type="button"
+              aria-pressed={effectiveFilter === 'all'}
+              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] lg:min-h-[34px] ${effectiveFilter === 'all' ? 'btn-primary' : ''}`}
+              onClick={() => { setBioSearch(''); setCatFilter('all'); }}
+            >
+              Todos ({c.bio.length})
+            </button>
+            {abnormalItems.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={effectiveFilter === 'altered'}
+                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] lg:min-h-[34px] ${effectiveFilter === 'altered' ? 'btn-primary' : ''}`}
+                onClick={() => { setBioSearch(''); setCatFilter('altered'); }}
+              >
+                Alterados ({abnormalItems.length})
+              </button>
+            )}
+            {BIO_CATS.map(cat => {
+              const catItems = c.bio.filter(b => b.cat === cat.id);
+              const catFilled = catItems.filter(b => b.v != null).length;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={effectiveFilter === cat.id}
+                  className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] lg:min-h-[34px] ${effectiveFilter === cat.id ? 'btn-primary' : ''}`}
+                  onClick={() => { setBioSearch(''); setCatFilter(cat.id); }}
+                >
+                  {cat.label}
+                  {catFilled > 0 && <span className="ml-0.5 opacity-80">({catFilled})</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="sm:hidden pointer-events-none absolute right-0 top-0 bottom-1.5 w-8 bg-gradient-to-l from-surface to-transparent" aria-hidden="true" />
+        </div>
+
+        {visibleCats.length === 0 ? (
+          <div className="p-6 text-center text-sm text-muted border border-dashed border-line rounded-lg grid gap-3 justify-items-center">
+            <div>
+              {bioSearch
+                ? `No se encontraron parámetros que coincidan con «${bioSearch}».`
+                : 'No hay parámetros alterados registrados en este momento.'}
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm min-h-[44px] lg:min-h-[34px]"
+              onClick={() => { setBioSearch(''); setCatFilter('all'); }}
+            >
+              Ver todos los paneles
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Vista Móvil (1 col) y Tablet Vertical (2 cols): Tarjetas táctiles sin desbordamiento */}
+            <div className="lg:hidden grid gap-5 mb-3 [&_.pill]:whitespace-normal [&_.pill]:max-w-full [&_.pill]:leading-tight [&_.pill]:py-0.5">
+              {visibleCats.map(cat => {
+                const filledInCat = cat.items.filter(b => b.v != null).length;
+                return (
+                  <div key={cat.id} className="grid gap-2.5">
+                    <div className="flex items-center justify-between border-b border-line pb-1 px-0.5">
+                      <span className="eyebrow text-[11px] text-brand">{cat.label}</span>
+                      <span className="text-[11px] text-muted num">{filledInCat}/{cat.items.length}</span>
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {cat.items.map(b => {
+                        const isAbnormal = b.flag && b.flag.level !== 'ok';
+                        const borderAccent = isAbnormal ? `var(--${b.flag.level})` : undefined;
+                        return (
+                          <div
+                            key={b.k}
+                            className="p-3 bg-surface border border-line rounded-lg grid gap-2 min-w-0"
+                            style={borderAccent ? { borderLeftWidth: '3px', borderLeftColor: borderAccent } : undefined}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                              <label htmlFor={'f-bio-m-' + b.k} className="flex-[1_1_9rem] min-w-[9rem] text-xs font-semibold text-ink leading-snug">
+                                {b.n}
+                              </label>
+                              <div className="max-w-full">
+                                {b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-[11px]">Sin dato</span>}
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-[11px] text-muted min-w-0 leading-snug">
+                                Ref: <span className="num font-medium text-ink">{b.ref}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <div className="w-24">
+                                  <input
+                                    id={'f-bio-m-' + b.k}
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    className="inp num text-base min-h-[44px] text-center"
+                                    inputMode="decimal"
+                                    placeholder="—"
+                                    value={p.bio[b.k] ?? ''}
+                                    onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                                    onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
+                                    aria-label={b.n}
+                                  />
+                                </div>
+                                <span className="text-[11px] text-muted whitespace-nowrap shrink-0 w-12">{b.u}</span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Vista Tablet Horizontal y Escritorio (>= 1024 px): Tabla fija sin desbordamiento horizontal */}
+            <div className="hidden lg:block max-h-[68vh] overflow-y-auto border border-line rounded-lg [&_.pill]:whitespace-normal [&_.pill]:max-w-full [&_.pill]:leading-tight [&_.pill]:py-0.5">
+              <table className="tbl table-fixed w-full">
+                <thead>
+                  <tr>
+                    <th className="w-[30%]">Parámetro</th>
+                    <th className="w-[26%]">Valor</th>
+                    <th className="w-[17%]">Referencia</th>
+                    <th className="w-[27%]">Interpretación</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleCats.map(cat => {
+                    const filledInCat = cat.items.filter(b => b.v != null).length;
+                    return (
+                      <React.Fragment key={cat.id}>
+                        <tr className="bg-sunken">
+                          <td colSpan={4} className="py-2 px-3 border-y border-line">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-brand">{cat.label}</span>
+                              <span className="text-[11px] text-muted num">{filledInCat} / {cat.items.length}</span>
+                            </div>
+                          </td>
+                        </tr>
+                        {cat.items.map(b => {
+                          const isAbnormal = b.flag && b.flag.level !== 'ok';
+                          const borderAccent = isAbnormal ? `var(--${b.flag.level})` : undefined;
+                          return (
+                            <tr key={b.k}>
+                              <td
+                                className="font-medium leading-snug break-words"
+                                style={borderAccent ? { boxShadow: `inset 3px 0 0 ${borderAccent}` } : undefined}
+                              >
+                                {b.n}
+                              </td>
+                              <td>
+                                <div className="flex items-center gap-1">
+                                  <div className="w-[4.25rem] 2xl:w-20 shrink-0">
+                                    <input
+                                      id={'f-bio-' + b.k}
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      className="inp num text-sm min-h-[36px] px-1.5"
+                                      inputMode="decimal"
+                                      value={p.bio[b.k] ?? ''}
+                                      onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                                      onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
+                                      autoComplete="off"
+                                      aria-label={b.n}
+                                    />
+                                  </div>
+                                  <span className="text-[11px] text-muted whitespace-nowrap">{b.u}</span>
+                                </div>
+                              </td>
+                              <td className="num text-muted text-xs leading-snug">{b.ref}</td>
+                              <td className="min-w-0">{b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}</td>
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+        <p className="hint mt-3">
+          Rangos de referencia clínicos estándar para adultos (IFCC / ADA / KDOQI; ajustados automáticamente por sexo en creatinina, ácido úrico, perfil hepático, CPK, HDL y hemoglobina). Incluye perfil hepático, enzimas pancreáticas y musculares, electrolitos (sodio, potasio, cloro, calcio, fósforo, magnesio) y PCR.
+        </p>
+      </section>
+
+      {/* Panel lateral en vivo (debajo del formulario en móvil/tablet; sticky a la derecha en PC >= xl) */}
+      <aside className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 xl:sticky xl:top-[9.5rem] 2xl:top-[7.5rem] xl:max-h-[calc(100vh-10.5rem)] 2xl:max-h-[calc(100vh-8.5rem)] xl:overflow-y-auto [&_.pill]:whitespace-normal [&_.pill]:max-w-full [&_.pill]:leading-tight [&_.pill]:py-0.5">
         <section className="card p-4 border-l-4" style={{ borderLeftColor: c.egfrFlag ? 'var(--' + c.egfrFlag.level + ')' : 'var(--line)' }}>
-          <div className="eyebrow mb-1">Tasa de Filtración Glomerular Estimada (CKD-EPI 2021)</div>
-          <div className="flex items-baseline gap-2">
+          <div className="eyebrow mb-1">Tasa de Filtración Glomerular (CKD-EPI 2021)</div>
+          <div className="flex items-baseline gap-2 flex-wrap">
             <span className="num text-2xl font-semibold">{c.egfr != null ? f1(c.egfr) : '—'}</span>
             <span className="text-xs text-muted">mL/min/1.73 m²</span>
             {c.egfrFlag && <Pill f={c.egfrFlag} />}
@@ -1569,7 +1939,7 @@ function SubB() {
 
         <section className="card p-4 border-l-4" style={{ borderLeftColor: c.caCorregidoFlag ? 'var(--' + c.caCorregidoFlag.level + ')' : 'var(--line)' }}>
           <div className="eyebrow mb-1">Calcio Corregido por Albúmina</div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-baseline gap-2 flex-wrap">
             <span className="num text-2xl font-semibold">{c.caCorregido != null ? f1(c.caCorregido) : '—'}</span>
             <span className="text-xs text-muted">mg/dL</span>
             {c.caCorregidoFlag && <Pill f={c.caCorregidoFlag} />}
@@ -1578,83 +1948,43 @@ function SubB() {
             {c.caCorregido != null ? 'Fórmula de Payne: Ca + 0.8 × (4.0 − Albúmina).' : 'Requiere calcio y albúmina sérica.'}
           </div>
         </section>
-      </div>
 
-      <section className="card p-5">
-        <h3 className="h3">Parámetros bioquímicos</h3>
-        {/* Vista Móvil: Tarjetas apiladas ergonómicas sin desbordamiento horizontal */}
-        <div className="sm:hidden grid gap-2.5 mb-3">
-          {c.bio.map(b => (
-            <div key={b.k} className="p-3 bg-surface border border-line rounded-lg flex items-center justify-between gap-3 shadow-2xs">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-ink truncate">{b.n}</div>
-                <div className="text-[11px] text-muted">Ref: {b.ref} {b.u}</div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="w-20">
-                  <input
-                    id={'f-bio-m-' + b.k}
-                    type="number"
-                    min="0"
-                    step="any"
-                    className="inp num text-xs min-h-[44px] text-center"
-                    inputMode="decimal"
-                    placeholder="—"
-                    value={p.bio[b.k] ?? ''}
-                    onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
-                    onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
-                    aria-label={b.n}
-                  />
-                </div>
-                <div className="w-20 text-right">
-                  {b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-[11px]">Normal</span>}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Vista Tablet y Escritorio: Tabla completa */}
-        <div className="hidden sm:block table-responsive">
-          <table className="tbl" style={{ minWidth: '42rem' }}>
-            <thead>
-              <tr>
-                <th className="stick">Parámetro</th>
-                <th>Valor</th>
-                <th>Unidad</th>
-                <th>Referencia</th>
-                <th>Interpretación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {c.bio.map(b => (
-                <tr key={b.k}>
-                  <td className="stick font-medium">{b.n}</td>
-                  <td style={{ width: '7.5rem' }}>
-                    <input
-                      id={'f-bio-' + b.k}
-                      type="number"
-                      min="0"
-                      step="any"
-                      className="inp num"
-                      inputMode="decimal"
-                      value={p.bio[b.k] ?? ''}
-                      onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
-                      onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
-                      autoComplete="off"
-                      aria-label={b.n}
-                    />
-                  </td>
-                  <td className="text-muted">{b.u}</td>
-                  <td className="num text-muted whitespace-nowrap">{b.ref}</td>
-                  <td>{b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}</td>
-                </tr>
+        {/* Resumen en vivo de valores fuera de rango */}
+        <section className="card p-4 sm:col-span-2 xl:col-span-1">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="eyebrow">Hallazgos alterados</div>
+            <span className={`pill ${abnormalItems.length > 0 ? 'warn' : 'ok'}`}>
+              {abnormalItems.length}
+            </span>
+          </div>
+          {abnormalItems.length === 0 ? (
+            <p className="text-xs text-muted">
+              {filledCount > 0 ? 'Todos los parámetros registrados están dentro de rango.' : 'Sin hallazgos alterados registrados.'}
+            </p>
+          ) : (
+            <ul className="grid gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+              {abnormalItems.map(b => (
+                <li key={b.k}>
+                  <button
+                    type="button"
+                    onClick={() => focusBioField(b.k)}
+                    className="w-full text-left text-xs p-2 rounded bg-sunken border border-line hover:border-brand transition-colors grid gap-1 min-h-[44px]"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-semibold text-ink leading-snug">{b.s.charAt(0).toUpperCase() + b.s.slice(1)}</span>
+                      <span className="num text-[11px] font-medium text-ink shrink-0">{b.v} {b.u}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="num text-[11px] text-muted">Ref: {b.ref}</span>
+                      <Pill f={b.flag} />
+                    </div>
+                  </button>
+                </li>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="hint mt-3">Rangos de referencia generales para adultos. Se incluye Fósforo, Magnesio y PCR para monitoreo nutricional de inflamación y síndrome de realimentación.</p>
-      </section>
+            </ul>
+          )}
+        </section>
+      </aside>
     </div>
   );
 }
@@ -3108,8 +3438,13 @@ function CloudModal({ isOpen, onClose, patients, onPatientsUpdated }) {
     setSyncing(false);
     if (res.success) {
       if (res.patients.length > 0) {
-        onPatientsUpdated(res.patients);
-        setSyncMessage({ success: true, text: `¡Se descargaron ${res.patients.length} pacientes desde Supabase!` });
+        // Fusión inteligente: preservar pacientes locales que no existan en la nube para evitar pérdida accidental de datos
+        const cloudIds = new Set(res.patients.map(p => p.id));
+        const localOnly = patients.filter(p => !cloudIds.has(p.id));
+        const merged = [...res.patients, ...localOnly];
+        onPatientsUpdated(merged);
+        const localNote = localOnly.length > 0 ? ` (${localOnly.length} pacientes locales preservados)` : '';
+        setSyncMessage({ success: true, text: `¡Se descargaron ${res.patients.length} pacientes desde Supabase${localNote}!` });
       } else {
         setSyncMessage({ success: false, text: 'No hay pacientes guardados en la base de datos en la nube.' });
       }
@@ -3356,6 +3691,9 @@ export default function App() {
 
   const p = state.patients.find(x => x.id === state.activeId) || state.patients[0];
 
+  // Referencia para sincronización atómica inmediata al conmutar pacientes
+  const pendingSyncRef = useRef(null);
+
   // Guardado automático en localStorage y sincronización en segundo plano con Supabase (si está configurada)
   useEffect(() => {
     setSaveStatus('saving');
@@ -3372,11 +3710,14 @@ export default function App() {
       return;
     }
 
-    // Si Supabase está configurado, sincronizar el paciente activo con debounce de 1.2s
+    pendingSyncRef.current = p;
     setSaveStatus('syncing_cloud');
+
     const timer = setTimeout(async () => {
+      const patientToSync = pendingSyncRef.current;
+      if (!patientToSync) return;
       try {
-        const res = await savePatientToCloud(p);
+        const res = await savePatientToCloud(patientToSync);
         if (res.success) {
           setLastSavedAt(formatTimeHHMM());
           setSaveStatus('saved_cloud');
@@ -3388,7 +3729,14 @@ export default function App() {
       }
     }, 1200);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      // Flush inmediato: Si el usuario cambia de paciente rápidamente o cierra,
+      // sincronizamos el paciente editado en segundo plano para no perder cambios
+      if (pendingSyncRef.current && isCloudConfigured()) {
+        savePatientToCloud(pendingSyncRef.current).catch(() => {});
+      }
+    };
   }, [state, p]);
 
   // Prevenir cierre accidental de la pestaña si hay un guardado o sincronización en curso

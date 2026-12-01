@@ -16,8 +16,13 @@ export default {
         brand: 'var(--brand)',
         'brand-soft': 'var(--brand-soft)',
         ok: 'var(--ok)',
+        'ok-soft': 'var(--ok-soft)',
         warn: 'var(--warn)',
-        crit: 'var(--crit)'
+        'warn-soft': 'var(--warn-soft)',
+        crit: 'var(--crit)',
+        'crit-soft': 'var(--crit-soft)',
+        low: 'var(--low)',
+        'low-soft': 'var(--low-soft)'
       }
     },
   },

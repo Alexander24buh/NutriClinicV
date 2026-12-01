@@ -351,6 +351,7 @@ export function detectPatientRecommendations(p, c = {}) {
   const imc = c.imc;
   const egfr = c.egfr;
   const glu = num(bio.glucosa);
+  const gluAzar = num(bio.glucosaAzar);
   const hba1c = num(bio.hba1c);
   const acidoUrico = num(bio.acidoUrico || bio.ac_urico);
   const hb = num(bio.hemoglobina);
@@ -405,7 +406,7 @@ export function detectPatientRecommendations(p, c = {}) {
   }
 
   // 7. Diabetes Mellitus
-  if (pat.dm || pat.dm1 || pat.dm2 || (glu != null && glu >= 126) || (hba1c != null && hba1c >= 6.5) || dxText.includes('diabet') || dxText.includes('dm1') || dxText.includes('dm2') || dxText.includes('glicemia')) {
+  if (pat.dm || pat.dm1 || pat.dm2 || (glu != null && glu >= 126) || (gluAzar != null && gluAzar >= 200) || (hba1c != null && hba1c >= 6.5) || dxText.includes('diabet') || dxText.includes('dm1') || dxText.includes('dm2') || dxText.includes('glicemia')) {
     matchedIds.add('dm');
   }
 
@@ -450,7 +451,8 @@ export function detectPatientRecommendations(p, c = {}) {
   }
 
   // 16. Gota / Hiperuricemia
-  if (pat.gota || (acidoUrico != null && acidoUrico > 7.0) || dxText.includes('gota') || dxText.includes('hiperuric')) {
+  const uricLimit = g.sexo === 'F' ? 6.0 : 7.0;
+  if (pat.gota || (acidoUrico != null && acidoUrico > uricLimit) || dxText.includes('gota') || dxText.includes('hiperuric')) {
     matchedIds.add('gota');
   }
 

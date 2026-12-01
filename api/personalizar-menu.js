@@ -87,46 +87,70 @@ export default async function handler(req, res) {
       auth: { persistSession: false }
     });
 
-    // 2. Consultar registro de uso_ia_mensual para el periodo actual
-    let { data: registro, error: fetchErr } = await adminClient
-      .from('uso_ia_mensual')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('periodo', periodo)
-      .maybeSingle();
+    // 2. Verificación y consumo atómico de cuota con la función RPC de Supabase (Anti-Condición de Carrera)
+    let usoRegistrado = false;
+    let limite = 20;
+    let usosActuales = 0;
+    let usosRestantes = 20;
 
-    if (!registro) {
-      // Crear registro inicial con 0 usos si no existe para este mes
-      const { data: nuevo, error: insertErr } = await adminClient
-        .from('uso_ia_mensual')
-        .insert({
-          user_id: userId,
-          periodo: periodo,
-          usos_actuales: 0,
-          limite_mensual: 20,
-          updated_at: new Date().toISOString()
-        })
-        .select()
-        .single();
+    const { data: rpcData, error: rpcErr } = await adminClient.rpc('verificar_y_consumir_uso_ia', {
+      p_user_id: userId,
+      p_periodo: periodo,
+      p_limite_defecto: 20
+    });
 
-      if (insertErr && insertErr.code !== '23505') {
-        console.error('Error insertando registro mensual de IA:', insertErr);
+    if (!rpcErr && rpcData) {
+      const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      if (!row?.permitido) {
+        return sendJson(res, 429, {
+          error: row?.mensaje || 'Has alcanzado tu límite mensual de personalizaciones con IA.',
+          usos_actuales: row?.usos_actuales ?? 20,
+          limite_mensual: row?.limite_mensual ?? 20,
+          usos_restantes: 0,
+          periodo
+        });
       }
-      registro = nuevo || { usos_actuales: 0, limite_mensual: 20 };
-    }
+      usoRegistrado = true;
+      usosActuales = row.usos_actuales;
+      limite = row.limite_mensual;
+      usosRestantes = row.usos_restantes;
+    } else {
+      // Fallback de compatibilidad si la RPC aún no ha sido ejecutada en el panel de Supabase
+      console.warn('RPC verificar_y_consumir_uso_ia no disponible, ejecutando verificación directa:', rpcErr?.message);
+      let { data: registro } = await adminClient
+        .from('uso_ia_mensual')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('periodo', periodo)
+        .maybeSingle();
 
-    const limite = registro.limite_mensual ?? 20;
-    const usosActuales = registro.usos_actuales ?? 0;
+      if (!registro) {
+        const { data: nuevo } = await adminClient
+          .from('uso_ia_mensual')
+          .insert({
+            user_id: userId,
+            periodo: periodo,
+            usos_actuales: 0,
+            limite_mensual: 20,
+            updated_at: new Date().toISOString()
+          })
+          .select()
+          .single();
+        registro = nuevo || { usos_actuales: 0, limite_mensual: 20 };
+      }
 
-    // Validación de límite mensual ANTES de llamar a Gemini
-    if (usosActuales >= limite) {
-      return sendJson(res, 429, {
-        error: 'Has alcanzado tu límite mensual de personalizaciones con IA.',
-        usos_actuales: usosActuales,
-        limite_mensual: limite,
-        usos_restantes: 0,
-        periodo
-      });
+      limite = registro.limite_mensual ?? 20;
+      usosActuales = registro.usos_actuales ?? 0;
+
+      if (usosActuales >= limite) {
+        return sendJson(res, 429, {
+          error: 'Has alcanzado tu límite mensual de personalizaciones con IA.',
+          usos_actuales: usosActuales,
+          limite_mensual: limite,
+          usos_restantes: 0,
+          periodo
+        });
+      }
     }
 
     // 3. Preparar datos para Gemini
@@ -151,8 +175,11 @@ export default async function handler(req, res) {
 
     const geminiApiKey = getEnv('GEMINI_API_KEY') || getEnv('VITE_GEMINI_API_KEY');
     if (!geminiApiKey) {
+      if (usoRegistrado) {
+        await adminClient.rpc('revertir_consumo_uso_ia', { p_user_id: userId, p_periodo: periodo }).catch(() => {});
+      }
       return sendJson(res, 500, {
-        error: 'GEMINI_API_KEY no está configurada en el servidor (.env.local).'
+        error: 'GEMINI_API_KEY no está configurada en las variables de entorno del servidor.'
       });
     }
 
@@ -186,7 +213,7 @@ REGLAS ESTRICTAS DE RESPUESTA:
 2. Nombra los platillos con su denominación tradicional salvadoreña (ej: casamiento, sopa de res desgrasada, chilaquilas con quesillo bajo en grasa, salpicón magro, plátano sancochado, frijoles volteados o parados).
 3. Entrega una redacción clara, apetitosa y profesional lista para entregar al paciente, con la preparación culinaria sugerida y medidas caseras exactas.`;
 
-    // 4. Llamada a Google Gemini API
+    // 4. Llamada a Google Gemini API con control de timeout (20 segundos)
     const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
 
     const geminiPayload = {
@@ -201,32 +228,56 @@ REGLAS ESTRICTAS DE RESPUESTA:
       }
     };
 
-    let geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': geminiApiKey
-      },
-      body: JSON.stringify(geminiPayload)
-    });
+    let geminiRes;
+    const abortCtrl = new AbortController();
+    const timeoutTimer = setTimeout(() => abortCtrl.abort(), 20000);
 
-    // Fallback a gemini-1.5-flash si gemini-2.5-flash reporta no disponible
-    if (!geminiRes.ok && (geminiRes.status === 404 || geminiRes.status === 400)) {
-      const fallbackUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`;
-      const fallbackRes = await fetch(fallbackUrl, {
+    try {
+      geminiRes = await fetch(geminiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': geminiApiKey
         },
-        body: JSON.stringify(geminiPayload)
+        body: JSON.stringify(geminiPayload),
+        signal: abortCtrl.signal
       });
-      if (fallbackRes.ok) {
-        geminiRes = fallbackRes;
+
+      // Fallback a gemini-1.5-flash si gemini-2.5-flash reporta no disponible
+      if (!geminiRes.ok && (geminiRes.status === 404 || geminiRes.status === 400)) {
+        const fallbackUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`;
+        const fallbackRes = await fetch(fallbackUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiApiKey
+          },
+          body: JSON.stringify(geminiPayload),
+          signal: abortCtrl.signal
+        });
+        if (fallbackRes.ok) {
+          geminiRes = fallbackRes;
+        }
       }
+    } catch (fetchErr) {
+      clearTimeout(timeoutTimer);
+      if (usoRegistrado) {
+        await adminClient.rpc('revertir_consumo_uso_ia', { p_user_id: userId, p_periodo: periodo }).catch(() => {});
+      }
+      const isTimeout = fetchErr.name === 'AbortError';
+      return sendJson(res, 504, {
+        error: isTimeout
+          ? 'Tiempo de espera agotado al conectar con la IA de Gemini (20s). No se consumió crédito.'
+          : 'Error de red conectando con Gemini API. No se consumió crédito.'
+      });
+    } finally {
+      clearTimeout(timeoutTimer);
     }
 
     if (!geminiRes.ok) {
+      if (usoRegistrado) {
+        await adminClient.rpc('revertir_consumo_uso_ia', { p_user_id: userId, p_periodo: periodo }).catch(() => {});
+      }
       const errText = await geminiRes.text();
       console.error('Error desde Gemini API:', geminiRes.status, errText);
       return sendJson(res, 502, {
@@ -238,33 +289,34 @@ REGLAS ESTRICTAS DE RESPUESTA:
     const generatedText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
 
     if (!generatedText) {
+      if (usoRegistrado) {
+        await adminClient.rpc('revertir_consumo_uso_ia', { p_user_id: userId, p_periodo: periodo }).catch(() => {});
+      }
       return sendJson(res, 502, {
         error: 'La IA no devolvió contenido para esta solicitud. No se consumió crédito.'
       });
     }
 
-    // 5. Incrementar usos_actuales en Supabase (+1) solo tras éxito comprobado
-    const nuevosUsos = usosActuales + 1;
-    const { error: updateErr } = await adminClient
-      .from('uso_ia_mensual')
-      .update({
-        usos_actuales: nuevosUsos,
-        updated_at: new Date().toISOString()
-      })
-      .eq('user_id', userId)
-      .eq('periodo', periodo);
-
-    if (updateErr) {
-      console.warn('Advertencia actualizando usos_ia_mensual:', updateErr);
+    // 5. Si se usó el fallback sin RPC, actualizar contador
+    let finalUsos = usosActuales;
+    if (!usoRegistrado) {
+      finalUsos = usosActuales + 1;
+      await adminClient
+        .from('uso_ia_mensual')
+        .update({
+          usos_actuales: finalUsos,
+          updated_at: new Date().toISOString()
+        })
+        .eq('user_id', userId)
+        .eq('periodo', periodo);
+      usosRestantes = Math.max(0, limite - finalUsos);
     }
-
-    const usosRestantes = Math.max(0, limite - nuevosUsos);
 
     // 6. Devolver respuesta exitosa
     return sendJson(res, 200, {
       success: true,
       menuPersonalizado: generatedText,
-      usos_actuales: nuevosUsos,
+      usos_actuales: finalUsos,
       limite_mensual: limite,
       usos_restantes: usosRestantes,
       periodo

@@ -128,25 +128,37 @@ export function generateClinicalNoteData(p, c) {
 
   // C. Datos de laboratorio
   const labItems = [];
-  if (b.hemoglobina) labItems.push(`Hemoglobina: ${b.hemoglobina} g/dL`);
-  if (b.glucosa) labItems.push(`Glucosa: ${b.glucosa} mg/dL`);
-  if (b.hba1c) labItems.push(`HbA1c: ${b.hba1c} %`);
-  if (b.creatinina) labItems.push(`Creatinina: ${b.creatinina} mg/dL`);
-  if (b.bun) labItems.push(`BUN: ${b.bun} mg/dL`);
-  if (b.urea) labItems.push(`Urea: ${b.urea} mg/dL`);
+  if (num(b.hemoglobina) != null) labItems.push(`Hemoglobina: ${b.hemoglobina} g/dL`);
+  if (num(b.glucosa) != null) labItems.push(`Glucosa en ayunas: ${b.glucosa} mg/dL`);
+  if (num(b.glucosaAzar) != null) labItems.push(`Glucosa general sin ayunas: ${b.glucosaAzar} mg/dL`);
+  if (num(b.hba1c) != null) labItems.push(`HbA1c: ${b.hba1c} %`);
+  if (num(b.creatinina) != null) labItems.push(`Creatinina: ${b.creatinina} mg/dL`);
+  if (num(b.bun) != null) labItems.push(`BUN: ${b.bun} mg/dL`);
+  if (num(b.urea) != null) labItems.push(`Urea: ${b.urea} mg/dL`);
+  if (num(b.acidoUrico) != null) labItems.push(`Ácido úrico: ${b.acidoUrico} mg/dL`);
   if (c.egfr != null) labItems.push(`TFG estimada (CKD-EPI 2021): ${f1(c.egfr)} mL/min/1.73m²`);
-  if (b.sodio) labItems.push(`Sodio: ${b.sodio} mEq/L`);
-  if (b.potasio) labItems.push(`Potasio: ${b.potasio} mEq/L`);
-  if (b.calcio) labItems.push(`Calcio: ${b.calcio} mg/dL`);
+  if (num(b.bilirrubinaTotal) != null) labItems.push(`Bilirrubina total: ${b.bilirrubinaTotal} mg/dL`);
+  if (num(b.bilirrubinaDirecta) != null) labItems.push(`Bilirrubina directa: ${b.bilirrubinaDirecta} mg/dL`);
+  if (num(b.tgo) != null) labItems.push(`TGO (AST): ${b.tgo} U/L`);
+  if (num(b.tgp) != null) labItems.push(`TGP (ALT): ${b.tgp} U/L`);
+  if (num(b.fosfatasaAlcalina) != null) labItems.push(`Fosfatasa alcalina: ${b.fosfatasaAlcalina} U/L`);
+  if (num(b.ggt) != null) labItems.push(`GGT: ${b.ggt} U/L`);
+  if (num(b.amilasa) != null) labItems.push(`Amilasa sérica: ${b.amilasa} U/L`);
+  if (num(b.lipasa) != null) labItems.push(`Lipasa sérica: ${b.lipasa} U/L`);
+  if (num(b.cpk) != null) labItems.push(`CPK: ${b.cpk} U/L`);
+  if (num(b.sodio) != null) labItems.push(`Sodio: ${b.sodio} mEq/L`);
+  if (num(b.potasio) != null) labItems.push(`Potasio: ${b.potasio} mEq/L`);
+  if (num(b.cloro) != null) labItems.push(`Cloro: ${b.cloro} mEq/L`);
+  if (num(b.calcio) != null) labItems.push(`Calcio: ${b.calcio} mg/dL`);
   if (c.caCorregido != null) labItems.push(`Calcio corregido: ${f1(c.caCorregido)} mg/dL`);
-  if (b.fosforo) labItems.push(`Fósforo: ${b.fosforo} mg/dL`);
-  if (b.magnesio) labItems.push(`Magnesio: ${b.magnesio} mg/dL`);
-  if (b.albumina) labItems.push(`Albúmina: ${b.albumina} g/dL`);
-  if (b.pcr) labItems.push(`PCR: ${b.pcr} mg/L`);
-  if (b.colesterol) labItems.push(`Colesterol total: ${b.colesterol} mg/dL`);
-  if (b.ldl) labItems.push(`LDL: ${b.ldl} mg/dL`);
-  if (b.hdl) labItems.push(`HDL: ${b.hdl} mg/dL`);
-  if (b.tg) labItems.push(`Triglicéridos: ${b.tg} mg/dL`);
+  if (num(b.fosforo) != null) labItems.push(`Fósforo: ${b.fosforo} mg/dL`);
+  if (num(b.magnesio) != null) labItems.push(`Magnesio: ${b.magnesio} mg/dL`);
+  if (num(b.albumina) != null) labItems.push(`Albúmina: ${b.albumina} g/dL`);
+  if (num(b.pcr) != null) labItems.push(`PCR: ${b.pcr} mg/L`);
+  if (num(b.colesterol) != null) labItems.push(`Colesterol total: ${b.colesterol} mg/dL`);
+  if (num(b.ldl) != null) labItems.push(`LDL: ${b.ldl} mg/dL`);
+  if (num(b.hdl) != null) labItems.push(`HDL: ${b.hdl} mg/dL`);
+  if (num(b.tg) != null) labItems.push(`Triglicéridos: ${b.tg} mg/dL`);
 
   const datosLaboratorioTexto = labItems.length > 0
     ? labItems.join(', ') + '.'
@@ -182,13 +194,30 @@ export function generateClinicalNoteData(p, c) {
 
   // Hallazgos clínicos agregados al diagnóstico
   const hallazgosDiag = [];
-  if (b.hemoglobina && num(b.hemoglobina) < (isFem ? 12 : 13.5)) {
-    const hbVal = num(b.hemoglobina);
+  const hbVal = num(b.hemoglobina);
+  if (hbVal != null && hbVal < (isFem ? 12 : 13.5)) {
     hallazgosDiag.push(hbVal < 8 ? 'anemia severa' : hbVal < 10 ? 'anemia moderada' : 'anemia leve');
   }
-  if (b.glucosa && num(b.glucosa) >= 126) hallazgosDiag.push('descontrol glucémico en ayunas');
-  if (b.potasio && num(b.potasio) > 5.0) hallazgosDiag.push('hiperpotasemia');
-  if (b.creatinina && num(b.creatinina) > 1.3) hallazgosDiag.push('compromiso de la función renal');
+  if (num(b.glucosa) != null && num(b.glucosa) < 70) hallazgosDiag.push('hipoglucemia en ayunas');
+  else if (num(b.glucosa) != null && num(b.glucosa) >= 126) hallazgosDiag.push('descontrol glucémico en ayunas');
+  if (num(b.glucosaAzar) != null && num(b.glucosaAzar) < 70) hallazgosDiag.push('hipoglucemia sin ayunas');
+  else if (num(b.glucosaAzar) != null && num(b.glucosaAzar) >= 200) hallazgosDiag.push('hiperglucemia sin ayunas');
+  if (num(b.potasio) != null && num(b.potasio) > 5.0) hallazgosDiag.push('hiperpotasemia');
+  if (num(b.creatinina) != null && num(b.creatinina) > (isFem ? 1.1 : 1.3)) hallazgosDiag.push('compromiso de la función renal');
+  if (num(b.acidoUrico) != null && num(b.acidoUrico) > (isFem ? 6.0 : 7.0)) hallazgosDiag.push('hiperuricemia');
+  if (
+    (num(b.bilirrubinaTotal) != null && num(b.bilirrubinaTotal) > 1.2) ||
+    (num(b.bilirrubinaDirecta) != null && num(b.bilirrubinaDirecta) > 0.3) ||
+    (num(b.tgo) != null && num(b.tgo) > (isFem ? 32 : 40)) ||
+    (num(b.tgp) != null && num(b.tgp) > (isFem ? 33 : 41)) ||
+    (num(b.fosfatasaAlcalina) != null && num(b.fosfatasaAlcalina) > (isFem ? 104 : 129)) ||
+    (num(b.ggt) != null && num(b.ggt) > (isFem ? 42 : 61))
+  ) {
+    hallazgosDiag.push('alteración del perfil hepático');
+  }
+  if ((num(b.amilasa) != null && num(b.amilasa) >= 300) || (num(b.lipasa) != null && num(b.lipasa) >= 180)) {
+    hallazgosDiag.push('elevación marcada de enzimas pancreáticas (≥ 3× LSN)');
+  }
   if (c.cambio != null && c.cambio >= 5) hallazgosDiag.push(`pérdida de peso significativa (${f1(c.cambio)} %)`);
 
   if (hallazgosDiag.length > 0) {
