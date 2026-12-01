@@ -20,7 +20,10 @@ import MedicationsSection from './components/MedicationsSection.jsx';
 import ExchangePlanSection from './components/ExchangePlanSection.jsx';
 import ClinicalNoteModal from './components/ClinicalNoteModal.jsx';
 import PatientRecommendationsSection from './components/PatientRecommendationsSection.jsx';
+import Nrs2002Card from './components/Nrs2002Card.jsx';
+import GlimCard from './components/GlimCard.jsx';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
+import { calculateNRS2002, calculateGLIM } from './utils/clinicalCalculations.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
 
 // ==== LOGIC START ====
@@ -549,6 +552,20 @@ function calc(p) {
     level: crit.length >= 2 ? 'crit' : crit.length === 1 ? 'warn' : 'ok'
   };
 
+  // Cribado Nutricional NRS-2002 (Kondrup et al. / ESPEN)
+  o.nrs2002 = calculateNRS2002({
+    initial: cl.nrs2002 || {},
+    nutritionalScore: cl.nrs2002?.nutritionalScore ?? 0,
+    diseaseScore: cl.nrs2002?.diseaseScore ?? 0,
+    ageYears: edad
+  });
+
+  // Diagnóstico y Gravedad de la Desnutrición GLIM (Cederholm et al., 2019)
+  o.glim = calculateGLIM({
+    phenotypic: cl.glim || {},
+    etiologic: cl.glim || {}
+  });
+
   // Alerta de Síndrome de Realimentación (Criterios NICE / ASPEN)
   const pFos = num(p.bio.fosforo);
   const pK = num(p.bio.potasio);
@@ -606,6 +623,12 @@ function evidencias(p, o) {
   if (p.clin.musculo && p.clin.musculo !== 'normal') E.push(`pérdida de masa muscular ${p.clin.musculo}`);
   if (p.clin.grasa && p.clin.grasa !== 'normal') E.push(`pérdida de grasa subcutánea ${p.clin.grasa}`);
   if (p.clin.edema && p.clin.edema !== 'no') E.push(`edema ${p.clin.edema}`);
+  if (o.nrs2002 && o.nrs2002.completed && o.nrs2002.isAtRisk) {
+    E.push(`cribado NRS-2002: ${o.nrs2002.label.toLowerCase()}`);
+  }
+  if (o.glim && o.glim.completed && o.glim.isMalnourished) {
+    E.push(`criterios GLIM: ${o.glim.label.toLowerCase()}`);
+  }
 
   // Evidencias de alertas farmacológicas y sinergias nutricionales para el formato PES
   if (o.medAlerts && o.medAlerts.alerts && o.medAlerts.alerts.length > 0) {
@@ -710,7 +733,12 @@ const blankPatient = () => ({
     colesterol: '', ldl: '', hdl: '', tg: '',
     albumina: '', pcr: '', hemoglobina: ''
   },
-  clin: { sint: {}, pat: {}, musculo: 'normal', grasa: 'normal', edema: 'no', ascitis: 'no', fuerza: '', hidratacion: '', piel: '', oral: '', otros: '' },
+  clin: {
+    sint: {}, pat: {}, musculo: 'normal', grasa: 'normal', edema: 'no', ascitis: 'no',
+    fuerza: '', hidratacion: '', piel: '', oral: '', otros: '',
+    nrs2002: { bmiLow: null, weightLoss: null, reducedIntake: null, severelyIll: null, nutritionalScore: 0, diseaseScore: 0 },
+    glim: { weightLoss: null, lowBmi: null, reducedMuscle: null, reducedIntake: null, inflammation: null }
+  },
   dieta: { rec: {}, ingesta: '', kcalEst: '', protEst: '', agua: '', alcohol: '', tabaco: '', suplementos: '', alergias: '', apetito: '', actividad: '', frec: {}, notas: '' },
   req: { formula: 'mifflin', pesoBase: 'real', kcalkg: '30', actKey: 'sed', actVal: '1.2', estKey: 'none', estVal: '1', etaPct: '10', ajuste: '0', modo: 'pct', pct: { p: '15', c: '55', l: '30' }, gkg: { p: '1', c: '4', l: '1' }, liq: '30' },
   pes: { items: [] },
@@ -897,6 +925,12 @@ function reportText(p, o) {
   L.push(`Patologías coexistentes: ${lab(p.clin.pat, PATOL).join(', ') || 'ninguna registrada'}`);
   L.push(`Exploración física: masa muscular ${p.clin.musculo}; grasa subcutánea ${p.clin.grasa}; edema ${p.clin.edema === 'no' ? 'ausente' : p.clin.edema}; ascitis ${p.clin.ascitis === 'si' ? 'presente' : 'ausente'}`);
   L.push(`Tamizaje desnutrición: ${o.tamizaje.msg}`);
+  if (o.nrs2002 && o.nrs2002.completed) {
+    L.push(`Cribado NRS-2002 (ESPEN): ${o.nrs2002.label}. ${o.nrs2002.action}`);
+  }
+  if (o.glim && o.glim.completed) {
+    L.push(`Diagnóstico GLIM: ${o.glim.label} (Fenotípicos ${o.glim.phenotypicCount}/3, Etiológicos ${o.glim.etiologicCount}/2). ${o.glim.action}`);
+  }
   if (o.refeeding.isRisk) L.push(`ALERTA: Alto riesgo de Síndrome de Realimentación detectado (${o.refeeding.reasons.join('; ')}).`);
   L.push('');
   L.push('D. DIETÉTICA');
@@ -1990,7 +2024,7 @@ function SubB() {
 }
 
 function SubC() {
-  const { c } = useCtx();
+  const { p, c, set } = useCtx();
   const t = c.tamizaje;
   return (
     <div className="grid gap-4">
@@ -2009,18 +2043,20 @@ function SubC() {
         </div>
       )}
 
-      <section className="card p-5">
-        <h3 className="h3">Síntomas digestivos</h3>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {SINT.map(([k, n]) => <Check key={k} path={'clin.sint.' + k} label={n} />)}
-        </div>
-      </section>
-      <section className="card p-5">
-        <h3 className="h3">Patologías coexistentes</h3>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {PATOL.map(([k, n]) => <Check key={k} path={'clin.pat.' + k} label={n} />)}
-        </div>
-      </section>
+      <div className="grid gap-4 xl:grid-cols-2 items-start">
+        <section className="card p-5">
+          <h3 className="h3">Síntomas digestivos</h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {SINT.map(([k, n]) => <Check key={k} path={'clin.sint.' + k} label={n} />)}
+          </div>
+        </section>
+        <section className="card p-5">
+          <h3 className="h3">Patologías coexistentes</h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {PATOL.map(([k, n]) => <Check key={k} path={'clin.pat.' + k} label={n} />)}
+          </div>
+        </section>
+      </div>
       <section className="card p-5">
         <h3 className="h3">Exploración física enfocada en nutrición</h3>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -2039,6 +2075,10 @@ function SubC() {
           <Field label="Otros hallazgos" className="sm:col-span-2 lg:col-span-3"><Area path="clin.otros" rows={2} /></Field>
         </div>
       </section>
+      <Nrs2002Card p={p} c={c} set={set} />
+
+      <GlimCard p={p} c={c} set={set} />
+
       <section className="card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="h3" style={{ margin: 0 }}>Tamizaje de desnutrición (criterios ASPEN/AND)</h3>
@@ -3142,6 +3182,42 @@ function TabReporte({ onOpenNoteModal }) {
                 <div className="mt-1">{c.tamizaje.msg}</div>
               </div>
             </div>
+            {c.nrs2002 && c.nrs2002.completed && (
+              <div className="sm:col-span-2">
+                <div className="eyebrow" style={{ fontSize: '.64rem' }}>Cribado Nutricional NRS-2002 (ESPEN)</div>
+                <div className="text-sm mt-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className={'pill ' + c.nrs2002.level}>{c.nrs2002.label}</span>
+                    {c.nrs2002.requiresFinalScreening && (
+                      <span className="text-xs text-muted num">
+                        (Nutricional {c.nrs2002.nutritionalScore} + Enfermedad {c.nrs2002.diseaseScore} + Edad {c.nrs2002.ageAdjustment})
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1">{c.nrs2002.action}</div>
+                </div>
+              </div>
+            )}
+            {c.glim && c.glim.completed && (
+              <div className="sm:col-span-2 min-w-0">
+                <div className="eyebrow" style={{ fontSize: '.64rem' }}>Diagnóstico de Desnutrición GLIM (2019)</div>
+                <div className="text-sm mt-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className={'pill ' + c.glim.level}>{c.glim.label}</span>
+                    <span className="text-xs text-muted num">
+                      (Fenotípicos {c.glim.phenotypicCount}/3 · Etiológicos {c.glim.etiologicCount}/2)
+                    </span>
+                  </div>
+                  {c.glim.isMalnourished && (
+                    <div className="text-xs text-muted mt-1 leading-relaxed">
+                      {c.glim.positivePhenoLabels.length > 0 && <span><strong>Fenotípicos:</strong> {c.glim.positivePhenoLabels.join('; ')}. </span>}
+                      {c.glim.positiveEtioLabels.length > 0 && <span><strong>Etiológicos:</strong> {c.glim.positiveEtioLabels.join('; ')}.</span>}
+                    </div>
+                  )}
+                  <div className="mt-1 leading-relaxed">{c.glim.action}</div>
+                </div>
+              </div>
+            )}
           </div>
           {c.refeeding.isRisk && (
             <div className="mt-3 p-3 bg-crit-soft border border-crit rounded text-xs text-crit">

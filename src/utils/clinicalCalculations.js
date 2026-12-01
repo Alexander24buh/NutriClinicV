@@ -437,3 +437,402 @@ export function validateDietocalculation({
     distributionDifference
   };
 }
+
+/**
+ * 12. Cribado Nutricional NRS-2002 (Nutritional Risk Screening 2002 — Kondrup et al. / ESPEN)
+ * Sugiere respuestas iniciales y puntaje de deterioro nutricional a partir de la valoración clínica.
+ * @param {object} params
+ * @param {number|null} params.imc - IMC actual en kg/m²
+ * @param {number|null} params.weightLossPct - Porcentaje de pérdida de peso (> 0 indica pérdida)
+ * @param {string} params.periodKey - '1s' | '1m' | '3m' | '6m' | '6m+'
+ * @param {string} params.intake - '>75' | '50-75' | '<50' | ''
+ * @returns {object}
+ */
+export function suggestNrs2002FromPatientData({
+  imc = null,
+  weightLossPct = null,
+  periodKey = '3m',
+  intake = ''
+} = {}) {
+  const bmiLow = imc != null ? imc < 20.5 : null;
+
+  // Pérdida de peso en los últimos 3 meses (1s, 1m o 3m). Si el periodo es 6m/6m+ con pérdida > 0, no asumir falso negativo.
+  const isWithin3m = periodKey === '1s' || periodKey === '1m' || periodKey === '3m';
+  const weightLoss = weightLossPct != null
+    ? (weightLossPct <= 0 ? false : isWithin3m ? true : null)
+    : null;
+
+  const reducedIntake = intake ? (intake === '50-75' || intake === '<50') : null;
+
+  // Sugerencia de puntaje de deterioro del estado nutricional (0 a 3, criterios ESPEN)
+  let suggestedNutritionalScore = 0;
+  // Severo (3 pts): >5% en 1 mes (>15% en 3 meses) O IMC < 18.5 con deterioro general O ingesta 0-25%
+  if (
+    (weightLossPct != null && ((periodKey === '1s' || periodKey === '1m') && weightLossPct > 5)) ||
+    (weightLossPct != null && periodKey === '3m' && weightLossPct > 15) ||
+    (imc != null && imc < 18.5)
+  ) {
+    suggestedNutritionalScore = 3;
+  }
+  // Moderado (2 pts): >5% en 2 meses O IMC 18.5-20.5 con deterioro general O ingesta 25-50% (<50%)
+  else if (
+    (imc != null && imc >= 18.5 && imc < 20.5) ||
+    intake === '<50'
+  ) {
+    suggestedNutritionalScore = 2;
+  }
+  // Leve (1 pt): >5% en 3 meses O ingesta 50-75%
+  else if (
+    (weightLossPct != null && periodKey === '3m' && weightLossPct > 5) ||
+    intake === '50-75'
+  ) {
+    suggestedNutritionalScore = 1;
+  }
+
+  return {
+    bmiLow,
+    weightLoss,
+    reducedIntake,
+    suggestedNutritionalScore
+  };
+}
+
+/**
+ * Calcula el puntaje oficial NRS-2002 (Fase 1: Tamizaje Inicial + Fase 2: Evaluación Final 0–7 pts).
+ * Reglas ESPEN / Kondrup et al. 2003:
+ * - Si todas las respuestas de Fase 1 son "No": Sin riesgo nutricional actual (reevaluar semanalmente).
+ * - Si ≥ 1 respuesta de Fase 1 es "Sí": se suman Deterioro nutricional (0–3) + Gravedad enfermedad (0–3) + Edad ≥ 70 (+1).
+ * - Puntaje total ≥ 3: Paciente en riesgo nutricional → iniciar plan de atención/soporte nutricional.
+ * - Puntaje total < 3: Sin riesgo nutricional actual → reevaluación semanal (considerar plan preventivo en cirugía mayor).
+ *
+ * @param {object} params
+ * @returns {object}
+ */
+export function calculateNRS2002({
+  initial = {},
+  nutritionalScore = 0,
+  diseaseScore = 0,
+  ageYears = null
+} = {}) {
+  const q1 = initial.bmiLow === true ? true : initial.bmiLow === false ? false : null;
+  const q2 = initial.weightLoss === true ? true : initial.weightLoss === false ? false : null;
+  const q3 = initial.reducedIntake === true ? true : initial.reducedIntake === false ? false : null;
+  const q4 = initial.severelyIll === true ? true : initial.severelyIll === false ? false : null;
+
+  const answers = [q1, q2, q3, q4];
+  const answeredCount = answers.filter(a => a !== null).length;
+  const hasAnyYes = answers.some(a => a === true);
+  const allNo = answeredCount === 4 && !hasAnyYes;
+
+  const clamp03 = v => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.min(3, Math.max(0, Math.round(n)));
+  };
+
+  const nut = clamp03(nutritionalScore);
+  const dis = clamp03(diseaseScore);
+  const ageNum = ageYears != null && ageYears !== '' ? Number(ageYears) : null;
+  const ageAdj = (ageNum != null && Number.isFinite(ageNum) && ageNum >= 70) ? 1 : 0;
+
+  // Sin responder aún ninguna pregunta de Fase 1
+  if (answeredCount === 0) {
+    return {
+      completed: false,
+      phase: 1,
+      answeredCount: 0,
+      requiresFinalScreening: false,
+      nutritionalScore: nut,
+      diseaseScore: dis,
+      ageAdjustment: ageAdj,
+      totalScore: null,
+      isAtRisk: false,
+      level: 'na',
+      label: 'Pendiente de evaluación',
+      action: 'Responda las 4 preguntas del tamizaje inicial (Fase 1) para determinar si requiere evaluación final.'
+    };
+  }
+
+  // Fase 1 negativa completa (todas las 4 respuestas = No)
+  if (allNo) {
+    return {
+      completed: true,
+      phase: 1,
+      answeredCount: 4,
+      requiresFinalScreening: false,
+      nutritionalScore: 0,
+      diseaseScore: 0,
+      ageAdjustment: ageAdj,
+      totalScore: 0,
+      isAtRisk: false,
+      level: 'ok',
+      label: 'Sin riesgo nutricional (Fase 1 negativa)',
+      action: 'Reevaluar semanalmente al paciente. Si está programado para cirugía mayor, considerar un plan nutricional preventivo.'
+    };
+  }
+
+  // Fase 1 parcial sin ningún "Sí" todavía
+  if (!hasAnyYes) {
+    return {
+      completed: false,
+      phase: 1,
+      answeredCount,
+      requiresFinalScreening: false,
+      nutritionalScore: nut,
+      diseaseScore: dis,
+      ageAdjustment: ageAdj,
+      totalScore: null,
+      isAtRisk: false,
+      level: 'na',
+      label: `Tamizaje inicial en curso (${answeredCount}/4)`,
+      action: 'Complete las 4 preguntas de la Fase 1 para finalizar el cribado inicial.'
+    };
+  }
+
+  // Fase 2 (Evaluación Final obligatoria por ≥ 1 "Sí" en Fase 1)
+  const totalScore = nut + dis + ageAdj;
+  const isAtRisk = totalScore >= 3;
+
+  let level = 'ok';
+  let label = `Sin riesgo nutricional (${totalScore}/7 pts)`;
+  let action = 'Puntaje < 3: reevaluar semanalmente al paciente. Si se programa para cirugía mayor, considerar un plan nutricional preventivo.';
+
+  if (totalScore >= 5) {
+    level = 'crit';
+    label = `Alto riesgo nutricional (${totalScore}/7 pts)`;
+    action = 'Puntaje ≥ 5 (en riesgo nutricional severo): iniciar de inmediato un plan de soporte nutricional individualizado y vigilar riesgo de síndrome de realimentación.';
+  } else if (isAtRisk) {
+    level = 'crit';
+    label = `En riesgo nutricional (${totalScore}/7 pts)`;
+    action = 'Puntaje ≥ 3: el paciente está en riesgo nutricional. Iniciar plan de atención nutricional (evaluación completa, requerimientos y seguimiento).';
+  } else if (totalScore >= 1) {
+    level = 'warn';
+    label = `Sin riesgo nutricional actual (${totalScore}/7 pts)`;
+  }
+
+  return {
+    completed: true,
+    phase: 2,
+    answeredCount,
+    requiresFinalScreening: true,
+    nutritionalScore: nut,
+    diseaseScore: dis,
+    ageAdjustment: ageAdj,
+    totalScore,
+    isAtRisk,
+    level,
+    label,
+    action
+  };
+}
+
+/**
+ * 13. Criterios GLIM para Diagnóstico y Gravedad de la Desnutrición (Cederholm et al., 2019)
+ * Sugiere los criterios fenotípicos y etiológicos a partir de los datos objetivos del expediente.
+ * Regla de seguridad: nunca asume 'none' o false cuando falta el dato objetivo (retorna null).
+ *
+ * @param {object} params
+ * @returns {object}
+ */
+export function suggestGlimFromPatientData({
+  imc = null,
+  imcSeco = null,
+  ageYears = null,
+  weightLossPct = null,
+  periodKey = '3m',
+  muscleLoss = '',
+  intake = '',
+  pcr = null,
+  pat = {},
+  sint = {}
+} = {}) {
+  // 1. Fenotípico: Pérdida de peso no intencionada
+  // <= 6 meses: 5-10% moderada, >10% severa | > 6 meses: 10-20% moderada, >20% severa
+  let weightLoss = null;
+  if (weightLossPct != null && Number.isFinite(weightLossPct)) {
+    const isOver6m = periodKey === '6m+';
+    if (weightLossPct <= 0) {
+      weightLoss = 'none';
+    } else if (isOver6m) {
+      weightLoss = weightLossPct > 20 ? 'severe' : weightLossPct >= 10 ? 'moderate' : 'none';
+    } else {
+      weightLoss = weightLossPct > 10 ? 'severe' : weightLossPct >= 5 ? 'moderate' : 'none';
+    }
+  }
+
+  // 2. Fenotípico: IMC bajo según corte etario GLIM (< 70 vs >= 70 años, población no asiática)
+  // Priorizar IMC por peso seco si existe (edema / ascitis) para no subestimar desnutrición por sobrecarga hídrica
+  const effectiveImc = (imcSeco != null && Number.isFinite(imcSeco)) ? imcSeco : imc;
+  let lowBmi = null;
+  if (effectiveImc != null && Number.isFinite(effectiveImc)) {
+    const ageNum = ageYears != null && ageYears !== '' ? Number(ageYears) : null;
+    if (ageNum != null && Number.isFinite(ageNum)) {
+      if (ageNum >= 70) {
+        lowBmi = effectiveImc < 20.0 ? 'severe' : effectiveImc < 22.0 ? 'moderate' : 'none';
+      } else {
+        lowBmi = effectiveImc < 18.5 ? 'severe' : effectiveImc < 20.0 ? 'moderate' : 'none';
+      }
+    } else {
+      // Sin edad registrada: solo sugerir si es inequívocamente bajo (< 18.5); si no, dejar null para confirmación
+      lowBmi = effectiveImc < 18.5 ? 'severe' : null;
+    }
+  }
+
+  // 3. Fenotípico: Reducción de masa muscular (exploración física)
+  // Nunca se asume 'none' automáticamente porque 'normal' es el valor por defecto del formulario
+  // y GLIM recomienda confirmar preservación muscular mediante exploración dirigida o método validado.
+  let reducedMuscle = null;
+  if (muscleLoss === 'severa') reducedMuscle = 'severe';
+  else if (muscleLoss === 'leve' || muscleLoss === 'moderada') reducedMuscle = 'moderate';
+
+  // 4. Etiológico: Reducción de ingesta o asimilación
+  // Si la ingesta es >75% pero hay condición/síntoma que compromete asimilación, dejar null para confirmación clínica
+  const hasMalabsorptionRisk = Boolean(
+    (pat && pat.celiaca) ||
+    (sint && (sint.diarrea || sint.vomito || sint.disfagia))
+  );
+  let reducedIntake = null;
+  if (intake === '<50' || intake === '50-75') reducedIntake = true;
+  else if (intake === '>75') reducedIntake = hasMalabsorptionRisk ? null : false;
+
+  // 5. Etiológico: Inflamación / carga de enfermedad (PCR > 5 mg/L o patologías inflamatorias crónicas)
+  // Nunca se asume false automáticamente porque puede haber inflamación clínica no registrada en laboratorio
+  const hasInflamPat = Boolean(pat && (pat.cancer || pat.epoc || pat.icc || pat.erc || pat.hepato || pat.vih));
+  const inflammation = (pcr != null && Number.isFinite(pcr) && pcr > 5) || hasInflamPat ? true : null;
+
+  return {
+    weightLoss,
+    lowBmi,
+    reducedMuscle,
+    reducedIntake,
+    inflammation
+  };
+}
+
+/**
+ * Calcula el diagnóstico oficial GLIM (Estadio 1: Desnutrición moderada | Estadio 2: Desnutrición severa).
+ * Regla GLIM (Cederholm et al. 2019):
+ * - Diagnóstico positivo: >= 1 criterio fenotípico Y >= 1 criterio etiológico.
+ * - Estadificación de gravedad: basada exclusivamente en el mayor grado fenotípico (1 criterio severo => Estadio 2).
+ *
+ * @param {object} params
+ * @returns {object}
+ */
+export function calculateGLIM({
+  phenotypic = {},
+  etiologic = {}
+} = {}) {
+  const normPheno = v => (v === 'none' || v === 'moderate' || v === 'severe') ? v : null;
+  const normBool = v => (v === true ? true : v === false ? false : null);
+
+  const pWeight = normPheno(phenotypic.weightLoss);
+  const pBmi = normPheno(phenotypic.lowBmi);
+  const pMuscle = normPheno(phenotypic.reducedMuscle);
+
+  const eIntake = normBool(etiologic.reducedIntake);
+  const eInflam = normBool(etiologic.inflammation);
+
+  const phenoList = [
+    { k: 'weightLoss', label: 'Pérdida de peso no intencionada', v: pWeight },
+    { k: 'lowBmi', label: 'IMC bajo para la edad', v: pBmi },
+    { k: 'reducedMuscle', label: 'Reducción de masa muscular', v: pMuscle }
+  ];
+  const etioList = [
+    { k: 'reducedIntake', label: 'Reducción de ingesta o asimilación', v: eIntake },
+    { k: 'inflammation', label: 'Carga de enfermedad / inflamación', v: eInflam }
+  ];
+
+  const phenoAnswered = phenoList.filter(x => x.v !== null).length;
+  const etioAnswered = etioList.filter(x => x.v !== null).length;
+  const totalAnswered = phenoAnswered + etioAnswered;
+
+  const positivePheno = phenoList.filter(x => x.v === 'moderate' || x.v === 'severe');
+  const severePheno = phenoList.filter(x => x.v === 'severe');
+  const positiveEtio = etioList.filter(x => x.v === true);
+
+  const phenotypicCount = positivePheno.length;
+  const etiologicCount = positiveEtio.length;
+
+  // Sin ningún criterio evaluado todavía
+  if (totalAnswered === 0) {
+    return {
+      completed: false,
+      totalAnswered: 0,
+      phenotypicCount: 0,
+      etiologicCount: 0,
+      positivePhenoLabels: [],
+      positiveEtioLabels: [],
+      isMalnourished: false,
+      stage: 0,
+      level: 'na',
+      label: 'Pendiente de evaluación',
+      action: 'Evalúe los criterios fenotípicos (3) y etiológicos (2). Se requiere al menos 1 fenotípico y 1 etiológico para diagnosticar desnutrición.'
+    };
+  }
+
+  const isMalnourished = phenotypicCount >= 1 && etiologicCount >= 1;
+
+  if (isMalnourished) {
+    const isSevere = severePheno.length >= 1;
+    const stage = isSevere ? 2 : 1;
+    const level = isSevere ? 'crit' : 'warn';
+    const label = isSevere
+      ? 'Estadio 2 · Desnutrición severa (GLIM)'
+      : 'Estadio 1 · Desnutrición moderada (GLIM)';
+    const incompletePhenoNote = !isSevere && phenoAnswered < 3
+      ? ' Complete los criterios fenotípicos restantes para descartar Estadio 2 (desnutrición severa).'
+      : '';
+    const action = isSevere
+      ? 'Diagnóstico confirmado de desnutrición severa (Estadio 2 GLIM): iniciar terapia nutricional especializada, vigilar riesgo de síndrome de realimentación y monitorear evolución clínica estrechamente.'
+      : `Diagnóstico confirmado de desnutrición moderada (Estadio 1 GLIM): implementar plan de intervención nutricional individualizado, optimizar aporte proteico-energético y reevaluar periódicamente.${incompletePhenoNote}`;
+
+    return {
+      completed: true,
+      totalAnswered,
+      phenotypicCount,
+      etiologicCount,
+      positivePhenoLabels: positivePheno.map(x => `${x.label} (${x.v === 'severe' ? 'severo' : 'moderado'})`),
+      positiveEtioLabels: positiveEtio.map(x => x.label),
+      isMalnourished: true,
+      stage,
+      level,
+      label,
+      action
+    };
+  }
+
+  // No cumple ambos dominios: verificar si ya están evaluados todos los criterios (5/5) o si es evaluación parcial
+  const isCompleteNegative = totalAnswered === 5;
+  if (!isCompleteNegative) {
+    return {
+      completed: false,
+      totalAnswered,
+      phenotypicCount,
+      etiologicCount,
+      positivePhenoLabels: positivePheno.map(x => `${x.label} (${x.v === 'severe' ? 'severo' : 'moderado'})`),
+      positiveEtioLabels: positiveEtio.map(x => x.label),
+      isMalnourished: false,
+      stage: 0,
+      level: 'na',
+      label: `Evaluación en curso (${totalAnswered}/5)`,
+      action: 'Complete los criterios fenotípicos y etiológicos restantes para emitir un diagnóstico GLIM concluyente.'
+    };
+  }
+
+  const hasOneDomain = phenotypicCount >= 1 || etiologicCount >= 1;
+  return {
+    completed: true,
+    totalAnswered: 5,
+    phenotypicCount,
+    etiologicCount,
+    positivePhenoLabels: positivePheno.map(x => `${x.label} (${x.v === 'severe' ? 'severo' : 'moderado'})`),
+    positiveEtioLabels: positiveEtio.map(x => x.label),
+    isMalnourished: false,
+    stage: 0,
+    level: hasOneDomain ? 'warn' : 'ok',
+    label: 'Sin diagnóstico de desnutrición (GLIM)',
+    action: hasOneDomain
+      ? 'Solo cumple criterios de un dominio (requiere >= 1 fenotípico y >= 1 etiológico). Vigilar evolución nutricional y reevaluar periódicamente.'
+      : 'No cumple criterios fenotípicos ni etiológicos de desnutrición según consenso GLIM. Mantener seguimiento habitual.'
+  };
+}

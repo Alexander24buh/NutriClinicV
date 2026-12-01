@@ -17,7 +17,9 @@ const fs = n => n == null ? '—' : (n > 0.049 ? '+' : n < -0.049 ? '-' : '') + 
 const cleanStr = (s) => {
   if (s === null || s === undefined || s === '') return '—';
   return String(s)
-    .replace(/<[^>]*>/g, '')
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(/≥/g, '>=')
+    .replace(/≤/g, '<=')
     .replace(/−/g, '-')
     .replace(/·/g, '|')
     .replace(/✓/g, '[OK]')
@@ -306,6 +308,28 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
     [{ content: 'Exploración física:', styles: { fontStyle: 'bold' } }, cleanStr(efTxt)],
     [{ content: 'Tamizaje (ASPEN/AND):', styles: { fontStyle: 'bold' } }, `${c.tamizaje?.n || 0} de 6 criterios. ${cleanStr(c.tamizaje?.msg)}`],
   ];
+
+  if (c.nrs2002?.completed) {
+    const nrsLabel = c.nrs2002.label || '';
+    const nrsAction = c.nrs2002.action || '';
+    const nrsDetail = c.nrs2002.requiresFinalScreening
+      ? `${nrsLabel} (Nutricional: ${c.nrs2002.nutritionalScore ?? 0} + Enfermedad: ${c.nrs2002.diseaseScore ?? 0} + Edad: ${c.nrs2002.ageAdjustment ?? 0}). ${nrsAction}`
+      : `${nrsLabel}. ${nrsAction}`;
+    clinBody.push([
+      { content: 'Cribado NRS-2002:', styles: { fontStyle: 'bold', textColor: c.nrs2002.isAtRisk ? [172, 46, 40] : inkColor } },
+      { content: cleanStr(nrsDetail), styles: { textColor: c.nrs2002.isAtRisk ? [172, 46, 40] : inkColor } }
+    ]);
+  }
+
+  if (c.glim?.completed) {
+    const glimLabel = c.glim.label || '';
+    const glimAction = c.glim.action || '';
+    const glimDetail = `${glimLabel} (Fenotípicos: ${c.glim.phenotypicCount ?? 0}/3 | Etiológicos: ${c.glim.etiologicCount ?? 0}/2). ${glimAction}`;
+    clinBody.push([
+      { content: 'Diagnóstico GLIM:', styles: { fontStyle: 'bold', textColor: c.glim.isMalnourished ? [172, 46, 40] : inkColor } },
+      { content: cleanStr(glimDetail), styles: { textColor: c.glim.isMalnourished ? [172, 46, 40] : inkColor } }
+    ]);
+  }
 
   if (c.refeeding?.isRisk) {
     clinBody.push([

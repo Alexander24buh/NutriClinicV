@@ -219,6 +219,12 @@ export function generateClinicalNoteData(p, c) {
     hallazgosDiag.push('elevación marcada de enzimas pancreáticas (≥ 3× LSN)');
   }
   if (c.cambio != null && c.cambio >= 5) hallazgosDiag.push(`pérdida de peso significativa (${f1(c.cambio)} %)`);
+  if (c.nrs2002?.completed && c.nrs2002.isAtRisk) {
+    hallazgosDiag.push(`riesgo nutricional por NRS-2002 (${c.nrs2002.totalScore}/7 pts)`);
+  }
+  if (c.glim?.completed && c.glim.isMalnourished) {
+    hallazgosDiag.push(c.glim.stage === 2 ? 'desnutrición severa según criterios GLIM (Estadio 2)' : 'desnutrición moderada según criterios GLIM (Estadio 1)');
+  }
 
   if (hallazgosDiag.length > 0) {
     diagNutri += `; con ${hallazgosDiag.join(', ')} asociada a cuadro clínico de base`;
