@@ -55,7 +55,7 @@ export default async function handler(req, res) {
 
     if (!token) {
       return sendJson(res, 401, {
-        error: 'No autorizado. Se requiere iniciar sesión en Supabase para utilizar la IA.'
+        error: 'No autorizado. Inicia sesión en tu cuenta para utilizar el asistente de IA.'
       });
     }
 
@@ -65,7 +65,7 @@ export default async function handler(req, res) {
 
     if (!supabaseUrl || !supabaseAnonKey) {
       return sendJson(res, 500, {
-        error: 'Falta la configuración de Supabase (URL y Clave) en las variables de entorno del servidor.'
+        error: 'El servicio de cuentas en la nube no está disponible temporalmente. Contacte al administrador.'
       });
     }
 

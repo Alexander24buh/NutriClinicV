@@ -215,6 +215,12 @@ body {
     color: var(--brand);
   }
 
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
   .btn-primary {
     background: var(--brand);
     color: var(--brand-ink);

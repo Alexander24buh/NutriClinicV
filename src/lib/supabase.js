@@ -1,304 +1,45 @@
 import { createClient } from '@supabase/supabase-js';
 
-const CONFIG_KEY = 'nutriclinica_cloud_config';
-
-export const SQL_SETUP_SCRIPT = `-- Copia y ejecuta este script en el 'SQL Editor' de tu proyecto Supabase:
-
--- 1. Tabla de pacientes vinculada al profesional autenticado (Multitenant seguro)
-create table if not exists public.patients (
-  id text not null,
-  user_id uuid default auth.uid() references auth.users(id) on delete cascade,
-  data jsonb not null,
-  updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
-  primary key (id, user_id)
-);
-
--- Migración segura si la tabla ya existía sin columna user_id
-do $$
-begin
-  if not exists (
-    select 1 from information_schema.columns 
-    where table_schema = 'public' and table_name = 'patients' and column_name = 'user_id'
-  ) then
-    alter table public.patients add column user_id uuid default auth.uid() references auth.users(id) on delete cascade;
-  end if;
-end $$;
-
-alter table public.patients enable row level security;
-
--- Limpieza de políticas públicas e inseguras anteriores
-drop policy if exists "Acceso público pacientes" on public.patients;
-drop policy if exists "Nutricionista solo gestiona sus pacientes" on public.patients;
-drop policy if exists "Nutricionista gestiona sus pacientes" on public.patients;
-
--- Política RLS estricta: cada nutricionista autenticado SOLO puede ver y gestionar SUS pacientes
-create policy "Nutricionista solo gestiona sus pacientes"
-  on public.patients
-  for all
-  to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
--- 2. Tabla de control de uso mensual de IA (Protección de costos y límite)
-create table if not exists public.uso_ia_mensual (
-  id uuid default gen_random_uuid() primary key,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  periodo text not null, -- Formato 'YYYY-MM', ej: '2026-11'
-  usos_actuales integer not null default 0,
-  limite_mensual integer not null default 20,
-  updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
-  constraint unique_user_periodo unique (user_id, periodo)
-);
-
-alter table public.uso_ia_mensual enable row level security;
-
-drop policy if exists "Usuario autenticado solo puede ver sus propios usos de IA" on public.uso_ia_mensual;
-drop policy if exists "Usuario autenticado solo puede ver sus usos" on public.uso_ia_mensual;
-
--- El usuario autenticado solo puede hacer SELECT de su propio registro (ver sus usos)
-create policy "Usuario autenticado solo puede ver sus propios usos de IA"
-  on public.uso_ia_mensual
-  for select
-  to authenticated
-  using (auth.uid() = user_id);
-
--- 3. Función RPC atómica para verificar y consumir uso de IA (blindada contra spoofing y condiciones de carrera)
-create or replace function public.verificar_y_consumir_uso_ia(
-  p_user_id uuid,
-  p_periodo text,
-  p_limite_defecto integer default 20
-)
-returns table (
-  permitido boolean,
-  usos_actuales integer,
-  limite_mensual integer,
-  usos_restantes integer,
-  mensaje text
-)
-language plpgsql
-security definer
-as $$
-declare
-  v_user_id uuid;
-  v_registro public.uso_ia_mensual%rowtype;
-begin
-  -- Blindaje: si la llamada viene firmada por un JWT de cliente, respetar auth.uid()
-  v_user_id := coalesce(auth.uid(), p_user_id);
-
-  if v_user_id is null then
-    return query select false, 0, p_limite_defecto, 0, 'Usuario no autenticado.'::text;
-    return;
-  end if;
-
-  insert into public.uso_ia_mensual (user_id, periodo, usos_actuales, limite_mensual, updated_at)
-  values (v_user_id, p_periodo, 0, p_limite_defecto, now())
-  on conflict (user_id, periodo) do nothing;
-
-  select * into v_registro
-  from public.uso_ia_mensual
-  where user_id = v_user_id and periodo = p_periodo
-  for update;
-
-  if v_registro.usos_actuales >= v_registro.limite_mensual then
-    return query select 
-      false, 
-      v_registro.usos_actuales, 
-      v_registro.limite_mensual, 
-      0, 
-      'Has alcanzado tu límite mensual de personalizaciones con IA.'::text;
-    return;
-  end if;
-
-  update public.uso_ia_mensual
-  set usos_actuales = usos_actuales + 1,
-      updated_at = now()
-  where user_id = v_user_id and periodo = p_periodo
-  returning * into v_registro;
-
-  return query select 
-    true, 
-    v_registro.usos_actuales, 
-    v_registro.limite_mensual, 
-    (v_registro.limite_mensual - v_registro.usos_actuales), 
-    'Uso registrado exitosamente.'::text;
-end;
-$$;
-
--- 4. Función RPC para revertir consumo si el servicio de IA falla
-create or replace function public.revertir_consumo_uso_ia(
-  p_user_id uuid,
-  p_periodo text
-)
-returns void
-language plpgsql
-security definer
-as $$
-declare
-  v_user_id uuid;
-begin
-  v_user_id := coalesce(auth.uid(), p_user_id);
-  if v_user_id is not null then
-    update public.uso_ia_mensual
-    set usos_actuales = greatest(0, usos_actuales - 1),
-        updated_at = now()
-    where user_id = v_user_id and periodo = p_periodo;
-  end if;
-end;
-$$;
-`;
-
-export function getCloudConfig() {
-  try {
-    const envUrl = import.meta.env.VITE_SUPABASE_URL;
-    const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-    const local = localStorage.getItem(CONFIG_KEY);
-    const parsed = local ? JSON.parse(local) : {};
-
-    return {
-      url: parsed.url || envUrl || '',
-      key: parsed.key || envKey || '',
-      autoSync: parsed.autoSync !== undefined ? parsed.autoSync : true,
-    };
-  } catch (e) {
-    return { url: '', key: '', autoSync: true };
-  }
-}
-
-export function saveCloudConfig(config) {
-  try {
-    localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
-    clientInstance = null; // Reiniciar instancia
-    return true;
-  } catch (e) {
-    console.error('Error guardando configuración de nube', e);
-    return false;
-  }
-}
-
 let clientInstance = null;
 
+function getSupabaseEnv() {
+  const url = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  return { url, key };
+}
+
+export function isSupabaseEnvConfigured() {
+  const { url, key } = getSupabaseEnv();
+  return Boolean(url && key);
+}
+
+// Alias de compatibilidad
+export function isCloudConfigured() {
+  return isSupabaseEnvConfigured();
+}
+
 export function getSupabaseClient() {
-  const { url, key } = getCloudConfig();
+  const { url, key } = getSupabaseEnv();
   if (!url || !key) return null;
   if (!clientInstance) {
     try {
-      clientInstance = createClient(url, key);
+      clientInstance = createClient(url, key, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      });
     } catch (e) {
-      console.error('Error inicializando Supabase', e);
+      console.error('Error inicializando cliente Supabase:', e);
       return null;
     }
   }
   return clientInstance;
 }
 
-export function isCloudConfigured() {
-  const { url, key } = getCloudConfig();
-  return Boolean(url && key);
-}
-
-export async function testCloudConnection() {
-  const client = getSupabaseClient();
-  if (!client) {
-    return { success: false, error: 'Falta ingresar la URL y la Anon Key de Supabase.' };
-  }
-
-  try {
-    const { data, error } = await client.from('patients').select('id').limit(1);
-    if (error) {
-      if (error.code === '42P01') {
-        return {
-          success: false,
-          error: 'Conexión establecida, pero la tabla "patients" no existe aún. Ejecuta el script SQL en Supabase.',
-          needTable: true
-        };
-      }
-      return { success: false, error: error.message };
-    }
-    return { success: true, count: data ? data.length : 0 };
-  } catch (e) {
-    return { success: false, error: e.message || 'Error de conexión a la red.' };
-  }
-}
-
-export async function savePatientToCloud(patient) {
-  const client = getSupabaseClient();
-  if (!client) return { success: false, error: 'Sin conexión a la nube configurada.' };
-
-  try {
-    const session = await getAuthSession();
-    const userId = session?.user?.id;
-
-    const record = {
-      id: patient.id,
-      data: patient,
-      updated_at: new Date().toISOString()
-    };
-    if (userId) {
-      record.user_id = userId;
-    }
-
-    const { error } = await client.from('patients').upsert(record);
-    if (error) throw error;
-    return { success: true };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-}
-
-export async function syncAllPatientsToCloud(patients) {
-  const client = getSupabaseClient();
-  if (!client) return { success: false, error: 'Sin conexión a la nube configurada.' };
-
-  try {
-    const session = await getAuthSession();
-    const userId = session?.user?.id;
-
-    const records = patients.map(p => {
-      const rec = {
-        id: p.id,
-        data: p,
-        updated_at: new Date().toISOString()
-      };
-      if (userId) {
-        rec.user_id = userId;
-      }
-      return rec;
-    });
-
-    const { error } = await client.from('patients').upsert(records);
-    if (error) throw error;
-    return { success: true, count: records.length };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-}
-
-export async function fetchAllPatientsFromCloud() {
-  const client = getSupabaseClient();
-  if (!client) return { success: false, error: 'Sin conexión a la nube configurada.' };
-
-  try {
-    const session = await getAuthSession();
-    let query = client.from('patients').select('id, data, updated_at').order('updated_at', { ascending: false });
-    
-    // Si el usuario está autenticado, PostgREST y RLS filtran sus registros
-    if (session?.user?.id) {
-      query = query.eq('user_id', session.user.id);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    if (!data || !data.length) return { success: true, patients: [] };
-
-    const patients = data.map(row => row.data);
-    return { success: true, patients };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-}
-
 // ==========================================
-// AUTENTICACIÓN Y CONTROL DE SESIÓN
+// AUTENTICACIÓN (CORREO + GOOGLE OAUTH + RECUPERACIÓN)
 // ==========================================
 
 export async function getAuthSession() {
@@ -322,31 +63,141 @@ export async function getCurrentUser() {
     if (error) throw error;
     return user;
   } catch (e) {
+    console.warn('Error obteniendo usuario actual:', e);
     return null;
   }
 }
 
 export async function signInWithEmail(email, password) {
   const client = getSupabaseClient();
-  if (!client) return { success: false, error: 'Supabase no está configurado (URL y Clave requeridas).' };
+  if (!client) return { success: false, error: 'El servicio en la nube no está configurado.' };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !password) {
+    return { success: false, error: 'Ingrese su correo electrónico y contraseña.' };
+  }
   try {
-    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    const { data, error } = await client.auth.signInWithPassword({ email: cleanEmail, password });
     if (error) throw error;
     return { success: true, user: data.user, session: data.session };
   } catch (e) {
-    return { success: false, error: e.message || 'Error al iniciar sesión.' };
+    const msg = e?.message || 'Error al iniciar sesión.';
+    if (/email not confirmed/i.test(msg)) {
+      return {
+        success: false,
+        needsEmailConfirmation: true,
+        error: 'Tu correo electrónico aún no ha sido confirmado. Revisa tu bandeja de entrada o spam.'
+      };
+    }
+    if (/invalid login credentials/i.test(msg)) {
+      return { success: false, error: 'Correo o contraseña incorrectos.' };
+    }
+    return { success: false, error: msg };
   }
 }
 
-export async function signUpWithEmail(email, password) {
+export async function signUpWithEmail(email, password, fullName = '') {
   const client = getSupabaseClient();
-  if (!client) return { success: false, error: 'Supabase no está configurado (URL y Clave requeridas).' };
+  if (!client) return { success: false, error: 'El servicio en la nube no está configurado.' };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(fullName || '').trim();
+  if (!cleanEmail || !password) {
+    return { success: false, error: 'Complete su correo electrónico y contraseña.' };
+  }
+  if (password.length < 8) {
+    return { success: false, error: 'La contraseña debe tener al menos 8 caracteres.' };
+  }
   try {
-    const { data, error } = await client.auth.signUp({ email, password });
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const { data, error } = await client.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        emailRedirectTo: redirectTo,
+        data: {
+          full_name: cleanName,
+        },
+      },
+    });
     if (error) throw error;
-    return { success: true, user: data.user, session: data.session };
+    const needsEmailConfirmation = Boolean(data?.user && !data?.session);
+    return {
+      success: true,
+      user: data.user,
+      session: data.session,
+      needsEmailConfirmation,
+    };
   } catch (e) {
-    return { success: false, error: e.message || 'Error al registrar usuario.' };
+    return { success: false, error: e?.message || 'Error al registrar usuario.' };
+  }
+}
+
+export async function resendConfirmationEmail(email) {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'El servicio en la nube no está configurado.' };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return { success: false, error: 'Ingrese un correo válido.' };
+  try {
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const { error } = await client.auth.resend({
+      type: 'signup',
+      email: cleanEmail,
+      options: { emailRedirectTo: redirectTo },
+    });
+    if (error) throw error;
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e?.message || 'No se pudo reenviar el correo de confirmación.' };
+  }
+}
+
+export async function signInWithGoogle() {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'El servicio en la nube no está configurado.' };
+  try {
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const { data, error } = await client.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo,
+        queryParams: {
+          prompt: 'select_account',
+        },
+      },
+    });
+    if (error) throw error;
+    return { success: true, data };
+  } catch (e) {
+    return { success: false, error: e?.message || 'Error al iniciar sesión con Google.' };
+  }
+}
+
+export async function sendPasswordResetEmail(email) {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'El servicio en la nube no está configurado.' };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return { success: false, error: 'Ingrese su correo electrónico.' };
+  try {
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const { error } = await client.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+    if (error) throw error;
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e?.message || 'Error al enviar correo de recuperación.' };
+  }
+}
+
+export async function updateUserPassword(newPassword) {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'El servicio en la nube no está configurado.' };
+  if (!newPassword || newPassword.length < 8) {
+    return { success: false, error: 'La nueva contraseña debe tener al menos 8 caracteres.' };
+  }
+  try {
+    const { data, error } = await client.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    return { success: true, user: data.user };
+  } catch (e) {
+    return { success: false, error: e?.message || 'Error al actualizar la contraseña.' };
   }
 }
 
@@ -358,7 +209,7 @@ export async function signOutUser() {
     if (error) throw error;
     return { success: true };
   } catch (e) {
-    return { success: false, error: e.message };
+    return { success: false, error: e?.message || 'Error al cerrar sesión.' };
   }
 }
 
@@ -369,6 +220,190 @@ export function onAuthStateChange(callback) {
     callback(event, session);
   });
   return subscription;
+}
+
+// ==========================================
+// PERFIL PROFESIONAL DEL NUTRICIONISTA (RLS)
+// ==========================================
+
+export async function fetchUserProfile(userId) {
+  const client = getSupabaseClient();
+  if (!client || !userId) return { success: false, profile: null };
+  try {
+    const { data, error } = await client
+      .from('profiles')
+      .select('id, email, full_name, license_number, clinic_name, specialty, role, plan_tier, updated_at')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (error) throw error;
+    return { success: true, profile: data || null };
+  } catch (e) {
+    console.warn('Advertencia leyendo perfil profesional:', e?.message);
+    return { success: false, profile: null, error: e?.message };
+  }
+}
+
+export async function updateUserProfile(userId, fields, userEmail = '') {
+  const client = getSupabaseClient();
+  if (!client || !userId) return { success: false, error: 'Sesión no válida.' };
+
+  const session = await getAuthSession();
+  if (!session?.user?.id || session.user.id !== userId) {
+    return { success: false, error: 'La sesión activa no coincide con el perfil solicitado.' };
+  }
+
+  const payload = {
+    id: userId,
+    email: userEmail || session.user.email || '',
+    full_name: String(fields.full_name || '').trim(),
+    license_number: String(fields.license_number || '').trim(),
+    clinic_name: String(fields.clinic_name || '').trim(),
+    specialty: String(fields.specialty || 'Nutrición Clínica').trim(),
+    updated_at: new Date().toISOString(),
+  };
+
+  try {
+    const { data, error } = await client
+      .from('profiles')
+      .upsert(payload, { onConflict: 'id' })
+      .select('id, email, full_name, license_number, clinic_name, specialty, role, plan_tier, updated_at')
+      .single();
+
+    if (error) throw error;
+    return { success: true, profile: data };
+  } catch (e) {
+    return { success: false, error: e?.message || 'No se pudo actualizar el perfil.' };
+  }
+}
+
+// ==========================================
+// PACIENTES MULTIUSUARIO (RLS ESTRICTO + SOFT DELETE)
+// ==========================================
+
+function buildPatientRecord(patient, userId) {
+  return {
+    id: String(patient.id),
+    user_id: userId,
+    full_name: String(patient?.gen?.nombre || '').trim(),
+    record_number: String(patient?.gen?.expediente || '').trim(),
+    is_example: Boolean(patient?.ejemplo),
+    data: patient,
+    updated_at: new Date().toISOString(),
+    deleted_at: null,
+  };
+}
+
+export async function fetchAllPatientsFromCloud() {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Servicio en la nube no configurado.', patients: [] };
+
+  const session = await getAuthSession();
+  const userId = session?.user?.id;
+  if (!userId) return { success: false, unauthenticated: true, error: 'Inicia sesión para acceder a tus pacientes.', patients: [] };
+
+  try {
+    const { data, error } = await client
+      .from('patients')
+      .select('id, data, updated_at')
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .order('updated_at', { ascending: false })
+      .limit(500);
+
+    if (error) throw error;
+    if (!data || !data.length) return { success: true, patients: [] };
+
+    const patients = data
+      .filter(row => row && row.data && typeof row.data === 'object')
+      .map(row => ({
+        ...row.data,
+        id: row.data.id || row.id,
+        _cloudUpdatedAt: row.updated_at,
+      }));
+
+    return { success: true, patients };
+  } catch (e) {
+    return { success: false, error: e?.message || 'Error al cargar pacientes desde la nube.', patients: [] };
+  }
+}
+
+export async function savePatientToCloud(patient, expectedUserId = null) {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Servicio en la nube no configurado.' };
+  if (!patient || !patient.id) return { success: false, error: 'Paciente inválido (falta id).' };
+
+  const session = await getAuthSession();
+  const userId = session?.user?.id;
+  if (!userId) return { success: false, unauthenticated: true, error: 'Sesión requerida para guardar en la nube.' };
+  if (expectedUserId && userId !== expectedUserId) {
+    return { success: false, error: 'Cambio de cuenta detectado; guardado cancelado por seguridad.' };
+  }
+
+  try {
+    const record = buildPatientRecord(patient, userId);
+    const { error } = await client
+      .from('patients')
+      .upsert(record, { onConflict: 'id,user_id' });
+
+    if (error) throw error;
+    return { success: true, updatedAt: record.updated_at };
+  } catch (e) {
+    return { success: false, error: e?.message || 'Error al sincronizar paciente.' };
+  }
+}
+
+export async function syncAllPatientsToCloud(patients, expectedUserId = null) {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Servicio en la nube no configurado.' };
+  if (!Array.isArray(patients) || patients.length === 0) return { success: true, count: 0 };
+
+  const session = await getAuthSession();
+  const userId = session?.user?.id;
+  if (!userId) return { success: false, unauthenticated: true, error: 'Sesión requerida para migrar pacientes.' };
+  if (expectedUserId && userId !== expectedUserId) {
+    return { success: false, error: 'Cambio de cuenta detectado; migración cancelada por seguridad.' };
+  }
+
+  try {
+    const records = patients
+      .filter(p => p && p.id)
+      .map(p => buildPatientRecord(p, userId));
+
+    const { error } = await client
+      .from('patients')
+      .upsert(records, { onConflict: 'id,user_id' });
+
+    if (error) throw error;
+    return { success: true, count: records.length };
+  } catch (e) {
+    return { success: false, error: e?.message || 'Error al migrar pacientes a la nube.' };
+  }
+}
+
+export async function softDeletePatientInCloud(patientId, expectedUserId = null) {
+  const client = getSupabaseClient();
+  if (!client || !patientId) return { success: false, error: 'Parámetros inválidos.' };
+
+  const session = await getAuthSession();
+  const userId = session?.user?.id;
+  if (!userId) return { success: false, unauthenticated: true, error: 'Sesión requerida.' };
+  if (expectedUserId && userId !== expectedUserId) {
+    return { success: false, error: 'Cambio de cuenta detectado; eliminación cancelada por seguridad.' };
+  }
+
+  try {
+    const { error } = await client
+      .from('patients')
+      .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq('id', String(patientId))
+      .eq('user_id', userId);
+
+    if (error) throw error;
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e?.message || 'No se pudo eliminar el paciente en la nube.' };
+  }
 }
 
 // ==========================================
@@ -386,7 +421,7 @@ export async function getMonthlyAiUsage() {
     return { success: false, unauthenticated: true, usos_actuales: 0, limite_mensual: 20, usos_restantes: 0 };
   }
 
-  const periodo = new Date().toISOString().slice(0, 7); // ej: '2026-11'
+  const periodo = new Date().toISOString().slice(0, 7);
 
   try {
     const { data, error } = await client
@@ -398,7 +433,7 @@ export async function getMonthlyAiUsage() {
 
     if (error) {
       console.warn('Advertencia al consultar uso_ia_mensual:', error.message);
-      return { success: true, usos_actuales: 0, limite_mensual: 20, usos_restantes: 20, periodo };
+      return { success: false, error: error.message, usos_actuales: 0, limite_mensual: 20, usos_restantes: 0, periodo };
     }
 
     const usos_actuales = data?.usos_actuales ?? 0;
@@ -410,10 +445,9 @@ export async function getMonthlyAiUsage() {
       usos_actuales,
       limite_mensual,
       usos_restantes,
-      periodo
+      periodo,
     };
   } catch (e) {
-    return { success: false, error: e.message, usos_actuales: 0, limite_mensual: 20, usos_restantes: 20 };
+    return { success: false, error: e?.message, usos_actuales: 0, limite_mensual: 20, usos_restantes: 20 };
   }
 }
-

@@ -193,7 +193,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         }, 800);
       }
     } catch (err) {
-      setAuthError(err.message || 'Error en la autenticación con Supabase.');
+      setAuthError(err.message || 'No se pudo completar el inicio de sesión.');
     } finally {
       setAuthLoading(false);
     }
@@ -1977,7 +1977,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               disabled={isAiLoading || (authSession && aiUsage.usos_restantes <= 0)}
               title={
                 !authSession
-                  ? 'Inicia sesión en Supabase para acceder a la IA'
+                  ? 'Inicia sesión en tu cuenta para acceder a la IA'
                   : aiUsage.usos_restantes <= 0
                   ? 'Has alcanzado tu límite mensual de personalizaciones con IA (0 restantes)'
                   : 'Personalizar menú con Inteligencia Artificial (Google Gemini)'
@@ -2001,7 +2001,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               onClick={() => {
                 if (!authSession) setIsAuthModalOpen(true);
               }}
-              title={!authSession ? 'Haz clic para iniciar sesión en Supabase' : `Período: ${aiUsage.periodo || 'este mes'}`}
+              title={!authSession ? 'Haz clic para iniciar sesión en tu cuenta' : `Período: ${aiUsage.periodo || 'este mes'}`}
             >
               <Bot className="w-3.5 h-3.5" />
               <span>
@@ -2783,29 +2783,40 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         </div>
       )}
 
-      {/* MODAL 2: AUTENTICACIÓN EN SUPABASE (INICIAR SESIÓN / REGISTRARSE) */}
+      {/* MODAL 2: ACCESO A MI CUENTA (INICIAR SESIÓN / CREAR CUENTA) */}
       {isAuthModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="card max-w-md w-full p-6 shadow-2xl animate-fade-in border border-line">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="plan-auth-modal-title"
+          onClick={e => { if (e.target === e.currentTarget) setIsAuthModalOpen(false); }}
+        >
+          <div className="card max-w-md w-full p-6 shadow-2xl border border-line">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-md bg-brand/10 text-brand">
+                <div className="p-1.5 rounded-md bg-brand-soft text-brand">
                   <Lock className="w-5 h-5" />
                 </div>
-                <h3 className="h3 mb-0">Autenticación Supabase</h3>
+                <h3 id="plan-auth-modal-title" className="h3 mb-0">Acceso a mi cuenta</h3>
               </div>
-              <button className="btn btn-sm p-1.5" onClick={() => setIsAuthModalOpen(false)} aria-label="Cerrar modal">
+              <button
+                type="button"
+                className="btn btn-sm min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px]"
+                onClick={() => setIsAuthModalOpen(false)}
+                aria-label="Cerrar modal"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-xs text-muted mb-4">
-              Inicia sesión o regístrate para activar tu límite de <strong>20 personalizaciones con IA mensuales</strong> y proteger tus costos.
+            <p className="text-xs text-muted mb-4 leading-relaxed">
+              Inicia sesión o crea tu cuenta profesional para acceder a tus <strong>20 personalizaciones mensuales con IA</strong> y sincronizar tus expedientes.
             </p>
 
             {authSession ? (
               <div className="space-y-4">
-                <div className="p-3 rounded-lg bg-surface-alt border border-line text-xs">
+                <div className="p-3 rounded-lg bg-sunken border border-line text-xs">
                   <p className="text-muted mb-1 text-[11px]">Sesión activa como:</p>
                   <p className="font-bold text-ink text-sm">{authSession.user?.email}</p>
                   <div className="mt-2 pt-2 border-t border-line flex items-center justify-between">
@@ -2813,9 +2824,9 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                     <span className="font-bold text-brand">{aiUsage.usos_restantes} / {aiUsage.limite_mensual} restantes</span>
                   </div>
                 </div>
-                <div className="flex justify-between items-center pt-2">
-                  <button className="btn btn-sm" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
-                  <button className="btn btn-sm btn-outline text-crit border-crit/30 flex items-center gap-1" onClick={handleSignOut}>
+                <div className="flex justify-between items-center gap-2 pt-2">
+                  <button type="button" className="btn btn-sm min-h-[44px] lg:min-h-[36px]" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
+                  <button type="button" className="btn btn-sm btn-danger min-h-[44px] lg:min-h-[36px] flex items-center gap-1" onClick={handleSignOut}>
                     <LogOut className="w-3.5 h-3.5" /> Cerrar sesión
                   </button>
                 </div>
@@ -2823,22 +2834,23 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             ) : (
               <form onSubmit={handleAuthSubmit} className="space-y-3">
                 {authError && (
-                  <div className="p-2.5 rounded bg-crit-soft text-crit text-xs border border-crit/30">
+                  <div className="p-2.5 rounded bg-crit-soft text-crit text-xs border border-crit" role="alert">
                     {authError}
                   </div>
                 )}
                 {authSuccess && (
-                  <div className="p-2.5 rounded bg-ok-soft text-ok text-xs border border-ok/30">
+                  <div className="p-2.5 rounded bg-ok-soft text-ok text-xs border border-ok" role="status">
                     {authSuccess}
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Correo electrónico:</label>
+                  <label htmlFor="plan-auth-email" className="block text-xs font-semibold text-ink mb-1">Correo electrónico</label>
                   <input
+                    id="plan-auth-email"
                     type="email"
-                    className="inp text-xs w-full"
-                    placeholder="nutriologo@clinica.com"
+                    className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[38px] w-full"
+                    placeholder="nutricionista@clinica.com"
                     value={authEmail}
                     onChange={e => setAuthEmail(e.target.value)}
                     required
@@ -2846,10 +2858,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Contraseña:</label>
+                  <label htmlFor="plan-auth-pass" className="block text-xs font-semibold text-ink mb-1">Contraseña</label>
                   <input
+                    id="plan-auth-pass"
                     type="password"
-                    className="inp text-xs w-full"
+                    className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[38px] w-full"
                     placeholder="••••••••"
                     value={authPassword}
                     onChange={e => setAuthPassword(e.target.value)}
@@ -2860,15 +2873,15 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 <div className="pt-2 flex flex-col gap-2">
                   <button
                     type="submit"
-                    className="btn btn-primary btn-sm w-full font-bold justify-center"
+                    className="btn btn-primary min-h-[44px] w-full font-semibold justify-center"
                     disabled={authLoading}
                   >
-                    {authLoading ? 'Procesando...' : authMode === 'signin' ? 'Iniciar Sesión' : 'Crear Cuenta'}
+                    {authLoading ? 'Procesando...' : authMode === 'signin' ? 'Iniciar sesión' : 'Crear cuenta'}
                   </button>
 
                   <button
                     type="button"
-                    className="text-xs text-muted hover:text-brand text-center underline pt-1"
+                    className="text-xs text-brand hover:underline text-center min-h-[44px]"
                     onClick={() => {
                       setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
                       setAuthError('');

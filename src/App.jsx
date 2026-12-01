@@ -1,13 +1,13 @@
 import React, { useState, useMemo, useEffect, useCallback, useContext, createContext, useRef } from 'react';
 import {
   Plus, Trash2, Copy, Check as CheckIcon, Sun, Moon, Cloud, CloudOff,
-  Download, Upload, Search, Database, AlertTriangle, RefreshCw, X, ExternalLink, Activity,
-  FileDown, Printer, CheckCircle2, FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2
+  Download, Upload, Search, AlertTriangle, RefreshCw, X, ExternalLink, Activity,
+  FileDown, Printer, CheckCircle2, FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, User
 } from 'lucide-react';
 import {
-  getCloudConfig, saveCloudConfig, isCloudConfigured, testCloudConnection,
-  savePatientToCloud, syncAllPatientsToCloud, fetchAllPatientsFromCloud, SQL_SETUP_SCRIPT,
-  getAuthSession, getMonthlyAiUsage, signInWithEmail, signUpWithEmail, signOutUser
+  isSupabaseEnvConfigured, getAuthSession, onAuthStateChange, signOutUser,
+  fetchUserProfile, savePatientToCloud, syncAllPatientsToCloud, fetchAllPatientsFromCloud,
+  softDeletePatientInCloud
 } from './lib/supabase.js';
 import {
   EXCHANGE_GROUPS, MEAL_TIMES, generateMealMenuFromExchanges
@@ -22,6 +22,9 @@ import ClinicalNoteModal from './components/ClinicalNoteModal.jsx';
 import PatientRecommendationsSection from './components/PatientRecommendationsSection.jsx';
 import Nrs2002Card from './components/Nrs2002Card.jsx';
 import GlimCard from './components/GlimCard.jsx';
+import AuthScreen from './components/AuthScreen.jsx';
+import AccountModal from './components/AccountModal.jsx';
+import MigrationModal from './components/MigrationModal.jsx';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
 import { calculateNRS2002, calculateGLIM } from './utils/clinicalCalculations.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
@@ -1166,7 +1169,7 @@ function SaveStatusBadge({ saveStatus, lastSavedAt, isCloudActive }) {
   }
   if (saveStatus === 'saved_cloud' && isCloudActive) {
     return (
-      <span className="pill ok text-[11px]" role="status" title="Sincronizado en navegador local y base de datos Supabase">
+      <span className="pill ok text-[11px]" role="status" title="Sincronizado en este dispositivo y en tu cuenta en la nube">
         <CheckCircle2 className="w-3 h-3" /> Sincronizado en nube{lastSavedAt ? ` · ${lastSavedAt}` : ''}
       </span>
     );
@@ -1183,8 +1186,9 @@ function Header({
   setTab,
   theme,
   toggleTheme,
-  onOpenCloud,
+  onOpenAccount,
   isCloudActive,
+  accountLabel,
   saveStatus,
   lastSavedAt,
   onOpenNoteModal,
@@ -1196,17 +1200,17 @@ function Header({
   const { p, c } = useCtx();
   return (
     <header
-      className="sticky top-0 z-40 bg-surface/95 backdrop-blur-md border-b border-line shadow-xs no-print transition-colors"
+      className="sticky top-0 z-40 bg-surface border-b border-line shadow-xs no-print transition-colors"
       style={{ top: 0, paddingTop: 'env(safe-area-inset-top, 0px)' }}
     >
       <div className={`mx-auto ${isWideMode ? 'max-w-[1720px]' : 'max-w-[1440px]'} px-4 sm:px-6 transition-all duration-200`}>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 sm:py-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {/* Botón para colapsar/expandir barra lateral de pacientes en escritorio */}
             <button
               type="button"
               className={`btn btn-sm hidden lg:flex items-center gap-1.5 transition-colors ${
-                !sidebarVisible ? 'border-brand text-brand font-semibold bg-brand-soft/40 shadow-xs' : ''
+                !sidebarVisible ? 'border-brand text-brand font-semibold bg-brand-soft shadow-xs' : ''
               }`}
               onClick={toggleSidebar}
               title={sidebarVisible ? "Ocultar barra lateral de pacientes (más espacio para tablas anchas)" : "Mostrar barra lateral de pacientes"}
@@ -1216,14 +1220,19 @@ function Header({
               <span className="text-xs">{sidebarVisible ? 'Ocultar pacientes' : 'Ver pacientes'}</span>
             </button>
 
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <h1 className="brandname">NutriClínica</h1>
-                <span className="pill ok text-[10px] py-0.5 px-2">v2.0 Clínico</span>
+                <span className="pill ok hidden sm:inline-flex text-[10px] py-0.5 px-2">v2.0 Clínico</span>
                 <SaveStatusBadge saveStatus={saveStatus} lastSavedAt={lastSavedAt} isCloudActive={isCloudActive} />
               </div>
               <div className="text-xs text-muted truncate mt-0.5">
-                {p.gen.nombre || 'Paciente sin nombre'}{p.ejemplo ? ' · ejemplo' : ''}
+                {[
+                  p.gen.nombre || 'Paciente sin nombre',
+                  p.gen.edad && `${p.gen.edad} a`,
+                  p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : '',
+                  p.ejemplo ? 'ejemplo' : ''
+                ].filter(Boolean).join(' · ')}
               </div>
             </div>
           </div>
@@ -1242,8 +1251,8 @@ function Header({
               {/* Botón de Modo Pantalla Ancha (Espacio extendido para tablas grandes) */}
               <button
                 type="button"
-                className={`btn btn-sm hidden md:flex items-center gap-1.5 transition-colors ${
-                  isWideMode ? 'border-brand text-brand font-semibold bg-brand-soft/40 shadow-xs' : ''
+                className={`btn btn-sm hidden md:flex items-center gap-1.5 min-h-[44px] lg:min-h-[36px] transition-colors ${
+                  isWideMode ? 'border-brand text-brand font-semibold bg-brand-soft shadow-xs' : ''
                 }`}
                 onClick={toggleWideMode}
                 title={isWideMode ? "Restaurar ancho estándar (1440px)" : "Modo expandido: Pantalla completa (1720px) para leer tablas anchas sin hacer zoom"}
@@ -1264,12 +1273,12 @@ function Header({
 
               <button
                 className={`btn btn-sm min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 touch-manipulation ${isCloudActive ? 'border-brand text-brand' : ''}`}
-                onClick={onOpenCloud}
-                title="Configuración de base de datos en la nube (Supabase)"
-                aria-label="Configuración de base de datos en la nube"
+                onClick={onOpenAccount}
+                title={isCloudActive ? 'Mi cuenta profesional y sincronización en la nube' : 'Modo local temporal'}
+                aria-label="Mi cuenta profesional"
               >
-                {isCloudActive ? <Cloud className="w-4 h-4 text-brand" /> : <CloudOff className="w-4 h-4 text-muted" />}
-                <span className="hidden md:inline ml-1.5">{isCloudActive ? 'Nube Conectada' : 'Nube'}</span>
+                {isCloudActive ? <User className="w-4 h-4 text-brand" /> : <CloudOff className="w-4 h-4 text-muted" />}
+                <span className="hidden md:inline ml-1.5 max-w-[9rem] truncate">{accountLabel || (isCloudActive ? 'Mi cuenta' : 'Modo local')}</span>
               </button>
 
               <button
@@ -1285,7 +1294,7 @@ function Header({
         </div>
 
         {/* Micro-resumen clínico persistente en celular */}
-        <div className="sm:hidden flex items-center justify-between gap-1.5 py-1 px-1 border-t border-line/60 text-[11px] font-mono overflow-x-auto no-scrollbar bg-sunken/70">
+        <div className="sm:hidden flex items-center justify-between gap-1.5 py-1 px-1 border-t border-line text-[11px] font-mono overflow-x-auto no-scrollbar bg-sunken">
           <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">IMC {f1(c.imc)}</span>
           <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">VCT {f0(c.vct)} kcal</span>
           <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">Prot {c.macros ? f0(c.macros.p.g) : '—'} g</span>
@@ -1310,7 +1319,7 @@ function Header({
   );
 }
 
-function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenCloud, isCloudActive }) {
+function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAccount, isCloudActive }) {
   const [search, setSearch] = useState('');
   const fileInputRef = useRef(null);
 
@@ -1335,17 +1344,19 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenClo
         </div>
 
         <div className="relative mb-2">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+          <Search className="w-3.5 h-3.5 absolute left-3 lg:left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
           <input
-            className="inp text-xs pl-8 py-1.5"
+            type="text"
+            className="inp text-base lg:text-xs pl-9 lg:pl-8 min-h-[44px] lg:min-h-[34px]"
             placeholder="Buscar por nombre o exp..."
             value={search}
             onChange={e => setSearch(e.target.value)}
+            aria-label="Buscar paciente por nombre o expediente"
           />
         </div>
 
-        <button className="btn btn-primary w-full mb-3" onClick={addP}>
-          <Plus className="w-4 h-4 mr-1" /> Nuevo paciente
+        <button className="btn btn-primary w-full mb-3 min-h-[44px] lg:min-h-[38px]" onClick={addP}>
+          <Plus className="w-4 h-4 mr-1 shrink-0" /> Nuevo paciente
         </button>
 
         <ul className="grid gap-1.5 max-h-[19rem] overflow-y-auto mb-3">
@@ -1379,11 +1390,11 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenClo
         <div className="pt-3 border-t border-line grid gap-1.5">
           <div className="eyebrow mb-1 text-[10px]">Copia de Seguridad</div>
           <div className="grid grid-cols-2 gap-1.5">
-            <button className="btn btn-sm text-xs justify-start" onClick={onExportJson} title="Descargar todos los pacientes en un archivo JSON">
-              <Download className="w-3.5 h-3.5" /> Exportar
+            <button className="btn btn-sm text-xs justify-start min-h-[44px] lg:min-h-[36px]" onClick={onExportJson} title="Descargar todos los pacientes en un archivo JSON">
+              <Download className="w-3.5 h-3.5 shrink-0" /> Exportar
             </button>
-            <button className="btn btn-sm text-xs justify-start" onClick={() => fileInputRef.current?.click()} title="Importar pacientes desde un archivo JSON">
-              <Upload className="w-3.5 h-3.5" /> Importar
+            <button className="btn btn-sm text-xs justify-start min-h-[44px] lg:min-h-[36px]" onClick={() => fileInputRef.current?.click()} title="Importar pacientes desde un archivo JSON">
+              <Upload className="w-3.5 h-3.5 shrink-0" /> Importar
             </button>
             <input
               type="file"
@@ -1394,9 +1405,9 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenClo
             />
           </div>
 
-          <button className="btn btn-sm text-xs justify-center mt-1 border-dashed" onClick={onOpenCloud}>
-            <Database className="w-3.5 h-3.5 text-brand" />
-            <span>Gestionar Nube / Supabase</span>
+          <button className="btn btn-sm text-xs justify-center mt-1 border-dashed min-h-[44px] lg:min-h-[36px]" onClick={onOpenAccount}>
+            {isCloudActive ? <User className="w-3.5 h-3.5 text-brand shrink-0" /> : <CloudOff className="w-3.5 h-3.5 text-muted shrink-0" />}
+            <span>{isCloudActive ? 'Mi cuenta y nube' : 'Modo local'}</span>
           </button>
         </div>
       </div>
@@ -3402,306 +3413,44 @@ function TabReporte({ onOpenNoteModal }) {
   );
 }
 
-// Modal de Base de Datos en la Nube (Supabase)
-function CloudModal({ isOpen, onClose, patients, onPatientsUpdated }) {
-  const [config, setConfig] = useState(getCloudConfig);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState(null);
-  const [syncing, setSyncing] = useState(false);
-  const [syncMessage, setSyncMessage] = useState(null);
-  const [showSql, setShowSql] = useState(false);
-  const [copiedSql, setCopiedSql] = useState(false);
+// Utilidades de almacenamiento aislado por cuenta de usuario (SaaS multiusuario)
+const getUserStorageKey = (userId) => userId ? `nutriclinica.v2.${userId}` : KEY;
 
-  // Estados de sesión Supabase y cuota IA
-  const [userSession, setUserSession] = useState(null);
-  const [aiUsage, setAiUsage] = useState({ usos_actuales: 0, limite_mensual: 20, usos_restantes: 20 });
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authMsg, setAuthMsg] = useState('');
-  const [authErr, setAuthErr] = useState('');
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let active = true;
-    const loadSession = async () => {
-      const sess = await getAuthSession();
-      if (!active) return;
-      setUserSession(sess);
-      if (sess) {
-        const u = await getMonthlyAiUsage();
-        if (active && u.success) setAiUsage(u);
+function loadStateForUser(userId) {
+  try {
+    const raw = localStorage.getItem(getUserStorageKey(userId));
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.patients) && s.patients.length) {
+        const patients = s.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+        return { patients, activeId: patients.some(x => x.id === s.activeId) ? s.activeId : patients[0].id };
       }
-    };
-    loadSession();
-    return () => { active = false; };
-  }, [isOpen]);
-
-  const handleLogin = async () => {
-    setAuthErr('');
-    setAuthMsg('');
-    setAuthBusy(true);
-    const res = await signInWithEmail(email, password);
-    setAuthBusy(false);
-    if (res.success) {
-      setUserSession(res.session);
-      setAuthMsg('¡Sesión iniciada con éxito!');
-      const u = await getMonthlyAiUsage();
-      if (u.success) setAiUsage(u);
-    } else {
-      setAuthErr(res.error);
     }
-  };
+  } catch (e) {
+    console.warn('Error leyendo caché de usuario:', e);
+  }
+  const b = blankPatient();
+  return { patients: [b], activeId: b.id };
+}
 
-  const handleRegister = async () => {
-    setAuthErr('');
-    setAuthMsg('');
-    setAuthBusy(true);
-    const res = await signUpWithEmail(email, password);
-    setAuthBusy(false);
-    if (res.success) {
-      setAuthMsg('¡Cuenta creada! Revisa tu correo o inicia sesión.');
-    } else {
-      setAuthErr(res.error);
-    }
-  };
-
-  const handleLogout = async () => {
-    await signOutUser();
-    setUserSession(null);
-    setAiUsage({ usos_actuales: 0, limite_mensual: 20, usos_restantes: 0 });
-    setAuthMsg('Sesión cerrada.');
-  };
-
-  if (!isOpen) return null;
-
-  const handleSave = () => {
-    saveCloudConfig(config);
-    setTestResult({ success: true, message: 'Configuración guardada en este navegador.' });
-  };
-
-  const handleTest = async () => {
-    saveCloudConfig(config);
-    setTesting(true);
-    setTestResult(null);
-    const res = await testCloudConnection();
-    setTesting(false);
-    if (res.success) {
-      setTestResult({ success: true, message: '¡Conexión exitosa con la base de datos Supabase!' });
-    } else {
-      setTestResult({ success: false, message: res.error, needTable: res.needTable });
-    }
-  };
-
-  const handlePush = async () => {
-    saveCloudConfig(config);
-    setSyncing(true);
-    setSyncMessage(null);
-    const res = await syncAllPatientsToCloud(patients);
-    setSyncing(false);
-    if (res.success) {
-      setSyncMessage({ success: true, text: `¡Se subieron ${res.count} pacientes a Supabase!` });
-    } else {
-      setSyncMessage({ success: false, text: `Error al subir: ${res.error}` });
-    }
-  };
-
-  const handlePull = async () => {
-    saveCloudConfig(config);
-    setSyncing(true);
-    setSyncMessage(null);
-    const res = await fetchAllPatientsFromCloud();
-    setSyncing(false);
-    if (res.success) {
-      if (res.patients.length > 0) {
-        // Fusión inteligente: preservar pacientes locales que no existan en la nube para evitar pérdida accidental de datos
-        const cloudIds = new Set(res.patients.map(p => p.id));
-        const localOnly = patients.filter(p => !cloudIds.has(p.id));
-        const merged = [...res.patients, ...localOnly];
-        onPatientsUpdated(merged);
-        const localNote = localOnly.length > 0 ? ` (${localOnly.length} pacientes locales preservados)` : '';
-        setSyncMessage({ success: true, text: `¡Se descargaron ${res.patients.length} pacientes desde Supabase${localNote}!` });
-      } else {
-        setSyncMessage({ success: false, text: 'No hay pacientes guardados en la base de datos en la nube.' });
-      }
-    } else {
-      setSyncMessage({ success: false, text: `Error al descargar: ${res.error}` });
-    }
-  };
-
-  const copySql = () => {
-    navigator.clipboard.writeText(SQL_SETUP_SCRIPT);
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2500);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="card max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
-        <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
-          <div className="flex items-center gap-2">
-            <Database className="w-5 h-5 text-brand" />
-            <h3 className="h3 mb-0">Base de Datos en la Nube (Supabase)</h3>
-          </div>
-          <button className="btn btn-sm p-1" onClick={onClose} aria-label="Cerrar">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <p className="text-xs text-muted mb-4">
-          Conecta tu proyecto con una base de datos PostgreSQL gratuita en <strong>Supabase</strong> para que tus pacientes se sincronicen en tiempo real y no dependan únicamente del almacenamiento local del navegador.
-        </p>
-
-        <div className="grid gap-3 mb-4">
-          <Field label="URL del Proyecto Supabase" hint="Ejemplo: https://xyzcompany.supabase.co">
-            <input
-              className="inp text-sm"
-              placeholder="https://TU_PROYECTO.supabase.co"
-              value={config.url}
-              onChange={e => setConfig({ ...config, url: e.target.value })}
-            />
-          </Field>
-
-          <Field label="Supabase Anon / Public Key" hint="Encuéntrala en Supabase > Project Settings > API > Project API Keys > anon public">
-            <input
-              type="password"
-              className="inp text-sm"
-              placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-              value={config.key}
-              onChange={e => setConfig({ ...config, key: e.target.value })}
-            />
-          </Field>
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button className="btn btn-primary btn-sm" onClick={handleTest} disabled={testing || !config.url || !config.key}>
-              {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
-              Probar conexión
-            </button>
-            <button className="btn btn-sm" onClick={handleSave}>Guardar credenciales</button>
-          </div>
-
-          {testResult && (
-            <div className={`p-3 rounded text-xs ${testResult.success ? 'bg-ok-soft text-ok' : 'bg-crit-soft text-crit'}`}>
-              {testResult.message}
-            </div>
-          )}
-        </div>
-
-        {/* Acciones de Sincronización */}
-        <div className="p-3 bg-sunken rounded-md border border-line mb-4">
-          <div className="eyebrow mb-2">Acciones de Sincronización</div>
-          <div className="flex flex-wrap gap-2">
-            <button className="btn btn-sm btn-primary flex-1" onClick={handlePush} disabled={syncing || !config.url || !config.key}>
-              <Upload className="w-3.5 h-3.5" /> Subir ({patients.length}) a la nube
-            </button>
-            <button className="btn btn-sm flex-1" onClick={handlePull} disabled={syncing || !config.url || !config.key}>
-              <Download className="w-3.5 h-3.5" /> Descargar de la nube
-            </button>
-          </div>
-
-          {syncMessage && (
-            <div className={`mt-2 p-2 rounded text-xs ${syncMessage.success ? 'bg-ok-soft text-ok' : 'bg-crit-soft text-crit'}`}>
-              {syncMessage.text}
-            </div>
-          )}
-        </div>
-
-        {/* Cuenta de Usuario y Usos de IA */}
-        <div className="p-3.5 bg-surface-alt rounded-md border border-line mb-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="eyebrow text-ink">Cuenta de Usuario (Supabase Auth)</span>
-            {userSession && (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300">
-                {aiUsage.usos_restantes} / {aiUsage.limite_mensual} usos IA
-              </span>
-            )}
-          </div>
-          {userSession ? (
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-ink truncate max-w-[220px]">
-                Conectado: <strong>{userSession.user?.email}</strong>
-              </span>
-              <button className="btn btn-xs btn-outline text-crit border-crit/30" onClick={handleLogout}>
-                Cerrar sesión
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <p className="text-[11px] text-muted mb-2">
-                Inicia sesión para activar tu cuota de <strong>20 personalizaciones de menú con IA al mes</strong>.
-              </p>
-              {authErr && <div className="text-[11px] p-2 bg-crit-soft text-crit rounded">{authErr}</div>}
-              {authMsg && <div className="text-[11px] p-2 bg-ok-soft text-ok rounded">{authMsg}</div>}
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="email"
-                  className="inp text-xs"
-                  placeholder="Correo"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                />
-                <input
-                  type="password"
-                  className="inp text-xs"
-                  placeholder="Contraseña"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                />
-              </div>
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-xs flex-1"
-                  disabled={authBusy || !email || !password}
-                  onClick={handleLogin}
-                >
-                  {authBusy ? 'Procesando...' : 'Iniciar Sesión'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-xs flex-1"
-                  disabled={authBusy || !email || !password}
-                  onClick={handleRegister}
-                >
-                  Registrarse
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Script SQL para crear tabla */}
-        <div className="border-t border-line pt-3">
-          <button
-            className="text-xs text-brand flex items-center justify-between w-full font-medium"
-            onClick={() => setShowSql(!showSql)}
-          >
-            <span>¿Primera vez configurando Supabase? Ver script SQL</span>
-            <span>{showSql ? '− Ocultar' : '+ Mostrar'}</span>
-          </button>
-
-          {showSql && (
-            <div className="mt-2">
-              <p className="text-[11px] text-muted mb-2">
-                Copia y pega este script en el menú <strong>SQL Editor</strong> de tu panel de Supabase y presiona "Run":
-              </p>
-              <pre className="p-2.5 rounded bg-surface border border-line text-[11px] overflow-x-auto num max-h-36">
-                {SQL_SETUP_SCRIPT}
-              </pre>
-              <button className="btn btn-sm text-xs mt-2 w-full" onClick={copySql}>
-                {copiedSql ? <CheckIcon className="w-3.5 h-3.5 text-ok" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedSql ? '¡Copiado al portapapeles!' : 'Copiar Script SQL'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="mt-5 text-right">
-          <button className="btn btn-sm" onClick={onClose}>Cerrar</button>
-        </div>
-      </div>
-    </div>
-  );
+function getLegacyLocalPatientsForMigration(userId) {
+  if (!userId) return [];
+  try {
+    if (localStorage.getItem(`nutriclinica_migrated_${userId}`) === 'done') return [];
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.patients)) return [];
+    return parsed.patients
+      .filter(x => x && !x.ejemplo && (
+        (x.gen?.nombre && x.gen.nombre.trim()) ||
+        (x.gen?.expediente && x.gen.expediente.trim()) ||
+        x.antro?.peso
+      ))
+      .map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+  } catch {
+    return [];
+  }
 }
 
 const formatTimeHHMM = () => {
@@ -3710,7 +3459,15 @@ const formatTimeHHMM = () => {
 };
 
 export default function App() {
-  const [state, setState] = useState(loadState);
+  const envConfigured = isSupabaseEnvConfigured();
+  const [authLoading, setAuthLoading] = useState(envConfigured);
+  const [session, setSession] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [localFallbackMode, setLocalFallbackMode] = useState(!envConfigured);
+  const [cloudHydrated, setCloudHydrated] = useState(false);
+
+  const [state, setState] = useState(() => (envConfigured ? (() => { const b = blankPatient(); return { patients: [b], activeId: b.id }; })() : loadState()));
   const [tab, setTab] = useState('paciente');
   const [sub, setSub] = useState('A');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -3733,11 +3490,153 @@ export default function App() {
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   });
-  const [isCloudOpen, setIsCloudOpen] = useState(false);
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
+  const [migrationPatients, setMigrationPatients] = useState([]);
+  const [isMigrationOpen, setIsMigrationOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState('saved_local');
   const [lastSavedAt, setLastSavedAt] = useState(formatTimeHHMM);
-  const isCloudActive = isCloudConfigured();
+
+  const userId = session?.user?.id || null;
+  const isCloudActive = Boolean(envConfigured && userId && !localFallbackMode);
+  const pendingSyncRef = useRef(null);
+  const activeUserIdRef = useRef(null);
+  const hydrationSeqRef = useRef(0);
+
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+  }, [userId]);
+
+  const flushPendingSync = useCallback(async () => {
+    const pending = pendingSyncRef.current;
+    const expectedUid = activeUserIdRef.current;
+    if (!pending || !expectedUid || !envConfigured || localFallbackMode) return;
+    pendingSyncRef.current = null;
+    try {
+      const res = await savePatientToCloud(pending, expectedUid);
+      if (res.success && activeUserIdRef.current === expectedUid) {
+        setLastSavedAt(formatTimeHHMM());
+        setSaveStatus('saved_cloud');
+      } else if (!res.success && activeUserIdRef.current === expectedUid) {
+        setSaveStatus('saved_local');
+      }
+    } catch {
+      if (activeUserIdRef.current === expectedUid) setSaveStatus('saved_local');
+    }
+  }, [envConfigured, localFallbackMode]);
+
+  // Hidratación de cuenta a prueba de condiciones de carrera (secuencia + verificación de userId)
+  const hydrateUserAccount = useCallback(async (activeSession) => {
+    const uidVal = activeSession?.user?.id;
+    if (!uidVal) return;
+
+    const seq = ++hydrationSeqRef.current;
+    activeUserIdRef.current = uidVal;
+    setCloudHydrated(false);
+
+    // 1. Cargar caché aislada del usuario mientras responde Supabase
+    const cached = loadStateForUser(uidVal);
+    setState(cached);
+
+    // 2. Cargar perfil y pacientes desde Supabase en paralelo
+    const [profRes, cloudRes] = await Promise.all([
+      fetchUserProfile(uidVal),
+      fetchAllPatientsFromCloud(),
+    ]);
+
+    // Descartar respuesta si hubo un cambio de sesión o una hidratación más reciente
+    if (hydrationSeqRef.current !== seq || activeUserIdRef.current !== uidVal) return;
+
+    const userProf = profRes.success ? profRes.profile : null;
+    if (userProf) setProfile(userProf);
+
+    if (cloudRes.success) {
+      if (cloudRes.patients.length > 0) {
+        const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+        setState({
+          patients: valid,
+          activeId: valid.some(x => x.id === cached.activeId) ? cached.activeId : valid[0].id
+        });
+      } else {
+        const b = blankPatient();
+        const profName = userProf?.full_name || activeSession.user?.user_metadata?.full_name || activeSession.user?.user_metadata?.name || '';
+        if (profName) b.gen.responsable = profName;
+        setState({ patients: [b], activeId: b.id });
+      }
+      setLastSavedAt(formatTimeHHMM());
+      setSaveStatus('saved_cloud');
+    } else {
+      setSaveStatus('saved_local');
+    }
+
+    // 3. Verificar si existen expedientes locales heredados (nutriclinica.v1) para ofrecer migración segura
+    const legacy = getLegacyLocalPatientsForMigration(uidVal);
+    if (legacy.length > 0) {
+      setMigrationPatients(legacy);
+      setIsMigrationOpen(true);
+    }
+
+    setCloudHydrated(true);
+  }, []);
+
+  // Ciclo de vida de autenticación Supabase (sesión persistente, OAuth Google, Password Recovery y limpieza PHI al salir)
+  useEffect(() => {
+    if (!envConfigured) {
+      setAuthLoading(false);
+      return;
+    }
+    let mounted = true;
+    getAuthSession().then(initialSession => {
+      if (!mounted) return;
+      setSession(initialSession);
+      setAuthLoading(false);
+      if (initialSession?.user?.id) {
+        hydrateUserAccount(initialSession);
+      }
+    });
+
+    const subAuth = onAuthStateChange((event, nextSession) => {
+      if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setSession(nextSession);
+        setRecoveryMode(true);
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        const prevUid = activeUserIdRef.current;
+        hydrationSeqRef.current += 1;
+        activeUserIdRef.current = null;
+        pendingSyncRef.current = null;
+        // Limpiar caché local de PHI de la cuenta cerrada en equipos compartidos
+        if (prevUid) {
+          try { localStorage.removeItem(getUserStorageKey(prevUid)); } catch {}
+        }
+        setSession(null);
+        setProfile(null);
+        setCloudHydrated(false);
+        setIsAccountOpen(false);
+        setIsMigrationOpen(false);
+        setMigrationPatients([]);
+        const empty = blankPatient();
+        setState({ patients: [empty], activeId: empty.id });
+        return;
+      }
+      if (event === 'SIGNED_IN' && nextSession?.user?.id) {
+        const changedUser = activeUserIdRef.current !== nextSession.user.id;
+        setSession(nextSession);
+        if (changedUser) {
+          hydrateUserAccount(nextSession);
+        }
+      } else if (event === 'TOKEN_REFRESHED' && nextSession) {
+        setSession(nextSession);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subAuth?.unsubscribe?.();
+    };
+  }, [envConfigured, hydrateUserAccount]);
 
   const toggleSidebar = () => {
     setSidebarVisible(prev => {
@@ -3767,17 +3666,18 @@ export default function App() {
 
   const p = state.patients.find(x => x.id === state.activeId) || state.patients[0];
 
-  // Referencia para sincronización atómica inmediata al conmutar pacientes
-  const pendingSyncRef = useRef(null);
-
-  // Guardado automático en localStorage y sincronización en segundo plano con Supabase (si está configurada)
+  // Guardado automático aislado por usuario + sincronización automática en segundo plano con Supabase
   useEffect(() => {
+    // En modo nube, no sobrescribir antes de terminar la hidratación inicial
+    if (envConfigured && !localFallbackMode && (!userId || !cloudHydrated)) return;
+
+    const storageKey = getUserStorageKey(userId);
     setSaveStatus('saving');
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      localStorage.setItem(storageKey, JSON.stringify(state));
       const nowStr = formatTimeHHMM();
       setLastSavedAt(nowStr);
-      if (!isCloudConfigured()) {
+      if (!isCloudActive) {
         setSaveStatus('saved_local');
         return;
       }
@@ -3786,34 +3686,48 @@ export default function App() {
       return;
     }
 
+    // No subir automáticamente un paciente recién creado completamente vacío ni de ejemplo
+    const hasMeaningfulData = Boolean(
+      p && !p.ejemplo && (
+        (p.gen?.nombre && p.gen.nombre.trim()) ||
+        (p.gen?.expediente && p.gen.expediente.trim()) ||
+        p.antro?.peso ||
+        p.antro?.talla ||
+        p.gen?.dx
+      )
+    );
+    if (!hasMeaningfulData) {
+      setSaveStatus('saved_cloud');
+      return;
+    }
+
     pendingSyncRef.current = p;
+    const expectedUid = userId;
     setSaveStatus('syncing_cloud');
 
     const timer = setTimeout(async () => {
       const patientToSync = pendingSyncRef.current;
-      if (!patientToSync) return;
+      if (!patientToSync || activeUserIdRef.current !== expectedUid) return;
       try {
-        const res = await savePatientToCloud(patientToSync);
+        const res = await savePatientToCloud(patientToSync, expectedUid);
+        if (activeUserIdRef.current !== expectedUid) return;
         if (res.success) {
+          if (pendingSyncRef.current?.id === patientToSync.id) {
+            pendingSyncRef.current = null;
+          }
           setLastSavedAt(formatTimeHHMM());
           setSaveStatus('saved_cloud');
         } else {
           setSaveStatus('saved_local');
         }
-      } catch (err) {
-        setSaveStatus('saved_local');
+      } catch {
+        if (activeUserIdRef.current === expectedUid) setSaveStatus('saved_local');
       }
     }, 1200);
 
-    return () => {
-      clearTimeout(timer);
-      // Flush inmediato: Si el usuario cambia de paciente rápidamente o cierra,
-      // sincronizamos el paciente editado en segundo plano para no perder cambios
-      if (pendingSyncRef.current && isCloudConfigured()) {
-        savePatientToCloud(pendingSyncRef.current).catch(() => {});
-      }
-    };
-  }, [state, p]);
+    // Cleanup limpio: solo cancela el temporizador (el flush explícito se hace en setActive y handleSignOut)
+    return () => clearTimeout(timer);
+  }, [state, p, envConfigured, localFallbackMode, userId, cloudHydrated, isCloudActive]);
 
   // Prevenir cierre accidental de la pestaña si hay un guardado o sincronización en curso
   useEffect(() => {
@@ -3848,22 +3762,46 @@ export default function App() {
     return next;
   }), [upd]);
   const c = useMemo(() => calc(p), [p]);
-  const setActive = id => setState(s => ({ ...s, activeId: id }));
+  const setActive = id => {
+    if (id !== state.activeId) {
+      flushPendingSync();
+    }
+    setState(s => ({ ...s, activeId: id }));
+  };
 
   const addP = () => {
+    flushPendingSync();
     const b = blankPatient();
+    const profName = profile?.full_name || session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || '';
+    if (profName) b.gen.responsable = profName;
     setState(s => ({ patients: [...s.patients, b], activeId: b.id }));
     setTab('paciente');
   };
 
-  const removeP = () => setState(s => {
-    const rest = s.patients.filter(x => x.id !== s.activeId);
-    if (!rest.length) {
-      const b = blankPatient();
-      return { patients: [b], activeId: b.id };
+  const removeP = async () => {
+    const idToRemove = state.activeId;
+    // Evitar resurrección: descartar cualquier guardado pendiente del paciente a eliminar
+    if (pendingSyncRef.current?.id === idToRemove) {
+      pendingSyncRef.current = null;
     }
-    return { patients: rest, activeId: rest[0].id };
-  });
+    setState(s => {
+      const rest = s.patients.filter(x => x.id !== idToRemove);
+      if (!rest.length) {
+        const b = blankPatient();
+        const profName = profile?.full_name || session?.user?.user_metadata?.full_name || '';
+        if (profName) b.gen.responsable = profName;
+        return { patients: [b], activeId: b.id };
+      }
+      return { patients: rest, activeId: rest[0].id };
+    });
+    if (isCloudActive && idToRemove && userId) {
+      const delRes = await softDeletePatientInCloud(idToRemove, userId);
+      if (!delRes.success) {
+        console.error('Error eliminando paciente en Supabase:', delRes.error);
+        setSaveStatus('error');
+      }
+    }
+  };
 
   // Exportar respaldo JSON
   const handleExportJson = () => {
@@ -3876,27 +3814,94 @@ export default function App() {
     downloadAnchor.remove();
   };
 
-  // Importar respaldo JSON
+  // Exportar respaldo preventivo de pacientes locales previos a migración
+  const handleExportLegacyBackup = () => {
+    const payload = { patients: migrationPatients, exportedAt: new Date().toISOString(), source: 'legacy_local_backup' };
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute("href", dataStr);
+    downloadAnchor.setAttribute("download", `nutriclinica_respaldo_pre_migracion_${today()}.json`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+  };
+
+  // Migrar expedientes locales a la cuenta del nutricionista (sin duplicados y limpiando legado solo tras éxito confirmado)
+  const handleConfirmMigration = async () => {
+    const res = await syncAllPatientsToCloud(migrationPatients, userId);
+    if (res.success && userId) {
+      try {
+        localStorage.setItem(`nutriclinica_migrated_${userId}`, 'done');
+        // Eliminar clave compartida heredada SOLO tras confirmar migración en Supabase para evitar fugas a otra cuenta
+        localStorage.removeItem(KEY);
+      } catch {}
+      const cloudRes = await fetchAllPatientsFromCloud();
+      if (cloudRes.success && cloudRes.patients.length > 0) {
+        const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+        setState({ patients: valid, activeId: valid[0].id });
+      }
+      setLastSavedAt(formatTimeHHMM());
+      setSaveStatus('saved_cloud');
+    }
+    return res;
+  };
+
+  // Sincronización manual desde Mi Cuenta
+  const handleForceSync = async () => {
+    if (!isCloudActive || !userId) return;
+    setSaveStatus('syncing_cloud');
+    const meaningful = state.patients.filter(x => !x.ejemplo && (x.gen?.nombre || x.gen?.expediente || x.antro?.peso));
+    if (meaningful.length > 0) {
+      const pushRes = await syncAllPatientsToCloud(meaningful, userId);
+      if (!pushRes.success) {
+        setSaveStatus('error');
+        return;
+      }
+    }
+    const cloudRes = await fetchAllPatientsFromCloud();
+    if (cloudRes.success) {
+      if (cloudRes.patients.length > 0) {
+        const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+        setState(s => ({
+          patients: valid,
+          activeId: valid.some(x => x.id === s.activeId) ? s.activeId : valid[0].id
+        }));
+      }
+      setLastSavedAt(formatTimeHHMM());
+      setSaveStatus('saved_cloud');
+    } else {
+      setSaveStatus('error');
+    }
+  };
+
+  const handleSignOut = async () => {
+    await flushPendingSync();
+    await signOutUser();
+  };
+
+  // Importar respaldo JSON (y sincronizar a la cuenta si hay sesión activa)
   const handleImportJson = e => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
+    reader.onload = async ev => {
       try {
         const parsed = JSON.parse(ev.target.result);
-        if (parsed && Array.isArray(parsed.patients) && parsed.patients.length) {
-          const validPatients = parsed.patients.map(x => merge(blankPatient(), x));
-          setState({
-            patients: validPatients,
-            activeId: validPatients.some(x => x.id === parsed.activeId) ? parsed.activeId : validPatients[0].id
+        const rawList = (parsed && Array.isArray(parsed.patients)) ? parsed.patients : (Array.isArray(parsed) ? parsed : null);
+        if (rawList && rawList.length) {
+          const validPatients = rawList.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+          setState(s => {
+            const existingIds = new Set(validPatients.map(x => x.id));
+            const kept = s.patients.filter(x => !existingIds.has(x.id) && (x.gen?.nombre || x.gen?.expediente || x.antro?.peso));
+            const merged = [...validPatients, ...kept];
+            return {
+              patients: merged,
+              activeId: validPatients[0].id
+            };
           });
-          alert(`¡Respaldo importado exitosamente con ${validPatients.length} pacientes!`);
-        } else if (Array.isArray(parsed) && parsed.length) {
-          const validPatients = parsed.map(x => merge(blankPatient(), x));
-          setState({
-            patients: validPatients,
-            activeId: validPatients[0].id
-          });
+          if (isCloudActive && userId) {
+            await syncAllPatientsToCloud(validPatients, userId);
+          }
           alert(`¡Respaldo importado exitosamente con ${validPatients.length} pacientes!`);
         } else {
           alert('El archivo JSON no contiene una estructura válida de pacientes.');
@@ -3909,16 +3914,72 @@ export default function App() {
     e.target.value = '';
   };
 
-  // Cuando se sincroniza desde Supabase
-  const handlePatientsFromCloud = cloudPatients => {
-    const valid = cloudPatients.map(x => merge(blankPatient(), x));
-    setState(s => ({
-      patients: valid,
-      activeId: valid.some(x => x.id === s.activeId) ? s.activeId : valid[0].id
-    }));
-  };
-
   const ctx = useMemo(() => ({ p, c, set, upd }), [p, c, set, upd]);
+  const accountLabel = profile?.full_name
+    ? profile.full_name.split(' ').slice(0, 2).join(' ')
+    : session?.user?.user_metadata?.full_name
+      ? session.user.user_metadata.full_name.split(' ').slice(0, 2).join(' ')
+      : session?.user?.email?.split('@')[0] || '';
+
+  // Pantalla de carga inicial de sesión
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+        <div className="card p-6 text-center grid gap-2">
+          <div className="brandname">NutriClínica</div>
+          <div className="text-xs text-muted flex items-center justify-center gap-2">
+            <RefreshCw className="w-4 h-4 animate-spin text-brand" />
+            <span>Verificando sesión segura...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Modo recuperación de contraseña tras hacer clic en el enlace del correo
+  if (envConfigured && recoveryMode) {
+    return (
+      <AuthScreen
+        initialMode="recovery"
+        isEnvConfigured={true}
+        theme={theme}
+        toggleTheme={toggleTheme}
+        onPasswordUpdated={() => {
+          setRecoveryMode(false);
+          if (session?.user?.id) {
+            hydrateUserAccount(session);
+          }
+        }}
+      />
+    );
+  }
+
+  // Pantalla de autenticación obligatoria en modo SaaS (cuando Supabase está configurado en el entorno)
+  if (envConfigured && !session && !localFallbackMode) {
+    return (
+      <AuthScreen
+        initialMode="login"
+        isEnvConfigured={true}
+        theme={theme}
+        toggleTheme={toggleTheme}
+      />
+    );
+  }
+
+  // Pantalla informativa si las variables de entorno de Supabase aún no están cargadas (con opción temporal de modo local)
+  if (!envConfigured && !localFallbackMode) {
+    return (
+      <AuthScreen
+        isEnvConfigured={false}
+        theme={theme}
+        toggleTheme={toggleTheme}
+        onContinueLocalMode={() => {
+          setLocalFallbackMode(true);
+          setState(loadState());
+        }}
+      />
+    );
+  }
 
   return (
     <Ctx.Provider value={ctx}>
@@ -3927,8 +3988,9 @@ export default function App() {
         setTab={setTab}
         theme={theme}
         toggleTheme={toggleTheme}
-        onOpenCloud={() => setIsCloudOpen(true)}
+        onOpenAccount={() => isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false)}
         isCloudActive={isCloudActive}
+        accountLabel={accountLabel}
         saveStatus={saveStatus}
         lastSavedAt={lastSavedAt}
         onOpenNoteModal={() => setIsNoteModalOpen(true)}
@@ -3953,7 +4015,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              className="btn btn-sm shrink-0 min-h-[44px] px-3 font-semibold text-brand border-brand/30"
+              className="btn btn-sm shrink-0 min-h-[44px] px-3 font-semibold text-brand border-brand"
               onClick={() => setMobileSidebarOpen(v => !v)}
             >
               {mobileSidebarOpen ? 'Ocultar lista ▲' : 'Cambiar paciente ▾'}
@@ -3967,7 +4029,7 @@ export default function App() {
                 addP={() => { addP(); setMobileSidebarOpen(false); }}
                 onExportJson={handleExportJson}
                 onImportJson={handleImportJson}
-                onOpenCloud={() => setIsCloudOpen(true)}
+                onOpenAccount={() => { setMobileSidebarOpen(false); isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false); }}
                 isCloudActive={isCloudActive}
               />
             </div>
@@ -3983,7 +4045,7 @@ export default function App() {
               addP={addP}
               onExportJson={handleExportJson}
               onImportJson={handleImportJson}
-              onOpenCloud={() => setIsCloudOpen(true)}
+              onOpenAccount={() => isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false)}
               isCloudActive={isCloudActive}
             />
           </div>
@@ -4001,7 +4063,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                className="btn btn-xs btn-ghost text-xs text-brand border border-brand/30 hover:bg-brand-soft/40 flex items-center gap-1.5 font-semibold"
+                className="btn btn-sm text-xs text-brand border-brand hover:bg-brand-soft flex items-center gap-1.5 font-semibold"
                 onClick={toggleSidebar}
               >
                 <PanelLeftOpen className="w-3.5 h-3.5" />
@@ -4019,11 +4081,26 @@ export default function App() {
         </main>
       </div>
 
-      <CloudModal
-        isOpen={isCloudOpen}
-        onClose={() => setIsCloudOpen(false)}
-        patients={state.patients}
-        onPatientsUpdated={handlePatientsFromCloud}
+      <AccountModal
+        isOpen={isAccountOpen}
+        onClose={() => setIsAccountOpen(false)}
+        user={session?.user}
+        profile={profile}
+        onProfileUpdated={setProfile}
+        patientsCount={state.patients.length}
+        saveStatus={saveStatus}
+        lastSavedAt={lastSavedAt}
+        onForceSync={handleForceSync}
+        onExportJson={handleExportJson}
+        onSignOut={handleSignOut}
+      />
+
+      <MigrationModal
+        isOpen={isMigrationOpen}
+        localPatients={migrationPatients}
+        onDownloadBackup={handleExportLegacyBackup}
+        onConfirmMigrate={handleConfirmMigration}
+        onSkip={() => setIsMigrationOpen(false)}
       />
 
       <ClinicalNoteModal
