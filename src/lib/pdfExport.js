@@ -202,7 +202,7 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
     head: [['Indicador', 'Valor', 'Indicador', 'Valor']],
     headStyles: { fillColor: brandColor, textColor: [255, 255, 255], fontStyle: 'bold' },
     body: [
-      ['Peso actual / Talla', `${p.antro.peso || '—'} kg / ${p.antro.talla || '—'} cm`, p.antro.pesoSeco ? 'Peso seco estimado' : 'Peso habitual', p.antro.pesoSeco ? `${p.antro.pesoSeco} kg` : `${p.antro.habitual || '—'} kg`],
+      ['Peso actual / Talla', `${p.antro.peso || '—'} kg / ${p.antro.talla || '—'} cm`, (c.pesoSeco != null || p.antro.pesoSeco) ? 'Peso seco estimado' : 'Peso habitual', c.pesoSeco != null ? `${f1(c.pesoSeco)} kg` : (p.antro.pesoSeco ? `${p.antro.pesoSeco} kg` : `${p.antro.habitual || '—'} kg`)],
       ['IMC', cleanStr(imcText), 'Cambio de peso', cleanStr(cambioText)],
       ['Peso ideal (Hamwi)', cleanStr(piText), 'Peso ajustado', c.pAj ? `${f1(c.pAj)} kg` : '—'],
       ['Circunf. Cintura', cleanStr(cintText), 'Índice Cintura/Cadera', c.icc != null ? `${f2(c.icc)} ${c.iccCl ? '(' + c.iccCl.label + ')' : ''}` : '—'],

@@ -295,7 +295,8 @@ export function generateClinicalNoteData(p, c) {
     `Talla: ${tallaM} mt`,
     `IMC: ${c.imc != null ? f2(c.imc) + ' kg/m²' : '—'}`
   ];
-  if (a.pesoSeco) antroLines.push(`Peso seco estimado: ${a.pesoSeco} kg${c.imcSeco != null ? ' (IMC peso seco: ' + f2(c.imcSeco) + ' kg/m²)' : ''}`);
+  const pesoSecoDisplay = c.pesoSeco != null ? f1(c.pesoSeco) : (a.pesoSeco || null);
+  if (pesoSecoDisplay) antroLines.push(`Peso seco estimado: ${pesoSecoDisplay} kg${c.imcSeco != null ? ' (IMC peso seco: ' + f2(c.imcSeco) + ' kg/m²)' : ''}`);
   if (a.habitual) antroLines.push(`Peso habitual: ${a.habitual} kg${c.cambio != null ? ' (cambio: ' + fs(-c.cambio) + ' %)' : ''}`);
   if (c.pi != null) antroLines.push(`Peso ideal (Hamwi): ${f1(c.pi)} kg`);
   if (c.pAj != null && c.pAj !== num(a.peso)) antroLines.push(`Peso ajustado: ${f1(c.pAj)} kg`);

@@ -22,11 +22,12 @@ import ClinicalNoteModal from './components/ClinicalNoteModal.jsx';
 import PatientRecommendationsSection from './components/PatientRecommendationsSection.jsx';
 import Nrs2002Card from './components/Nrs2002Card.jsx';
 import GlimCard from './components/GlimCard.jsx';
+import DryWeightCalculator from './components/DryWeightCalculator.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
-import { calculateNRS2002, calculateGLIM } from './utils/clinicalCalculations.js';
+import { calculateNRS2002, calculateGLIM, calculateDryWeight } from './utils/clinicalCalculations.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
 
 // ==== LOGIC START ====
@@ -387,7 +388,15 @@ function calc(p) {
   o.mlg = o.mg != null ? peso - o.mg : null;
 
   // Peso seco para pacientes con retención de líquidos / edema / ascitis / diálisis
-  const pesoSeco = num(a.pesoSeco);
+  const dryCalcCfg = a.pesoSecoCalc;
+  const dryWeightRes = dryCalcCfg?.activo
+    ? calculateDryWeight({ pesoActual: a.peso, ...dryCalcCfg })
+    : null;
+  o.dryWeight = dryWeightRes;
+  const legacyPesoSeco = num(a.pesoSeco);
+  const pesoSeco = dryCalcCfg?.activo
+    ? (dryWeightRes?.valid && dryWeightRes?.pesoSeco != null ? dryWeightRes.pesoSeco : null)
+    : (legacyPesoSeco != null && legacyPesoSeco > 0 ? legacyPesoSeco : null);
   o.pesoSeco = pesoSeco;
   o.imcSeco = pesoSeco > 0 && h ? pesoSeco / (h * h) : null;
 
@@ -726,7 +735,23 @@ const blankPatient = () => ({
   id: uid(),
   ejemplo: false,
   gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', responsable: '', orientacion: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
-  antro: { peso: '', pesoSeco: '', talla: '', habitual: '', periodo: '3m', cintura: '', cadera: '', cb: '', pct: '', pbi: '', psub: '', psup: '', pc: '', longitudTipo: 'de_pie' },
+  antro: {
+    peso: '',
+    pesoSeco: '',
+    pesoSecoCalc: { activo: false, modo: 'sin_peso_previo', edemaGrado: '0', ascitisGrado: '0', pesoAnterior: '' },
+    talla: '',
+    habitual: '',
+    periodo: '3m',
+    cintura: '',
+    cadera: '',
+    cb: '',
+    pct: '',
+    pbi: '',
+    psub: '',
+    psup: '',
+    pc: '',
+    longitudTipo: 'de_pie'
+  },
   bio: {
     fecha: '',
     glucosa: '', glucosaAzar: '', hba1c: '',
@@ -909,7 +934,7 @@ function reportText(p, o) {
   L.push(`Motivo de consulta: ${g.motivo || '—'}`);
   L.push('');
   L.push('A. ANTROPOMETRÍA');
-  L.push(`Peso ${p.antro.peso || '—'} kg${p.antro.pesoSeco ? ' | Peso seco: ' + p.antro.pesoSeco + ' kg' : ''} | Talla ${p.antro.talla || '—'} cm | Peso habitual ${p.antro.habitual || '—'} kg`);
+  L.push(`Peso ${p.antro.peso || '—'} kg${c.pesoSeco != null ? ' | Peso seco: ' + f1(c.pesoSeco) + ' kg' : ''} | Talla ${p.antro.talla || '—'} cm | Peso habitual ${p.antro.habitual || '—'} kg`);
   L.push(`IMC ${f1(o.imc)} kg/m²${o.imcCl ? ' (' + o.imcCl.label + ')' : ''}`);
   if (o.cambio != null) L.push(`Cambio de peso: ${fs(-o.cambio)} % en ${o.per.l.toLowerCase()}${o.cambioCl ? ' (' + o.cambioCl.label + ')' : ''}`);
   if (o.pi) L.push(`Peso ideal (Hamwi) ${f1(o.pi)} kg (${f0(o.pctPI)} % del ideal)`);
@@ -1536,14 +1561,11 @@ function SubA() {
       <GrowthChartsView p={p} c={c} set={set} upd={upd} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-        <div className="grid gap-4 content-start">
+        <div className="grid gap-4 content-start min-w-0">
           <section className="card p-5">
             <h3 className="h3">Peso y talla</h3>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Peso actual"><In path="antro.peso" num unit="kg" /></Field>
-              <Field label="Peso seco estimado" hint="Edema / ascitis / diálisis">
-                <In path="antro.pesoSeco" num unit="kg" placeholder="Opcional" />
-              </Field>
               <Field label={c.isPediatrico && getPatientEffectiveAge(p.gen.edad, p.gen.edadMeses).isUnder2 ? "Longitud recumbente" : "Talla"}>
                 <In path="antro.talla" num unit="cm" />
               </Field>
@@ -1585,6 +1607,9 @@ function SubA() {
               </Field>
             </div>
           </section>
+
+          <DryWeightCalculator p={p} c={c} upd={upd} />
+
         <section className="card p-5">
           <h3 className="h3">Circunferencias</h3>
           <div className="grid gap-4 sm:grid-cols-3">

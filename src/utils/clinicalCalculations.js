@@ -836,3 +836,221 @@ export function calculateGLIM({
       : 'No cumple criterios fenotípicos ni etiológicos de desnutrición según consenso GLIM. Mantener seguimiento habitual.'
   };
 }
+
+// ---------------------------------------------------------------------------
+// CALCULADORA DE PESO SECO (Retención hídrica: edema periférico y/o ascitis)
+// ---------------------------------------------------------------------------
+
+export const DRY_WEIGHT_EDEMA_OPTIONS = [
+  { key: '0', label: 'Sin edema', detail: 'Ausente', kg: 0 },
+  { key: '1', label: 'Grado I (+)', detail: 'Tobillos / maleolar', kg: 1 },
+  { key: '2', label: 'Grado II (++)', detail: 'Rodillas', kg: 3.5 },
+  { key: '3', label: 'Grado III (+++)', detail: 'Base de muslos', kg: 5.5 },
+  { key: '4', label: 'Grado IV (++++)', detail: 'Anasarca', kg: 11 }
+];
+
+export const DRY_WEIGHT_ASCITIS_OPTIONS = [
+  { key: '0', label: 'Sin ascitis', kg: 0 },
+  { key: 'leve', label: 'Ascitis leve', kg: 2.2 },
+  { key: 'moderada', label: 'Ascitis moderada', kg: 6 },
+  { key: 'severa', label: 'Ascitis severa', kg: 14 }
+];
+
+const parseSafeNum = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = parseFloat(String(v).replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+};
+
+const round1 = (n) => Math.round(n * 10) / 10;
+
+/**
+ * Calcula el peso seco estimado a partir del peso actual y el modo seleccionado:
+ * - Modo A ('sin_peso_previo'): Peso actual - (kg de edema + kg de ascitis)
+ * - Modo B ('con_peso_previo'): Comparación con peso anterior sin edema (exceso hídrico y % retención)
+ *
+ * @param {object} params
+ * @param {number|string|null} params.pesoActual - Peso actual en kg
+ * @param {boolean} params.activo - false cuando "Sin edema / No aplica"
+ * @param {'sin_peso_previo'|'con_peso_previo'} params.modo
+ * @param {string} params.edemaGrado - '0' | '1' | '2' | '3' | '4'
+ * @param {string} params.ascitisGrado - '0' | 'leve' | 'moderada' | 'severa'
+ * @param {number|string|null} params.pesoAnterior - Peso previo libre de edema (kg)
+ */
+export function calculateDryWeight({
+  pesoActual,
+  activo = false,
+  modo = 'sin_peso_previo',
+  edemaGrado = '0',
+  ascitisGrado = '0',
+  pesoAnterior = ''
+} = {}) {
+  if (!activo) {
+    return {
+      activo: false,
+      modo,
+      valid: true,
+      error: null,
+      pesoSeco: null,
+      pesoSecoStr: '',
+      descuentoEdema: 0,
+      descuentoAscitis: 0,
+      totalLiquidoDescontado: 0,
+      excesoLiquido: null,
+      pctRetencion: null,
+      perdidaPeso: null,
+      pctPerdida: null,
+      estadoHidrico: 'no_aplica'
+    };
+  }
+
+  const wAct = parseSafeNum(pesoActual);
+  if (wAct == null || wAct <= 0) {
+    return {
+      activo: true,
+      modo,
+      valid: false,
+      error: 'missing_weight',
+      pesoSeco: null,
+      pesoSecoStr: '',
+      descuentoEdema: 0,
+      descuentoAscitis: 0,
+      totalLiquidoDescontado: 0,
+      excesoLiquido: null,
+      pctRetencion: null,
+      perdidaPeso: null,
+      pctPerdida: null,
+      estadoHidrico: 'sin_dato'
+    };
+  }
+
+  if (modo === 'con_peso_previo') {
+    const wPrev = parseSafeNum(pesoAnterior);
+    if (wPrev == null) {
+      return {
+        activo: true,
+        modo,
+        valid: false,
+        error: 'missing_prev_weight',
+        pesoSeco: null,
+        pesoSecoStr: '',
+        descuentoEdema: 0,
+        descuentoAscitis: 0,
+        totalLiquidoDescontado: 0,
+        excesoLiquido: null,
+        pctRetencion: null,
+        perdidaPeso: null,
+        pctPerdida: null,
+        estadoHidrico: 'sin_dato'
+      };
+    }
+    if (wPrev <= 0 || round1(wPrev) <= 0) {
+      return {
+        activo: true,
+        modo,
+        valid: false,
+        error: 'invalid_prev_weight',
+        pesoSeco: null,
+        pesoSecoStr: '',
+        descuentoEdema: 0,
+        descuentoAscitis: 0,
+        totalLiquidoDescontado: 0,
+        excesoLiquido: null,
+        pctRetencion: null,
+        perdidaPeso: null,
+        pctPerdida: null,
+        estadoHidrico: 'invalido'
+      };
+    }
+
+    const diff = wAct - wPrev;
+
+    // Si el peso anterior supera el peso actual, no hay ganancia hídrica sino pérdida de peso
+    if (diff < 0) {
+      const perdida = round1(wPrev - wAct);
+      const pctPerdida = round1(((wPrev - wAct) / wPrev) * 100);
+      return {
+        activo: true,
+        modo,
+        valid: true,
+        error: null,
+        pesoSeco: null,
+        pesoSecoStr: '',
+        descuentoEdema: 0,
+        descuentoAscitis: 0,
+        totalLiquidoDescontado: 0,
+        excesoLiquido: 0,
+        pctRetencion: 0,
+        perdidaPeso: perdida,
+        pctPerdida,
+        estadoHidrico: 'perdida'
+      };
+    }
+
+    const exceso = round1(diff);
+    const pctRet = round1((diff / wPrev) * 100);
+    const dry = round1(wPrev);
+    return {
+      activo: true,
+      modo,
+      valid: true,
+      error: null,
+      pesoSeco: dry,
+      pesoSecoStr: dry.toFixed(1),
+      descuentoEdema: 0,
+      descuentoAscitis: 0,
+      totalLiquidoDescontado: exceso,
+      excesoLiquido: exceso,
+      pctRetencion: pctRet,
+      perdidaPeso: 0,
+      pctPerdida: 0,
+      estadoHidrico: exceso > 0 ? 'retencion' : 'estable'
+    };
+  }
+
+  // Modo A: Sin peso anterior (estimación por edema y/o ascitis)
+  const edemaObj = DRY_WEIGHT_EDEMA_OPTIONS.find(x => x.key === String(edemaGrado)) || DRY_WEIGHT_EDEMA_OPTIONS[0];
+  const ascitisObj = DRY_WEIGHT_ASCITIS_OPTIONS.find(x => x.key === String(ascitisGrado)) || DRY_WEIGHT_ASCITIS_OPTIONS[0];
+
+  const descuentoEdema = edemaObj.kg;
+  const descuentoAscitis = ascitisObj.kg;
+  const totalLiquidoDescontado = round1(descuentoEdema + descuentoAscitis);
+  const rawDry = wAct - totalLiquidoDescontado;
+
+  if (rawDry <= 0 || round1(rawDry) <= 0) {
+    return {
+      activo: true,
+      modo: 'sin_peso_previo',
+      valid: false,
+      error: 'non_positive_result',
+      pesoSeco: null,
+      pesoSecoStr: '',
+      descuentoEdema,
+      descuentoAscitis,
+      totalLiquidoDescontado,
+      excesoLiquido: totalLiquidoDescontado,
+      pctRetencion: null,
+      perdidaPeso: null,
+      pctPerdida: null,
+      estadoHidrico: 'invalido'
+    };
+  }
+
+  const dry = round1(rawDry);
+  return {
+    activo: true,
+    modo: 'sin_peso_previo',
+    valid: true,
+    error: null,
+    pesoSeco: dry,
+    pesoSecoStr: dry.toFixed(1),
+    descuentoEdema,
+    descuentoAscitis,
+    totalLiquidoDescontado,
+    excesoLiquido: totalLiquidoDescontado,
+    pctRetencion: dry > 0 ? round1((totalLiquidoDescontado / dry) * 100) : null,
+    perdidaPeso: null,
+    pctPerdida: null,
+    estadoHidrico: totalLiquidoDescontado > 0 ? 'retencion' : 'sin_descuento'
+  };
+}
