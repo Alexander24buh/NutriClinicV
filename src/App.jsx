@@ -728,6 +728,7 @@ const blankPatient = () => ({
   gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', responsable: '', orientacion: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
   antro: { peso: '', pesoSeco: '', talla: '', habitual: '', periodo: '3m', cintura: '', cadera: '', cb: '', pct: '', pbi: '', psub: '', psup: '', pc: '', longitudTipo: 'de_pie' },
   bio: {
+    fecha: '',
     glucosa: '', glucosaAzar: '', hba1c: '',
     creatinina: '', bun: '', urea: '', acidoUrico: '',
     bilirrubinaTotal: '', bilirrubinaDirecta: '', tgo: '', tgp: '', fosfatasaAlcalina: '', ggt: '',
@@ -1710,7 +1711,7 @@ function SubB() {
           </span>
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-3">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 mb-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-0.5">
               <h3 className="h3 mb-0">Parámetros bioquímicos</h3>
@@ -1731,26 +1732,44 @@ function SubB() {
             </p>
           </div>
 
-          <div className="relative w-full md:w-64 lg:w-72 shrink-0">
-            <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              className="inp pl-9 pr-11 text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
-              placeholder="Buscar (ej. TGO, lipasa, cloro)..."
-              value={bioSearch}
-              onChange={e => setBioSearch(e.target.value)}
-              aria-label="Buscar parámetro bioquímico"
-            />
-            {bioSearch && (
-              <button
-                type="button"
-                onClick={() => setBioSearch('')}
-                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] flex items-center justify-center text-muted hover:text-ink"
-                aria-label="Limpiar búsqueda"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+          <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto shrink-0">
+            <div className="w-full sm:w-44">
+              <label htmlFor="f-bio-fecha" className="lbl text-[11px] mb-1">Fecha de exámenes</label>
+              <input
+                id="f-bio-fecha"
+                type="date"
+                className="inp text-base lg:text-xs min-h-[44px] lg:min-h-[36px]"
+                value={p.bio.fecha ?? ''}
+                onChange={e => set('bio.fecha', e.target.value)}
+                aria-label="Fecha de los exámenes de laboratorio"
+              />
+            </div>
+
+            <div className="w-full sm:flex-1 lg:flex-none lg:w-64">
+              <label htmlFor="f-bio-search" className="lbl text-[11px] mb-1">Buscar parámetro</label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="f-bio-search"
+                  type="text"
+                  className="inp pl-9 pr-11 text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
+                  placeholder="Ej. TGO, lipasa, cloro..."
+                  value={bioSearch}
+                  onChange={e => setBioSearch(e.target.value)}
+                  aria-label="Buscar parámetro bioquímico"
+                />
+                {bioSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setBioSearch('')}
+                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] flex items-center justify-center text-muted hover:text-ink"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 

@@ -21,6 +21,115 @@ const f1 = n => n == null || !Number.isFinite(n) ? '—' : n.toFixed(1);
 const f2 = n => n == null || !Number.isFinite(n) ? '—' : n.toFixed(2);
 const fs = n => n == null ? '—' : (n > 0.049 ? '+' : n < -0.049 ? '-' : '') + Math.abs(n).toFixed(1);
 
+// Formatea YYYY-MM-DD a DD/MM/YYYY sin desfase de zona horaria
+function formatDateES(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return '';
+  const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate.trim();
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+// Acrónimos médicos que deben preservarse en formato clínico oficial al normalizar diagnósticos
+const MEDICAL_ACRONYMS = {
+  dm: 'DM', dm1: 'DM1', dm2: 'DM2', hta: 'HTA', erc: 'ERC', epoc: 'EPOC',
+  vih: 'VIH', sida: 'SIDA', acv: 'ACV', evc: 'EVC', iam: 'IAM', icc: 'ICC',
+  tce: 'TCE', imc: 'IMC', tfg: 'TFG', ira: 'IRA', irc: 'IRC', itu: 'ITU',
+  ivu: 'IVU', uci: 'UCI', ucia: 'UCIA', ucin: 'UCIN', les: 'LES', tb: 'TB',
+  tbc: 'TBC', erge: 'ERGE', sii: 'SII', eii: 'EII', tea: 'TEA', sop: 'SOP',
+  tvp: 'TVP', tep: 'TEP', sca: 'SCA', fa: 'FA', bav: 'BAV', saos: 'SAOS',
+  pcr: 'PCR', tgo: 'TGO', tgp: 'TGP', ggt: 'GGT', cpk: 'CPK', ldh: 'LDH',
+  ldl: 'LDL', hdl: 'HDL', vldl: 'VLDL', tsh: 'TSH', t3: 'T3', t4: 'T4',
+  vhb: 'VHB', vhc: 'VHC', 'covid-19': 'COVID-19', 'sars-cov-2': 'SARS-CoV-2',
+  glim: 'GLIM', 'nrs-2002': 'NRS-2002', riiss: 'RIISS', oms: 'OMS', ops: 'OPS',
+  minsal: 'MINSAL', ada: 'ADA', kdoqi: 'KDOQI', aspen: 'ASPEN', espen: 'ESPEN',
+  deih: 'DEIH', hba1c: 'HbA1c', nac: 'NAC', g1: 'G1', g2: 'G2', g3a: 'G3a',
+  g3b: 'G3b', g4: 'G4', g5: 'G5'
+};
+
+const ROMAN_NUMERALS = new Set(['i', 'ii', 'iii', 'iv', 'v', 'vi']);
+const ROMAN_CONTEXT = new Set(['grado', 'estadio', 'tipo', 'clase', 'etapa', 'nivel', 'estadio:', 'grado:', 'tipo:']);
+
+function normalizeDiagnosisItem(raw) {
+  const cleaned = String(raw || '')
+    .replace(/^[\s\-•*·]+/, '')
+    .replace(/^\d+[\.)\-:]\s*/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[.;,\s]+$/, '')
+    .trim();
+  if (!cleaned) return '';
+
+  // Detectar si el texto viene en MAYÚSCULAS o con mayúsculas desordenadas
+  const letters = cleaned.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g, '');
+  const upperCount = (letters.match(/[A-ZÁÉÍÓÚÜÑ]/g) || []).length;
+  const isAllOrMostlyCaps = letters.length >= 3 && (upperCount / letters.length) >= 0.65;
+  const hasWeirdMixedCaps = /[a-záéíóúüñ][A-ZÁÉÍÓÚÜÑ]/.test(cleaned) && !/HbA1c|pH|mEq|dL/i.test(cleaned);
+
+  if (!isAllOrMostlyCaps && !hasWeirdMixedCaps) {
+    // Respetar el formato del clínico pero limpiar espacios/puntuación y bajar inicial si procede
+    return cleaned;
+  }
+
+  const formatSubToken = (sub, prevWord) => {
+    const match = sub.match(/^([^a-záéíóúüñ0-9]*)([a-záéíóúüñ0-9-]+)([^a-záéíóúüñ0-9]*)$/i);
+    if (!match) return sub;
+    const [, pre, core, post] = match;
+    if (MEDICAL_ACRONYMS[core]) {
+      return `${pre}${MEDICAL_ACRONYMS[core]}${post}`;
+    }
+    if (ROMAN_NUMERALS.has(core) && ROMAN_CONTEXT.has(prevWord)) {
+      return `${pre}${core.toUpperCase()}${post}`;
+    }
+    return `${pre}${core}${post}`;
+  };
+
+  const tokens = cleaned.toLowerCase().split(' ');
+  return tokens.map((tok, idx) => {
+    const prevWord = idx > 0 ? tokens[idx - 1].replace(/[^a-záéíóúüñ:]/g, '') : '';
+    if (tok.includes('/')) {
+      return tok.split('/').map((part, pIdx) => formatSubToken(part, pIdx === 0 ? prevWord : '')).join('/');
+    }
+    return formatSubToken(tok, prevWord);
+  }).join(' ');
+}
+
+function joinSpanishList(items) {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  const last = items[items.length - 1];
+  const conj = /^(i|í|hi|hí)/i.test(last) && !/^hie/i.test(last) ? ' e ' : ' y ';
+  return items.slice(0, -1).join(', ') + conj + last;
+}
+
+// Ordena, limpia, deduplica y normaliza diagnósticos médicos en MAYÚSCULAS o desordenados
+export function formatMedicalDiagnosis(rawDx) {
+  if (!rawDx || !String(rawDx).trim()) return 'en estudio clínico';
+
+  const parts = String(rawDx)
+    .split(/[\n;+|•]+|,(?!\d)/)
+    .map(normalizeDiagnosisItem)
+    .filter(Boolean);
+
+  if (parts.length === 0) return 'en estudio clínico';
+
+  // Deduplicar sin distinguir mayúsculas/minúsculas
+  const seen = new Set();
+  const unique = [];
+  for (const item of parts) {
+    const key = item.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(item);
+    }
+  }
+
+  // Si hay múltiples diagnósticos, ordenarlos alfabéticamente para una presentación clínica ordenada
+  const ordered = unique.length > 1
+    ? [...unique].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+    : unique;
+
+  return joinSpanishList(ordered);
+}
+
 // Genera la redacción clínica estructurada en texto plano y secciones
 export function generateClinicalNoteData(p, c) {
   const g = p.gen || {};
@@ -62,9 +171,11 @@ export function generateClinicalNoteData(p, c) {
   const motivoTexto = g.motivo ? `ingreso hospitalario por ${g.motivo.trim().replace(/[.;\s]+$/, '')}` : 'ingreso hospitalario para manejo y soporte nutricional especializado';
   const diaEvolTexto = g.diaEvolucion ? `, actualmente en su ${g.diaEvolucion} día de evolución de la enfermedad` : '';
 
-  let dxTexto = g.dx ? g.dx.trim().replace(/[.;\s]+$/, '') : 'en estudio clínico';
+  let dxTexto = formatMedicalDiagnosis(g.dx);
   if (isEmbarazada && g.semGestacional && !dxTexto.toLowerCase().includes('embarazo')) {
-    dxTexto = `embarazo de ${g.semGestacional} semanas, ${dxTexto}`;
+    dxTexto = dxTexto === 'en estudio clínico'
+      ? `embarazo de ${g.semGestacional} semanas`
+      : `embarazo de ${g.semGestacional} semanas, ${dxTexto}`;
   }
 
   const parrafoIntro1 = `Paciente del sexo ${sexoStr} de ${edadTexto}, ${deihTexto}, ${motivoTexto}${diaEvolTexto}, con diagnóstico médico: ${dxTexto}.`;
@@ -126,42 +237,55 @@ export function generateClinicalNoteData(p, c) {
 
   const parrafoIntro2 = `Paciente ${orientacionTexto}, en anamnesis alimentaria refiere que su apetito ${apetitoDesc}, ${tiemposTexto}, sin complicaciones de masticación ni aversión por alimentos específicos; ${sintTexto}.${obstetricosTexto}${antecedentesTexto} ${alergiasTexto}`;
 
-  // C. Datos de laboratorio
-  const labItems = [];
-  if (num(b.hemoglobina) != null) labItems.push(`Hemoglobina: ${b.hemoglobina} g/dL`);
-  if (num(b.glucosa) != null) labItems.push(`Glucosa en ayunas: ${b.glucosa} mg/dL`);
-  if (num(b.glucosaAzar) != null) labItems.push(`Glucosa general sin ayunas: ${b.glucosaAzar} mg/dL`);
-  if (num(b.hba1c) != null) labItems.push(`HbA1c: ${b.hba1c} %`);
-  if (num(b.creatinina) != null) labItems.push(`Creatinina: ${b.creatinina} mg/dL`);
-  if (num(b.bun) != null) labItems.push(`BUN: ${b.bun} mg/dL`);
-  if (num(b.urea) != null) labItems.push(`Urea: ${b.urea} mg/dL`);
-  if (num(b.acidoUrico) != null) labItems.push(`Ácido úrico: ${b.acidoUrico} mg/dL`);
-  if (c.egfr != null) labItems.push(`TFG estimada (CKD-EPI 2021): ${f1(c.egfr)} mL/min/1.73m²`);
-  if (num(b.bilirrubinaTotal) != null) labItems.push(`Bilirrubina total: ${b.bilirrubinaTotal} mg/dL`);
-  if (num(b.bilirrubinaDirecta) != null) labItems.push(`Bilirrubina directa: ${b.bilirrubinaDirecta} mg/dL`);
-  if (num(b.tgo) != null) labItems.push(`TGO (AST): ${b.tgo} U/L`);
-  if (num(b.tgp) != null) labItems.push(`TGP (ALT): ${b.tgp} U/L`);
-  if (num(b.fosfatasaAlcalina) != null) labItems.push(`Fosfatasa alcalina: ${b.fosfatasaAlcalina} U/L`);
-  if (num(b.ggt) != null) labItems.push(`GGT: ${b.ggt} U/L`);
-  if (num(b.amilasa) != null) labItems.push(`Amilasa sérica: ${b.amilasa} U/L`);
-  if (num(b.lipasa) != null) labItems.push(`Lipasa sérica: ${b.lipasa} U/L`);
-  if (num(b.cpk) != null) labItems.push(`CPK: ${b.cpk} U/L`);
-  if (num(b.sodio) != null) labItems.push(`Sodio: ${b.sodio} mEq/L`);
-  if (num(b.potasio) != null) labItems.push(`Potasio: ${b.potasio} mEq/L`);
-  if (num(b.cloro) != null) labItems.push(`Cloro: ${b.cloro} mEq/L`);
-  if (num(b.calcio) != null) labItems.push(`Calcio: ${b.calcio} mg/dL`);
-  if (c.caCorregido != null) labItems.push(`Calcio corregido: ${f1(c.caCorregido)} mg/dL`);
-  if (num(b.fosforo) != null) labItems.push(`Fósforo: ${b.fosforo} mg/dL`);
-  if (num(b.magnesio) != null) labItems.push(`Magnesio: ${b.magnesio} mg/dL`);
-  if (num(b.albumina) != null) labItems.push(`Albúmina: ${b.albumina} g/dL`);
-  if (num(b.pcr) != null) labItems.push(`PCR: ${b.pcr} mg/L`);
-  if (num(b.colesterol) != null) labItems.push(`Colesterol total: ${b.colesterol} mg/dL`);
-  if (num(b.ldl) != null) labItems.push(`LDL: ${b.ldl} mg/dL`);
-  if (num(b.hdl) != null) labItems.push(`HDL: ${b.hdl} mg/dL`);
-  if (num(b.tg) != null) labItems.push(`Triglicéridos: ${b.tg} mg/dL`);
+  // C. Datos de laboratorio (con detección exacta de exámenes alterados y fecha)
+  const bioFlagByKey = {};
+  (c.bio || []).forEach(item => {
+    if (item && item.k) bioFlagByKey[item.k] = item.flag || null;
+  });
+  const isBioAltered = (k) => Boolean(bioFlagByKey[k] && bioFlagByKey[k].level !== 'ok');
 
-  const datosLaboratorioTexto = labItems.length > 0
-    ? labItems.join(', ') + '.'
+  const labEntries = [];
+  const pushLab = (text, altered) => labEntries.push({ text, isAltered: Boolean(altered) });
+
+  if (num(b.hemoglobina) != null) pushLab(`Hemoglobina: ${b.hemoglobina} g/dL`, isBioAltered('hemoglobina'));
+  if (num(b.glucosa) != null) pushLab(`Glucosa en ayunas: ${b.glucosa} mg/dL`, isBioAltered('glucosa'));
+  if (num(b.glucosaAzar) != null) pushLab(`Glucosa general sin ayunas: ${b.glucosaAzar} mg/dL`, isBioAltered('glucosaAzar'));
+  if (num(b.hba1c) != null) pushLab(`HbA1c: ${b.hba1c} %`, isBioAltered('hba1c'));
+  if (num(b.creatinina) != null) pushLab(`Creatinina: ${b.creatinina} mg/dL`, isBioAltered('creatinina'));
+  if (num(b.bun) != null) pushLab(`BUN: ${b.bun} mg/dL`, isBioAltered('bun'));
+  if (num(b.urea) != null) pushLab(`Urea: ${b.urea} mg/dL`, isBioAltered('urea'));
+  if (num(b.acidoUrico) != null) pushLab(`Ácido úrico: ${b.acidoUrico} mg/dL`, isBioAltered('acidoUrico'));
+  if (c.egfr != null) pushLab(`TFG estimada (CKD-EPI 2021): ${f1(c.egfr)} mL/min/1.73m²`, Boolean(c.egfrFlag && c.egfrFlag.level !== 'ok'));
+  if (num(b.bilirrubinaTotal) != null) pushLab(`Bilirrubina total: ${b.bilirrubinaTotal} mg/dL`, isBioAltered('bilirrubinaTotal'));
+  if (num(b.bilirrubinaDirecta) != null) pushLab(`Bilirrubina directa: ${b.bilirrubinaDirecta} mg/dL`, isBioAltered('bilirrubinaDirecta'));
+  if (num(b.tgo) != null) pushLab(`TGO (AST): ${b.tgo} U/L`, isBioAltered('tgo'));
+  if (num(b.tgp) != null) pushLab(`TGP (ALT): ${b.tgp} U/L`, isBioAltered('tgp'));
+  if (num(b.fosfatasaAlcalina) != null) pushLab(`Fosfatasa alcalina: ${b.fosfatasaAlcalina} U/L`, isBioAltered('fosfatasaAlcalina'));
+  if (num(b.ggt) != null) pushLab(`GGT: ${b.ggt} U/L`, isBioAltered('ggt'));
+  if (num(b.amilasa) != null) pushLab(`Amilasa sérica: ${b.amilasa} U/L`, isBioAltered('amilasa'));
+  if (num(b.lipasa) != null) pushLab(`Lipasa sérica: ${b.lipasa} U/L`, isBioAltered('lipasa'));
+  if (num(b.cpk) != null) pushLab(`CPK: ${b.cpk} U/L`, isBioAltered('cpk'));
+  if (num(b.sodio) != null) pushLab(`Sodio: ${b.sodio} mEq/L`, isBioAltered('sodio'));
+  if (num(b.potasio) != null) pushLab(`Potasio: ${b.potasio} mEq/L`, isBioAltered('potasio'));
+  if (num(b.cloro) != null) pushLab(`Cloro: ${b.cloro} mEq/L`, isBioAltered('cloro'));
+  if (num(b.calcio) != null) pushLab(`Calcio: ${b.calcio} mg/dL`, isBioAltered('calcio'));
+  if (c.caCorregido != null) pushLab(`Calcio corregido: ${f1(c.caCorregido)} mg/dL`, Boolean(c.caCorregidoFlag && c.caCorregidoFlag.level !== 'ok'));
+  if (num(b.fosforo) != null) pushLab(`Fósforo: ${b.fosforo} mg/dL`, isBioAltered('fosforo'));
+  if (num(b.magnesio) != null) pushLab(`Magnesio: ${b.magnesio} mg/dL`, isBioAltered('magnesio'));
+  if (num(b.albumina) != null) pushLab(`Albúmina: ${b.albumina} g/dL`, isBioAltered('albumina'));
+  if (num(b.pcr) != null) pushLab(`PCR: ${b.pcr} mg/L`, isBioAltered('pcr'));
+  if (num(b.colesterol) != null) pushLab(`Colesterol total: ${b.colesterol} mg/dL`, isBioAltered('colesterol'));
+  if (num(b.ldl) != null) pushLab(`LDL: ${b.ldl} mg/dL`, isBioAltered('ldl'));
+  if (num(b.hdl) != null) pushLab(`HDL: ${b.hdl} mg/dL`, isBioAltered('hdl'));
+  if (num(b.tg) != null) pushLab(`Triglicéridos: ${b.tg} mg/dL`, isBioAltered('tg'));
+
+  const fechaLabsFormateada = formatDateES(b.fecha);
+  const labHeaderTitle = fechaLabsFormateada
+    ? `Datos de laboratorio (${fechaLabsFormateada})`
+    : 'Datos de laboratorio';
+
+  const datosLaboratorioTexto = labEntries.length > 0
+    ? labEntries.map(e => e.text).join(', ') + '.'
     : 'No se cuenta con reporte de exámenes de laboratorio recientes en el expediente al momento de la nota.';
 
   // D. Datos Antropométricos
@@ -379,7 +503,7 @@ export function generateClinicalNoteData(p, c) {
     '',
     parrafoIntro2,
     '',
-    'Datos de laboratorio',
+    labHeaderTitle,
     datosLaboratorioTexto,
     '',
     'Datos Antropométricos:',
@@ -396,11 +520,13 @@ export function generateClinicalNoteData(p, c) {
   ].join('\n');
 
   return {
-    metadata: { servicio, cama, expediente, nombre, responsable },
+    metadata: { servicio, cama, expediente, nombre, responsable, fechaExamenes: fechaLabsFormateada },
     headerLine1,
     headerLine2,
     parrafoIntro1,
     parrafoIntro2,
+    labHeaderTitle,
+    labEntries,
     datosLaboratorioTexto,
     antroLines,
     diagNutri,
@@ -482,18 +608,23 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null) {
             ]
           }),
 
-          // C. Datos de laboratorio
+          // C. Datos de laboratorio (con exámenes alterados resaltados en negrita)
           new Paragraph({
             spacing: { after: 60 },
             children: [
-              new TextRun({ text: 'Datos de laboratorio', bold: true, size: 22 })
+              new TextRun({ text: note.labHeaderTitle || 'Datos de laboratorio', bold: true, size: 22 })
             ]
           }),
           new Paragraph({
             spacing: { after: 180 },
-            children: [
-              new TextRun({ text: note.datosLaboratorioTexto })
-            ]
+            children: Array.isArray(note.labEntries) && note.labEntries.length > 0
+              ? [
+                  ...note.labEntries.flatMap((entry, idx) => [
+                    new TextRun({ text: entry.text, bold: Boolean(entry.isAltered) }),
+                    new TextRun({ text: idx < note.labEntries.length - 1 ? ', ' : '.' })
+                  ])
+                ]
+              : [new TextRun({ text: note.datosLaboratorioTexto || '' })]
           }),
 
           // D. Datos Antropométricos
