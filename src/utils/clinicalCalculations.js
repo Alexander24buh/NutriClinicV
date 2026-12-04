@@ -1054,3 +1054,369 @@ export function calculateDryWeight({
     estadoHidrico: totalLiquidoDescontado > 0 ? 'retencion' : 'sin_descuento'
   };
 }
+
+// ---------------------------------------------------------------------------
+// CRIBADO Y EVALUACIÓN NUTRICIONAL MNA (Mini Nutritional Assessment - Adulto Mayor ≥ 65 años)
+// Estándar oficial Nestlé Nutrition Institute / ESPEN (MNA-SF 0-14 pts + Full MNA 0-30 pts)
+// ---------------------------------------------------------------------------
+
+export const MNA_DEFAULT_STATE = {
+  // Cribado MNA-SF (A-F, máx 14 pts)
+  a: null, // 0 | 1 | 2
+  b: null, // 0 | 1 | 2 | 3
+  c: null, // 0 | 1 | 2
+  d: null, // 0 | 2
+  e: null, // 0 | 1 | 2
+  fMode: 'imc', // 'imc' (F1) | 'cp' (F2: circunferencia de pantorrilla cuando no hay IMC)
+  f: null, // F1: 0 | 1 | 2 | 3 ; F2: 0 | 3
+  // Evaluación completa (G-R, máx 16 pts)
+  g: null, // 0 | 1
+  h: null, // 0 | 1
+  i: null, // 0 | 1
+  j: null, // 0 | 1 | 2
+  kDairy: null, // boolean | null
+  kLegumesEggs: null, // boolean | null
+  kMeatFish: null, // boolean | null
+  l: null, // 0 | 1
+  m: null, // 0 | 0.5 | 1
+  n: null, // 0 | 1 | 2
+  o: null, // 0 | 1 | 2
+  p: null, // 0 | 0.5 | 1 | 2
+  q: null, // 0 | 0.5 | 1
+  r: null // 0 | 1
+};
+
+const isValidScore = (v, allowed) => typeof v === 'number' && Number.isFinite(v) && allowed.includes(v);
+
+/**
+ * Sugiere puntajes objetivos del MNA a partir de datos ya capturados en el expediente.
+ * Regla de seguridad clínica: nunca asume normalidad cuando falta información objetiva.
+ */
+export function suggestMnaFromPatientData({
+  imc = null,
+  imcSeco = null,
+  pesoActual = null,
+  pesoSeco = null,
+  pesoHabitual = null,
+  periodKey = '3m',
+  intake = '',
+  medCount = 0,
+  cb = null,
+  hasFluidRetention = false
+} = {}) {
+  const hasValidImcSeco = imcSeco != null && Number.isFinite(imcSeco) && imcSeco > 0;
+  const effectiveImc = hasValidImcSeco ? imcSeco : imc;
+  let f = null;
+  if (effectiveImc != null && Number.isFinite(effectiveImc) && effectiveImc > 0) {
+    if (effectiveImc < 19) f = 0;
+    else if (effectiveImc < 21) f = 1;
+    else if (effectiveImc < 23) f = 2;
+    else if (!hasFluidRetention || hasValidImcSeco) f = 3; // No sugerir normalidad en edema/ascitis sin peso seco
+  }
+
+  // B: pérdida de peso en últimos 3 meses (priorizar peso seco; incluir 1s, 1m y 3m)
+  let b = null;
+  const wSeco = parseSafeNum(pesoSeco);
+  const wAct = parseSafeNum(pesoActual);
+  const hasValidPesoSeco = wSeco != null && wSeco > 0;
+  const wEff = hasValidPesoSeco ? wSeco : wAct;
+  const wHab = parseSafeNum(pesoHabitual);
+  const isWithin3m = periodKey === '1s' || periodKey === '1m' || periodKey === '3m';
+  if (wEff != null && wEff > 0 && wHab != null && wHab > 0 && isWithin3m) {
+    const lossKg = wHab - wEff;
+    if (lossKg > 3) b = 0;
+    else if (lossKg >= 1) b = 2;
+    else if (lossKg <= 0 && periodKey === '3m' && (!hasFluidRetention || hasValidPesoSeco)) {
+      b = 3; // Nunca asumir 3 meses sin pérdida desde ventanas de 1s/1m ni con edema sin peso seco
+    }
+  }
+
+  // A: disminución de ingesta (solo sugerir si está reducida; nunca asumir sin cambio en 3 meses)
+  let a = null;
+  if (intake === '<50') a = 0;
+  else if (intake === '50-75') a = 1;
+
+  // H: polimedicación (> 3 medicamentos diarios -> 0 pts; si <= 3 dejar null para confirmar)
+  const h = Number.isFinite(medCount) && medCount > 3 ? 0 : null;
+
+  // Q: circunferencia braquial (cm)
+  let q = null;
+  const cbNum = parseSafeNum(cb);
+  if (cbNum != null && cbNum > 0) {
+    if (cbNum < 21) q = 0;
+    else if (cbNum <= 22) q = 0.5;
+    else q = 1;
+  }
+
+  return { a, b, f, h, q };
+}
+
+/**
+ * Calcula la puntuación del MNA (Cribado MNA-SF 0–14 pts y Evaluación Completa 0–30 pts)
+ * siguiendo los puntos de corte oficiales del Nestlé Nutrition Institute / ESPEN.
+ */
+export function calculateMNA(mnaState = {}, ageYears = null) {
+  const safeInput =
+    mnaState && typeof mnaState === 'object' && !Array.isArray(mnaState) ? mnaState : {};
+  const s = { ...MNA_DEFAULT_STATE, ...safeInput };
+  const fMode = s.fMode === 'cp' ? 'cp' : 'imc';
+  const fAllowed = fMode === 'cp' ? [0, 3] : [0, 1, 2, 3];
+
+  const screenItems = [
+    { v: s.a, allowed: [0, 1, 2] },
+    { v: s.b, allowed: [0, 1, 2, 3] },
+    { v: s.c, allowed: [0, 1, 2] },
+    { v: s.d, allowed: [0, 2] },
+    { v: s.e, allowed: [0, 1, 2] },
+    { v: s.f, allowed: fAllowed }
+  ];
+
+  let screenAnswered = 0;
+  let screenScore = 0;
+  for (const item of screenItems) {
+    if (isValidScore(item.v, item.allowed)) {
+      screenAnswered += 1;
+      screenScore += item.v;
+    }
+  }
+  const screenComplete = screenAnswered === 6;
+
+  // Cálculo del ítem K (marcadores proteicos: 3 preguntas Sí/No -> 0, 0.5 o 1 pt)
+  const kBooleans = [s.kDairy, s.kLegumesEggs, s.kMeatFish];
+  const kAllAnswered = kBooleans.every(v => typeof v === 'boolean');
+  let kScore = null;
+  if (kAllAnswered) {
+    const yesCount = kBooleans.filter(Boolean).length;
+    kScore = yesCount <= 1 ? 0 : yesCount === 2 ? 0.5 : 1;
+  }
+
+  const assessmentItems = [
+    { v: s.g, allowed: [0, 1] },
+    { v: s.h, allowed: [0, 1] },
+    { v: s.i, allowed: [0, 1] },
+    { v: s.j, allowed: [0, 1, 2] },
+    { v: kScore, allowed: [0, 0.5, 1] },
+    { v: s.l, allowed: [0, 1] },
+    { v: s.m, allowed: [0, 0.5, 1] },
+    { v: s.n, allowed: [0, 1, 2] },
+    { v: s.o, allowed: [0, 1, 2] },
+    { v: s.p, allowed: [0, 0.5, 1, 2] },
+    { v: s.q, allowed: [0, 0.5, 1] },
+    { v: s.r, allowed: [0, 1] }
+  ];
+
+  let assessmentAnswered = 0;
+  let assessmentScore = 0;
+  for (const item of assessmentItems) {
+    if (isValidScore(item.v, item.allowed)) {
+      assessmentAnswered += 1;
+      assessmentScore += item.v;
+    }
+  }
+  // Evitar ruido de punto flotante con mitades (.5)
+  assessmentScore = Math.round(assessmentScore * 2) / 2;
+  const assessmentComplete = assessmentAnswered === 12;
+
+  const ageNum = parseSafeNum(ageYears);
+  const isOlderAdult = ageNum != null && ageNum >= 65;
+
+  // En modo F2 (pantorrilla) el cribado MNA-SF de 14 pts es definitivo y no requiere evaluación G-R de 30 pts
+  const requiresFullAssessment = screenComplete && screenScore <= 11 && fMode === 'imc';
+  // El MNA completo (30 pts) solo se consolida si F utilizó IMC (evitando duplicar CP en F2 y R)
+  const fullComplete = screenComplete && assessmentComplete && fMode === 'imc';
+  const totalScore = fullComplete ? Math.round((screenScore + assessmentScore) * 2) / 2 : null;
+
+  if (screenAnswered === 0 && assessmentAnswered === 0) {
+    return {
+      completed: false,
+      mode: 'pending',
+      fMode,
+      isOlderAdult,
+      screenAnswered: 0,
+      screenComplete: false,
+      screenScore: null,
+      kScore: null,
+      assessmentAnswered: 0,
+      assessmentComplete: false,
+      assessmentScore: null,
+      requiresFullAssessment: false,
+      fullComplete: false,
+      totalScore: null,
+      isAtRisk: false,
+      isMalnourished: false,
+      level: 'na',
+      label: 'Pendiente de evaluación',
+      action: 'Complete los 6 ítems del cribado MNA-SF (A–F) para clasificar el estado nutricional del adulto mayor.'
+    };
+  }
+
+  if (!screenComplete) {
+    return {
+      completed: false,
+      mode: 'screening_in_progress',
+      fMode,
+      isOlderAdult,
+      screenAnswered,
+      screenComplete: false,
+      screenScore,
+      kScore,
+      assessmentAnswered,
+      assessmentComplete,
+      assessmentScore: assessmentAnswered > 0 ? assessmentScore : null,
+      requiresFullAssessment: false,
+      fullComplete: false,
+      totalScore: null,
+      isAtRisk: false,
+      isMalnourished: false,
+      level: 'na',
+      label: `Cribado en curso (${screenAnswered}/6)`,
+      action: 'Responda los ítems restantes del cribado MNA-SF (A–F) para obtener la puntuación preliminar.'
+    };
+  }
+
+  // Si la evaluación completa (G-R) está terminada y F usó IMC (estándar 30 pts)
+  if (fullComplete && fMode === 'imc') {
+    if (totalScore >= 24) {
+      return {
+        completed: true,
+        mode: 'full',
+        fMode,
+        isOlderAdult,
+        screenAnswered,
+        screenComplete: true,
+        screenScore,
+        kScore,
+        assessmentAnswered,
+        assessmentComplete: true,
+        assessmentScore,
+        requiresFullAssessment,
+        fullComplete: true,
+        totalScore,
+        isAtRisk: false,
+        isMalnourished: false,
+        level: 'ok',
+        label: `Estado nutricional normal (${totalScore}/30 pts)`,
+        action: 'Estado nutricional normal en MNA completo (24–30 pts). Mantener alimentación equilibrada y reevaluar periódicamente (cada 3–6 meses o ante evento agudo).'
+      };
+    }
+    if (totalScore >= 17) {
+      return {
+        completed: true,
+        mode: 'full',
+        fMode,
+        isOlderAdult,
+        screenAnswered,
+        screenComplete: true,
+        screenScore,
+        kScore,
+        assessmentAnswered,
+        assessmentComplete: true,
+        assessmentScore,
+        requiresFullAssessment,
+        fullComplete: true,
+        totalScore,
+        isAtRisk: true,
+        isMalnourished: false,
+        level: 'warn',
+        label: `Riesgo de malnutrición (${totalScore}/30 pts)`,
+        action: 'Riesgo de malnutrición en MNA completo (17–23.5 pts). Iniciar intervención dietética enriquecida, monitorizar peso e ingesta y considerar suplementación nutricional oral (SNO).'
+      };
+    }
+    return {
+      completed: true,
+      mode: 'full',
+      fMode,
+      isOlderAdult,
+      screenAnswered,
+      screenComplete: true,
+      screenScore,
+      kScore,
+      assessmentAnswered,
+      assessmentComplete: true,
+      assessmentScore,
+      requiresFullAssessment,
+      fullComplete: true,
+      totalScore,
+      isAtRisk: true,
+      isMalnourished: true,
+      level: 'crit',
+      label: `Malnutrición (${totalScore}/30 pts)`,
+      action: 'Malnutrición confirmada en MNA completo (< 17 pts). Implementar soporte nutricional inmediato (enriquecimiento proteico-energético y/o SNO), confirmar diagnóstico GLIM y seguimiento estrecho.'
+    };
+  }
+
+  // Resultado basado en Cribado MNA-SF (0-14 pts)
+  if (screenScore >= 12) {
+    return {
+      completed: true,
+      mode: 'sf',
+      fMode,
+      isOlderAdult,
+      screenAnswered,
+      screenComplete: true,
+      screenScore,
+      kScore,
+      assessmentAnswered,
+      assessmentComplete,
+      assessmentScore: assessmentAnswered > 0 ? assessmentScore : null,
+      requiresFullAssessment: false,
+      fullComplete: false,
+      totalScore: null,
+      isAtRisk: false,
+      isMalnourished: false,
+      level: 'ok',
+      label: `Estado nutricional normal (${screenScore}/14 pts)`,
+      action: 'Cribado MNA-SF normal (12–14 pts). No requiere evaluación completa obligatoria; reevaluar periódicamente o ante hospitalización / enfermedad aguda.'
+    };
+  }
+
+  if (screenScore >= 8) {
+    return {
+      completed: true,
+      mode: 'sf',
+      fMode,
+      isOlderAdult,
+      screenAnswered,
+      screenComplete: true,
+      screenScore,
+      kScore,
+      assessmentAnswered,
+      assessmentComplete,
+      assessmentScore: assessmentAnswered > 0 ? assessmentScore : null,
+      requiresFullAssessment,
+      fullComplete: false,
+      totalScore: null,
+      isAtRisk: true,
+      isMalnourished: false,
+      level: 'warn',
+      label: `Riesgo de malnutrición (${screenScore}/14 pts)`,
+      action: fMode === 'cp'
+        ? 'Cribado MNA-SF (con pantorrilla): riesgo de malnutrición (8–11 pts). Reforzar ingesta, vigilar peso y evaluar criterios GLIM.'
+        : 'Cribado MNA-SF: riesgo de malnutrición (8–11 pts). Se recomienda completar la Evaluación MNA (ítems G–R) e iniciar plan nutricional preventivo.'
+    };
+  }
+
+  return {
+    completed: true,
+    mode: 'sf',
+    fMode,
+    isOlderAdult,
+    screenAnswered,
+    screenComplete: true,
+    screenScore,
+    kScore,
+    assessmentAnswered,
+    assessmentComplete,
+    assessmentScore: assessmentAnswered > 0 ? assessmentScore : null,
+    requiresFullAssessment,
+    fullComplete: false,
+    totalScore: null,
+    isAtRisk: true,
+    isMalnourished: true,
+    level: 'crit',
+    label: `Malnutrición (${screenScore}/14 pts)`,
+    action: fMode === 'cp'
+      ? 'Cribado MNA-SF (con pantorrilla): malnutrición (0–7 pts). Iniciar intervención nutricional prioritaria y evaluar criterios GLIM.'
+      : 'Cribado MNA-SF: malnutrición (0–7 pts). Completar la Evaluación MNA (ítems G–R), confirmar diagnóstico GLIM e iniciar intervención nutricional intensiva.'
+  };
+}

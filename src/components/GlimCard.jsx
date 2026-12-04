@@ -171,16 +171,31 @@ export default function GlimCard({ p, c, set }) {
         </div>
       </div>
 
-      {/* Vínculo con Paso 1 (Cribado NRS-2002) */}
-      {c.nrs2002?.completed && (
-        <div className="mb-4 p-2.5 rounded-lg border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed">
-          <span className="text-muted">
-            <strong className="text-ink">Paso 1 (Cribado NRS-2002):</strong>{' '}
-            {c.nrs2002.isAtRisk
-              ? 'Riesgo nutricional detectado — procede evaluación diagnóstica GLIM.'
-              : 'Sin riesgo en cribado inicial — evaluación GLIM opcional según criterio clínico.'}
-          </span>
-          <span className={'pill shrink-0 ' + c.nrs2002.level}>{c.nrs2002.label}</span>
+      {/* Vínculo con Paso 1 (Cribado NRS-2002 / MNA) */}
+      {(c.nrs2002?.completed || c.mna?.completed) && (
+        <div className="mb-4 space-y-2">
+          {c.nrs2002?.completed && (
+            <div className="p-2.5 rounded-lg border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed">
+              <span className="text-muted">
+                <strong className="text-ink">Paso 1 (Cribado NRS-2002):</strong>{' '}
+                {c.nrs2002.isAtRisk
+                  ? 'Riesgo nutricional detectado — procede evaluación diagnóstica GLIM.'
+                  : 'Sin riesgo en cribado inicial — evaluación GLIM opcional según criterio clínico.'}
+              </span>
+              <span className={'pill shrink-0 ' + c.nrs2002.level}>{c.nrs2002.label}</span>
+            </div>
+          )}
+          {c.mna?.completed && (
+            <div className="p-2.5 rounded-lg border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed">
+              <span className="text-muted">
+                <strong className="text-ink">Paso 1 (Cribado MNA Adulto Mayor):</strong>{' '}
+                {c.mna.isAtRisk || c.mna.isMalnourished
+                  ? 'Riesgo o malnutrición detectada en MNA — procede confirmación diagnóstica GLIM.'
+                  : 'Estado nutricional normal en MNA — evaluación GLIM opcional según criterio clínico.'}
+              </span>
+              <span className={'pill shrink-0 ' + c.mna.level}>{c.mna.label}</span>
+            </div>
+          )}
         </div>
       )}
 

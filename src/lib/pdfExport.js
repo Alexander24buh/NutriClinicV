@@ -20,7 +20,7 @@ const cleanStr = (s) => {
     .replace(/<\/?[a-z][^>]*>/gi, '')
     .replace(/≥/g, '>=')
     .replace(/≤/g, '<=')
-    .replace(/−/g, '-')
+    .replace(/[−–—]/g, '-')
     .replace(/·/g, '|')
     .replace(/✓/g, '[OK]')
     .replace(/↑/g, '[Alto]')
@@ -328,6 +328,20 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
     clinBody.push([
       { content: 'Diagnóstico GLIM:', styles: { fontStyle: 'bold', textColor: c.glim.isMalnourished ? [172, 46, 40] : inkColor } },
       { content: cleanStr(glimDetail), styles: { textColor: c.glim.isMalnourished ? [172, 46, 40] : inkColor } }
+    ]);
+  }
+
+  if (c.mna?.completed) {
+    const mnaLabel = c.mna.label || '';
+    const mnaAction = c.mna.action || '';
+    const mnaBreak = c.mna.mode === 'full'
+      ? `Cribado: ${c.mna.screenScore ?? 0}/14 | Evaluación: ${c.mna.assessmentScore ?? 0}/16 | Total: ${c.mna.totalScore ?? 0}/30`
+      : `Cribado MNA-SF: ${c.mna.screenScore ?? 0}/14${c.mna.fMode === 'cp' ? ' (CP)' : ''}`;
+    const mnaDetail = `${mnaLabel} (${mnaBreak}). ${mnaAction}`;
+    const mnaColor = c.mna.isMalnourished ? [172, 46, 40] : (c.mna.isAtRisk ? [168, 100, 12] : inkColor);
+    clinBody.push([
+      { content: 'MNA (Adulto Mayor):', styles: { fontStyle: 'bold', textColor: mnaColor } },
+      { content: cleanStr(mnaDetail), styles: { textColor: mnaColor } }
     ]);
   }
 

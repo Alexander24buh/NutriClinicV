@@ -40,7 +40,7 @@ const MEDICAL_ACRONYMS = {
   pcr: 'PCR', tgo: 'TGO', tgp: 'TGP', ggt: 'GGT', cpk: 'CPK', ldh: 'LDH',
   ldl: 'LDL', hdl: 'HDL', vldl: 'VLDL', tsh: 'TSH', t3: 'T3', t4: 'T4',
   vhb: 'VHB', vhc: 'VHC', 'covid-19': 'COVID-19', 'sars-cov-2': 'SARS-CoV-2',
-  glim: 'GLIM', 'nrs-2002': 'NRS-2002', riiss: 'RIISS', oms: 'OMS', ops: 'OPS',
+  glim: 'GLIM', 'nrs-2002': 'NRS-2002', mna: 'MNA', 'mna-sf': 'MNA-SF', riiss: 'RIISS', oms: 'OMS', ops: 'OPS',
   minsal: 'MINSAL', ada: 'ADA', kdoqi: 'KDOQI', aspen: 'ASPEN', espen: 'ESPEN',
   deih: 'DEIH', hba1c: 'HbA1c', nac: 'NAC', g1: 'G1', g2: 'G2', g3a: 'G3a',
   g3b: 'G3b', g4: 'G4', g5: 'G5'
@@ -349,6 +349,14 @@ export function generateClinicalNoteData(p, c) {
   }
   if (c.glim?.completed && c.glim.isMalnourished) {
     hallazgosDiag.push(c.glim.stage === 2 ? 'desnutrición severa según criterios GLIM (Estadio 2)' : 'desnutrición moderada según criterios GLIM (Estadio 1)');
+  }
+  if (c.mna?.completed && (c.mna.isAtRisk || c.mna.isMalnourished)) {
+    const mnaScoreText = c.mna.mode === 'full' ? `${c.mna.totalScore}/30 pts` : `${c.mna.screenScore}/14 pts MNA-SF`;
+    hallazgosDiag.push(
+      c.mna.isMalnourished
+        ? `malnutrición según MNA (${mnaScoreText})`
+        : `riesgo de malnutrición según MNA (${mnaScoreText})`
+    );
   }
 
   if (hallazgosDiag.length > 0) {

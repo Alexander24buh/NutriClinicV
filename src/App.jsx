@@ -22,13 +22,14 @@ import ClinicalNoteModal from './components/ClinicalNoteModal.jsx';
 import PatientRecommendationsSection from './components/PatientRecommendationsSection.jsx';
 import Nrs2002Card from './components/Nrs2002Card.jsx';
 import GlimCard from './components/GlimCard.jsx';
+import MnaCard from './components/MnaCard.jsx';
 import DryWeightCalculator from './components/DryWeightCalculator.jsx';
 import ClinicalTextRewriteField from './components/ClinicalTextRewriteField.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
-import { calculateNRS2002, calculateGLIM, calculateDryWeight } from './utils/clinicalCalculations.js';
+import { calculateNRS2002, calculateGLIM, calculateMNA, MNA_DEFAULT_STATE, calculateDryWeight } from './utils/clinicalCalculations.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
 
 // ==== LOGIC START ====
@@ -579,6 +580,9 @@ function calc(p) {
     etiologic: cl.glim || {}
   });
 
+  // Cribado y Evaluación Nutricional MNA (Adulto Mayor ≥ 65 años - Nestlé / ESPEN)
+  o.mna = calculateMNA(cl.mna || {}, edad);
+
   // Alerta de Síndrome de Realimentación (Criterios NICE / ASPEN)
   const pFos = num(p.bio.fosforo);
   const pK = num(p.bio.potasio);
@@ -641,6 +645,9 @@ function evidencias(p, o) {
   }
   if (o.glim && o.glim.completed && o.glim.isMalnourished) {
     E.push(`criterios GLIM: ${o.glim.label.toLowerCase()}`);
+  }
+  if (o.mna && o.mna.completed && (o.mna.isAtRisk || o.mna.isMalnourished)) {
+    E.push(`tamizaje/evaluación MNA: ${o.mna.label.toLowerCase()}`);
   }
 
   // Evidencias de alertas farmacológicas y sinergias nutricionales para el formato PES
@@ -767,7 +774,8 @@ const blankPatient = () => ({
     sint: {}, pat: {}, musculo: 'normal', grasa: 'normal', edema: 'no', ascitis: 'no',
     fuerza: '', hidratacion: '', piel: '', oral: '', otros: '',
     nrs2002: { bmiLow: null, weightLoss: null, reducedIntake: null, severelyIll: null, nutritionalScore: 0, diseaseScore: 0 },
-    glim: { weightLoss: null, lowBmi: null, reducedMuscle: null, reducedIntake: null, inflammation: null }
+    glim: { weightLoss: null, lowBmi: null, reducedMuscle: null, reducedIntake: null, inflammation: null },
+    mna: { ...MNA_DEFAULT_STATE }
   },
   dieta: { rec: {}, ingesta: '', kcalEst: '', protEst: '', agua: '', alcohol: '', tabaco: '', suplementos: '', alergias: '', apetito: '', actividad: '', frec: {}, notas: '' },
   req: { formula: 'mifflin', pesoBase: 'real', kcalkg: '30', actKey: 'sed', actVal: '1.2', estKey: 'none', estVal: '1', etaPct: '10', ajuste: '0', modo: 'pct', pct: { p: '15', c: '55', l: '30' }, gkg: { p: '1', c: '4', l: '1' }, liq: '30' },
@@ -935,7 +943,7 @@ function reportText(p, o) {
   L.push(`Motivo de consulta: ${g.motivo || '—'}`);
   L.push('');
   L.push('A. ANTROPOMETRÍA');
-  L.push(`Peso ${p.antro.peso || '—'} kg${c.pesoSeco != null ? ' | Peso seco: ' + f1(c.pesoSeco) + ' kg' : ''} | Talla ${p.antro.talla || '—'} cm | Peso habitual ${p.antro.habitual || '—'} kg`);
+  L.push(`Peso ${p.antro.peso || '—'} kg${o.pesoSeco != null ? ' | Peso seco: ' + f1(o.pesoSeco) + ' kg' : ''} | Talla ${p.antro.talla || '—'} cm | Peso habitual ${p.antro.habitual || '—'} kg`);
   L.push(`IMC ${f1(o.imc)} kg/m²${o.imcCl ? ' (' + o.imcCl.label + ')' : ''}`);
   if (o.cambio != null) L.push(`Cambio de peso: ${fs(-o.cambio)} % en ${o.per.l.toLowerCase()}${o.cambioCl ? ' (' + o.cambioCl.label + ')' : ''}`);
   if (o.pi) L.push(`Peso ideal (Hamwi) ${f1(o.pi)} kg (${f0(o.pctPI)} % del ideal)`);
@@ -960,6 +968,12 @@ function reportText(p, o) {
   }
   if (o.glim && o.glim.completed) {
     L.push(`Diagnóstico GLIM: ${o.glim.label} (Fenotípicos ${o.glim.phenotypicCount}/3, Etiológicos ${o.glim.etiologicCount}/2). ${o.glim.action}`);
+  }
+  if (o.mna && o.mna.completed) {
+    const mnaSub = o.mna.mode === 'full'
+      ? `Cribado ${o.mna.screenScore}/14 + Evaluación ${o.mna.assessmentScore}/16 = ${o.mna.totalScore}/30 pts`
+      : `Cribado MNA-SF ${o.mna.screenScore}/14 pts${o.mna.fMode === 'cp' ? ' (CP)' : ''}`;
+    L.push(`Evaluación MNA (Adulto Mayor): ${o.mna.label} (${mnaSub}). ${o.mna.action}`);
   }
   if (o.refeeding.isRisk) L.push(`ALERTA: Alto riesgo de Síndrome de Realimentación detectado (${o.refeeding.reasons.join('; ')}).`);
   L.push('');
@@ -2267,6 +2281,8 @@ function SubC() {
       </section>
       <Nrs2002Card p={p} c={c} set={set} />
 
+      <MnaCard p={p} c={c} set={set} />
+
       <GlimCard p={p} c={c} set={set} />
 
       <section className="card p-5">
@@ -3405,6 +3421,22 @@ function TabReporte({ onOpenNoteModal }) {
                     </div>
                   )}
                   <div className="mt-1 leading-relaxed">{c.glim.action}</div>
+                </div>
+              </div>
+            )}
+            {c.mna && c.mna.completed && (
+              <div className="sm:col-span-2 min-w-0">
+                <div className="eyebrow" style={{ fontSize: '.64rem' }}>Mini Nutritional Assessment — MNA (Adulto Mayor)</div>
+                <div className="text-sm mt-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className={'pill ' + c.mna.level}>{c.mna.label}</span>
+                    <span className="text-xs text-muted num">
+                      {c.mna.mode === 'full'
+                        ? `(Cribado ${c.mna.screenScore}/14 + Evaluación ${c.mna.assessmentScore}/16 = ${c.mna.totalScore}/30 pts)`
+                        : `(Cribado MNA-SF ${c.mna.screenScore}/14 pts${c.mna.fMode === 'cp' ? ' · CP' : ''})`}
+                    </span>
+                  </div>
+                  <div className="mt-1 leading-relaxed">{c.mna.action}</div>
                 </div>
               </div>
             )}
