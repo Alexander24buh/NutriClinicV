@@ -23,6 +23,7 @@ import PatientRecommendationsSection from './components/PatientRecommendationsSe
 import Nrs2002Card from './components/Nrs2002Card.jsx';
 import GlimCard from './components/GlimCard.jsx';
 import DryWeightCalculator from './components/DryWeightCalculator.jsx';
+import ClinicalTextRewriteField from './components/ClinicalTextRewriteField.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
@@ -1468,7 +1469,16 @@ function TabPaciente({ removeP }) {
             </div>
             <Field label="Responsable de la nota" className="sm:col-span-2"><In path="gen.responsable" placeholder="Lic. / Nutricionista Clínico" /></Field>
             <Field label="Diagnóstico médico" className="sm:col-span-2"><In path="gen.dx" /></Field>
-            <Field label="Motivo de consulta" className="sm:col-span-2"><Area path="gen.motivo" rows={2} /></Field>
+            <div className="sm:col-span-2">
+              <ClinicalTextRewriteField
+                id="f-gen-motivo"
+                label="Motivo de consulta"
+                patientId={p.id}
+                value={p.gen.motivo}
+                onChange={v => set('gen.motivo', v)}
+                rows={3}
+              />
+            </div>
             <Field label="Antecedentes personales y familiares" className="sm:col-span-2"><Area path="gen.antecedentes" rows={2} /></Field>
           </div>
         </section>
@@ -1667,8 +1677,21 @@ function SubB() {
   const { p, c, set } = useCtx();
   const [catFilter, setCatFilter] = useState('all');
   const [bioSearch, setBioSearch] = useState('');
+  const [lastQuickSaved, setLastQuickSaved] = useState(null);
+  const searchInputRef = useRef(null);
 
-  const normQuery = bioSearch.trim().toLowerCase();
+  useEffect(() => {
+    setLastQuickSaved(null);
+    setBioSearch('');
+  }, [p.id]);
+
+  const normalizeSearch = (str) =>
+    String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const normQuery = normalizeSearch(bioSearch.trim());
   const abnormalItems = c.bio.filter(b => b.v != null && b.flag && b.flag.level !== 'ok');
   const filledCount = c.bio.filter(b => b.v != null).length;
 
@@ -1678,6 +1701,13 @@ function SubB() {
 
   const effectiveFilter = normQuery ? 'all' : catFilter;
 
+  const matchesBioQuery = (b) => {
+    if (!normQuery) return true;
+    return normalizeSearch(b.n).includes(normQuery) || normalizeSearch(b.s).includes(normQuery);
+  };
+
+  const quickMatches = normQuery ? c.bio.filter(matchesBioQuery).slice(0, 4) : [];
+
   const visibleCats = BIO_CATS
     .filter(cat => effectiveFilter === 'all' || effectiveFilter === 'altered' || cat.id === effectiveFilter)
     .map(cat => ({
@@ -1685,11 +1715,22 @@ function SubB() {
       items: c.bio.filter(b => {
         if (b.cat !== cat.id) return false;
         if (effectiveFilter === 'altered' && (!b.flag || b.flag.level === 'ok')) return false;
-        if (normQuery && !b.n.toLowerCase().includes(normQuery) && !b.s.toLowerCase().includes(normQuery)) return false;
+        if (normQuery && !matchesBioQuery(b)) return false;
         return true;
       })
     }))
     .filter(cat => cat.items.length > 0);
+
+  const handleQuickDone = (b) => {
+    const valStr = p.bio[b.k] ?? '';
+    if (String(valStr).trim() !== '') {
+      setLastQuickSaved({ label: b.s, val: valStr, unit: b.u, flag: b.flag });
+    }
+    setBioSearch('');
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+  };
 
   const sexLabel = p.gen.sexo === 'F' ? 'Femenino' : p.gen.sexo === 'M' ? 'Masculino' : null;
   const ageLabel = p.gen.edad ? `${p.gen.edad} años` : (p.gen.edadMeses ? `${p.gen.edadMeses} meses` : null);
@@ -1736,7 +1777,7 @@ function SubB() {
           </span>
         </div>
 
-        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 mb-3">
+        <div className="flex flex-col 2xl:flex-row 2xl:items-start 2xl:justify-between gap-3 mb-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-0.5">
               <h3 className="h3 mb-0">Parámetros bioquímicos</h3>
@@ -1757,7 +1798,7 @@ function SubB() {
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto shrink-0">
+          <div className="flex flex-col sm:flex-row gap-2 w-full 2xl:w-auto shrink-0">
             <div className="w-full sm:w-44">
               <label htmlFor="f-bio-fecha" className="lbl text-[11px] mb-1">Fecha de exámenes</label>
               <input
@@ -1770,18 +1811,26 @@ function SubB() {
               />
             </div>
 
-            <div className="w-full sm:flex-1 lg:flex-none lg:w-64">
-              <label htmlFor="f-bio-search" className="lbl text-[11px] mb-1">Buscar parámetro</label>
+            <div className="w-full sm:flex-1 2xl:flex-none 2xl:w-72">
+              <label htmlFor="f-bio-search" className="lbl text-[11px] mb-1">Buscar e ingresar rápido</label>
               <div className="relative">
                 <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  ref={searchInputRef}
                   id="f-bio-search"
                   type="text"
                   className="inp pl-9 pr-11 text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
-                  placeholder="Ej. TGO, lipasa, cloro..."
+                  placeholder="Ej. glucosa, TGO, lipasa, cloro..."
                   value={bioSearch}
                   onChange={e => setBioSearch(e.target.value)}
-                  aria-label="Buscar parámetro bioquímico"
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && quickMatches.length > 0) {
+                      e.preventDefault();
+                      const firstInput = document.getElementById('f-bio-quick-' + quickMatches[0].k);
+                      if (firstInput) firstInput.focus();
+                    }
+                  }}
+                  aria-label="Buscar parámetro bioquímico para ingreso rápido"
                 />
                 {bioSearch && (
                   <button
@@ -1797,6 +1846,92 @@ function SubB() {
             </div>
           </div>
         </div>
+
+        {/* Confirmación breve tras guardar desde ingreso rápido */}
+        {lastQuickSaved && !normQuery && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-3 px-3 py-2 rounded-lg bg-sunken border border-line border-l-4 text-xs flex flex-wrap items-center justify-between gap-2"
+            style={{ borderLeftColor: 'var(--ok)' }}
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-ok shrink-0" />
+              <span className="text-ink">
+                Registrado: <strong>{lastQuickSaved.label}</strong> = <strong className="num">{lastQuickSaved.val} {lastQuickSaved.unit}</strong>
+              </span>
+              {lastQuickSaved.flag && <Pill f={lastQuickSaved.flag} />}
+            </div>
+            <button
+              type="button"
+              onClick={() => setLastQuickSaved(null)}
+              className="text-muted hover:text-ink min-h-[44px] min-w-[44px] lg:min-h-[32px] lg:min-w-[32px] flex items-center justify-center shrink-0 -my-1 -mr-1"
+              aria-label="Cerrar confirmación"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Panel de ingreso rápido arriba sin necesidad de hacer scroll */}
+        {normQuery && quickMatches.length > 0 && (
+          <div className="mb-4 p-3 rounded-lg bg-sunken border border-brand space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="font-semibold text-brand">Ingreso rápido ({quickMatches.length} {quickMatches.length === 1 ? 'coincidencia' : 'coincidencias'})</span>
+              <span className="text-[11px] text-muted">Escriba el valor y presione Enter o «Listo»</span>
+            </div>
+            <div className="grid gap-2">
+              {quickMatches.map(b => (
+                <div
+                  key={'quick-' + b.k}
+                  className="p-2.5 rounded-lg bg-surface border border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor={'f-bio-quick-' + b.k} className="text-xs font-semibold text-ink">
+                        {b.n}
+                      </label>
+                      {b.flag && <Pill f={b.flag} />}
+                    </div>
+                    <div className="text-[11px] text-muted mt-0.5">
+                      Ref: <span className="num font-medium text-ink">{b.ref}</span> ({b.u})
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0 min-w-0">
+                    <div className="flex-1 min-w-[5.5rem] sm:flex-none sm:w-28">
+                      <input
+                        id={'f-bio-quick-' + b.k}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px] num"
+                        placeholder="Valor"
+                        value={p.bio[b.k] ?? ''}
+                        onKeyDown={e => {
+                          if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleQuickDone(b);
+                          }
+                        }}
+                        onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
+                      />
+                    </div>
+                    <span className="text-xs text-muted shrink-0 max-w-[5rem] truncate">{b.u}</span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm min-h-[44px] lg:min-h-[36px] text-xs px-3 shrink-0"
+                      onClick={() => handleQuickDone(b)}
+                    >
+                      Listo
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Alertas clínicas de contexto y consistencia */}
         {(c.isPediatrico || c.isEmbarazada) && (

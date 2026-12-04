@@ -1,13 +1,21 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import handler from './api/personalizar-menu.js'
+import personalizarMenuHandler from './api/personalizar-menu.js'
+import formatearNotaHandler from './api/formatear-nota.js'
+
+const LOCAL_API_ROUTES = [
+  ['/api/personalizar-menu', personalizarMenuHandler],
+  ['/api/formatear-nota', formatearNotaHandler],
+];
 
 function apiMiddlewarePlugin() {
   return {
-    name: 'api-personalizar-menu-middleware',
+    name: 'local-api-middleware',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (req.url && req.url.startsWith('/api/personalizar-menu')) {
+        const match = req.url && LOCAL_API_ROUTES.find(([prefix]) => req.url.startsWith(prefix));
+        if (match) {
+          const [prefix, routeHandler] = match;
           let body = '';
           req.on('data', chunk => {
             body += chunk;
@@ -19,9 +27,9 @@ function apiMiddlewarePlugin() {
               req.body = body;
             }
             try {
-              await handler(req, res);
+              await routeHandler(req, res);
             } catch (err) {
-              console.error('Error en middleware /api/personalizar-menu:', err);
+              console.error(`Error en middleware ${prefix}:`, err);
               if (!res.writableEnded) {
                 res.statusCode = 500;
                 res.setHeader('Content-Type', 'application/json');
