@@ -1,5 +1,9 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Configuración de función serverless en Vercel (permite timeout de 20s)
 export const config = {
@@ -61,27 +65,40 @@ Reglas estrictas:
 4. Identifica si la anamnesis es directa o indirecta cuando el texto mencione a un familiar o cuidador.
 5. Devuelve únicamente el párrafo final redactado, sin encabezados, viñetas ni comentarios.`;
 
-// Helper para leer variables de entorno locales (.env.local) si no están inyectadas en process.env
+// Helper para leer variables de entorno (process.env con tolerancia a espacios y fallback a .env.local en desarrollo)
 function getEnv(key, fallback = '') {
-  if (process.env[key]) return process.env[key];
-  try {
-    const envPath = path.resolve(process.cwd(), '.env.local');
-    if (fs.existsSync(envPath)) {
-      const content = fs.readFileSync(envPath, 'utf8');
-      const lines = content.split(/\r?\n/);
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const eqIdx = trimmed.indexOf('=');
-        if (eqIdx === -1) continue;
-        const k = trimmed.slice(0, eqIdx).trim();
-        if (k === key) {
-          return trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+  if (process.env[key] && String(process.env[key]).trim()) {
+    return String(process.env[key]).trim();
+  }
+  for (const [envKey, envVal] of Object.entries(process.env)) {
+    if (envKey.trim() === key && envVal && String(envVal).trim()) {
+      return String(envVal).trim();
+    }
+  }
+  const candidatePaths = [
+    path.resolve(process.cwd(), '.env.local'),
+    path.resolve(__dirname, '..', '.env.local')
+  ];
+  for (const envPath of candidatePaths) {
+    try {
+      if (fs.existsSync(envPath)) {
+        const content = fs.readFileSync(envPath, 'utf8').replace(/^\uFEFF/, '');
+        const lines = content.split(/\r?\n/);
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith('#')) continue;
+          const eqIdx = trimmed.indexOf('=');
+          if (eqIdx === -1) continue;
+          const k = trimmed.slice(0, eqIdx).trim();
+          if (k === key) {
+            const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '').trim();
+            if (val) return val;
+          }
         }
       }
+    } catch {
+      // ignorar error de lectura local
     }
-  } catch {
-    // ignorar error de lectura local
   }
   return fallback;
 }
@@ -177,8 +194,15 @@ export default async function handler(req, res) {
       });
     }
 
-    const geminiApiKey = getEnv('GEMINI_API_KEY');
+    const geminiApiKey =
+      getEnv('GEMINI_API_KEY') ||
+      getEnv('GOOGLE_API_KEY') ||
+      getEnv('VITE_GEMINI_API_KEY');
     if (!geminiApiKey) {
+      const detectedGeminiKeys = Object.keys(process.env)
+        .filter(k => /gemini|google/i.test(k))
+        .join(', ');
+      console.error('Falta GEMINI_API_KEY en /api/formatear-nota. Variables detectadas:', detectedGeminiKeys || '(ninguna)');
       return sendJson(res, 500, {
         error: 'El servicio de redacción clínica no está configurado en el servidor (falta GEMINI_API_KEY).'
       });
