@@ -22,6 +22,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [activeFilter, setActiveFilter] = useState('todos'); // 'todos' | 'coordinacion' | 'cruce' | 'sinergia'
   const [showNotes, setShowNotes] = useState(false);
 
@@ -93,7 +94,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
     setForm(initialForm);
   };
 
-  // Eliminar medicamento
+  // Eliminar medicamento (confirmado)
   const handleDelete = (id) => {
     const updatedList = medList.filter(m => m.id !== id);
     upd(prev => {
@@ -103,6 +104,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
       next.gen.meds = formatMedListToReadableText(updatedList);
       return next;
     });
+    setConfirmDeleteId(null);
   };
 
   // Pre-llenar desde el catálogo rápido
@@ -135,26 +137,27 @@ export default function MedicationsSection({ p, c, set, upd }) {
   const sinergiaList = medAlerts.byType?.sinergia || [];
 
   return (
-    <section className="card p-5 border-l-4" style={{ borderLeftColor: 'var(--brand)' }}>
+    <section className="card p-5 sm:p-6">
       {/* Encabezado */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-line">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-lg bg-[var(--sunken)] text-brand">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-line">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2.5 rounded-xl bg-brand-soft text-brand shrink-0">
             <PillIcon className="w-5 h-5 text-brand" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="h2 mb-0">Medicamentos y Suplementos</h2>
-              <span className="pill ok text-xs font-semibold">
+              <span className="pill ok num tabular-nums">
                 {medList.length} {medList.length === 1 ? 'fármaco' : 'fármacos'}
               </span>
               {medAlerts.totalAlerts > 0 && (
-                <span className="pill warn text-xs font-semibold">
+                <span className={`pill ${cruceList.length > 0 ? 'crit' : 'warn'} num tabular-nums`}>
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   {medAlerts.totalAlerts} {medAlerts.totalAlerts === 1 ? 'alerta' : 'alertas'}
                 </span>
               )}
             </div>
-            <p className="text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-1">
               Monitoreo estructurado de fármacos, horarios de comidas, sinergias y cruces con la dieta RIISS
             </p>
           </div>
@@ -163,7 +166,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="btn btn-primary btn-sm flex items-center gap-1.5"
+            className="btn btn-primary btn-sm min-h-[42px] flex items-center gap-1.5"
             onClick={handleOpenAdd}
           >
             <Plus className="w-4 h-4" /> Agregar medicamento
@@ -173,14 +176,14 @@ export default function MedicationsSection({ p, c, set, upd }) {
 
       {/* Formulario Modal / Colapsible para Agregar o Editar */}
       {isFormOpen && (
-        <form onSubmit={handleSave} className="mb-5 p-4 rounded-lg bg-[var(--sunken)] border border-line grid gap-3 animate-fadeIn">
-          <div className="flex items-center justify-between pb-2 border-b border-line">
+        <form onSubmit={handleSave} className="mb-6 p-5 rounded-2xl bg-sunken border border-line grid gap-4 animate-fadeIn">
+          <div className="flex items-center justify-between pb-3 border-b border-line">
             <span className="text-sm font-semibold text-brand">
               {editingId ? 'Editar Medicamento / Suplemento' : 'Nuevo Medicamento / Suplemento'}
             </span>
             <button
               type="button"
-              className="text-xs text-muted hover:text-ink"
+              className="btn btn-sm min-h-[42px] text-xs"
               onClick={() => { setIsFormOpen(false); setEditingId(null); }}
             >
               Cerrar
@@ -190,13 +193,13 @@ export default function MedicationsSection({ p, c, set, upd }) {
           {/* Sugerencias Rápidas de Fármacos Clínicos Habituales */}
           {!editingId && (
             <div>
-              <div className="eyebrow text-[11px] mb-1.5">Sugerencias rápidas de fármacos habituales (clic para autocompletar):</div>
-              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1.5 bg-surface rounded border border-line">
+              <div className="eyebrow mb-2">Sugerencias rápidas de fármacos habituales (clic para autocompletar)</div>
+              <div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto p-2.5 bg-surface rounded-xl border border-line">
                 {COMMON_DRUGS_CATALOG.map((catItem) => (
                   <button
                     key={catItem.nombre}
                     type="button"
-                    className="chipbtn text-xs py-0.5 px-2 hover:bg-brand-soft"
+                    className="chipbtn text-xs"
                     onClick={() => handleSelectPreset(catItem)}
                   >
                     + {catItem.nombre}
@@ -206,7 +209,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="lbl">Nombre del fármaco o suplemento *</label>
               <input
@@ -259,7 +262,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
 
           {/* Tiempos de Comida Programados */}
           <div>
-            <label className="lbl mb-1.5">Tiempos de comida asociados (coordinación horaria):</label>
+            <label className="lbl mb-2">Tiempos de comida asociados (coordinación horaria)</label>
             <div className="flex flex-wrap gap-2">
               {MEAL_OPTIONS.map(mo => {
                 const active = form.tiemposComida.includes(mo.k);
@@ -267,10 +270,10 @@ export default function MedicationsSection({ p, c, set, upd }) {
                   <button
                     key={mo.k}
                     type="button"
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-all ${
+                    className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
                       active
-                        ? 'bg-brand text-white border-brand shadow-sm'
-                        : 'bg-surface hover:bg-surface-alt border-line text-ink'
+                        ? 'bg-brand text-brand-ink border-brand shadow-sm'
+                        : 'bg-surface hover:bg-brand-soft border-line text-ink'
                     }`}
                     onClick={() => toggleMealTime(mo.k)}
                   >
@@ -279,7 +282,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
                 );
               })}
             </div>
-            <p className="text-[11px] text-muted mt-1">
+            <p className="hint">
               Seleccione en qué tiempos de comida se debe tomar este medicamento para sincronizarlo con el menú del paciente.
             </p>
           </div>
@@ -295,43 +298,43 @@ export default function MedicationsSection({ p, c, set, upd }) {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-line">
+          <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-line">
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm min-h-[42px]"
               onClick={() => { setIsFormOpen(false); setEditingId(null); }}
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="btn btn-primary btn-sm flex items-center gap-1"
+              className="btn btn-primary btn-sm min-h-[42px] flex items-center gap-1.5"
             >
-              <Check className="w-3.5 h-3.5" /> {editingId ? 'Guardar cambios' : 'Agregar fármaco'}
+              <Check className="w-4 h-4" /> {editingId ? 'Guardar cambios' : 'Agregar fármaco'}
             </button>
           </div>
         </form>
       )}
 
       {/* Lista de Medicamentos Activos */}
-      <div className="mb-5">
+      <div className="mb-6">
         {medList.length === 0 ? (
-          <div className="p-4 rounded-lg bg-[var(--sunken)] border border-line text-center">
-            <PillIcon className="w-8 h-8 text-muted mx-auto mb-2 opacity-50" />
-            <p className="text-sm font-medium text-ink">No hay medicamentos o suplementos agregados aún</p>
-            <p className="text-xs text-muted max-w-md mx-auto mt-1 mb-3">
+          <div className="p-6 rounded-2xl bg-sunken border border-line text-center">
+            <PillIcon className="w-8 h-8 text-muted mx-auto mb-2 opacity-60" />
+            <p className="text-sm font-semibold text-ink">No hay medicamentos o suplementos agregados aún</p>
+            <p className="text-xs text-muted max-w-md mx-auto mt-1 mb-4">
               Agregue los medicamentos que toma el paciente para activar la verificación automática de sinergias, precauciones con la dieta RIISS y horarios con las comidas.
             </p>
             <button
               type="button"
-              className="btn btn-sm btn-primary inline-flex items-center gap-1"
+              className="btn btn-sm btn-primary min-h-[42px] inline-flex items-center gap-1.5"
               onClick={handleOpenAdd}
             >
-              <Plus className="w-3.5 h-3.5" /> Agregar primer medicamento
+              <Plus className="w-4 h-4" /> Agregar primer medicamento
             </button>
           </div>
         ) : (
-          <div className="grid gap-2.5">
+          <div className="grid gap-3">
             {medList.map((m) => {
               const relObj = MEAL_RELATIONS.find(r => r.k === m.relacionComidas);
               const mealPills = (m.tiemposComida || []).map(tk => {
@@ -342,64 +345,84 @@ export default function MedicationsSection({ p, c, set, upd }) {
               return (
                 <div
                   key={m.id}
-                  className="p-3.5 rounded-lg border border-line bg-surface hover:border-brand-soft transition-all flex flex-wrap items-center justify-between gap-3"
+                  className="p-4 rounded-xl border border-line bg-surface hover:border-brand/50 transition-colors flex flex-wrap items-center justify-between gap-3"
                 >
-                  <div className="flex-1 min-w-[15rem]">
+                  <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-sm text-ink">{m.nombre}</span>
-                      <span className="pill text-[11px] font-normal" style={{ background: 'var(--sunken)' }}>
-                        {m.categoria}
-                      </span>
+                      <span className="pill na">{m.categoria}</span>
                       {relObj && (
-                        <span className={`pill text-[11px] ${
+                        <span className={`pill ${
                           m.relacionComidas === 'con_comidas'
                             ? 'ok'
                             : m.relacionComidas === 'en_ayunas'
                             ? 'warn'
-                            : ''
+                            : 'na'
                         }`}>
                           {relObj.label.split('(')[0]}
                         </span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-muted">
+                    <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted">
                       {m.dosisFrecuencia && (
-                        <span><strong>Dosis:</strong> {m.dosisFrecuencia}</span>
+                        <span><strong className="text-ink">Dosis:</strong> {m.dosisFrecuencia}</span>
                       )}
                       {mealPills.length > 0 && (
-                        <span className="flex items-center gap-1 text-brand">
-                          <Clock className="w-3 h-3" />
-                          <span>Tiempos:</span>
-                          <span className="font-medium">{mealPills.join(', ')}</span>
+                        <span className="inline-flex items-center gap-1 text-brand font-medium">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Tiempos: {mealPills.join(', ')}</span>
                         </span>
                       )}
                     </div>
 
                     {m.observacion && (
-                      <p className="text-xs text-muted italic mt-1 bg-[var(--sunken)] px-2 py-0.5 rounded border border-line/50 inline-block">
+                      <p className="text-xs text-muted mt-2 bg-sunken px-3 py-1 rounded-lg border border-line inline-block">
                         {m.observacion}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm p-1.5 text-muted hover:text-brand"
-                      title="Editar medicamento"
-                      onClick={() => handleEdit(m)}
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm p-1.5 text-muted hover:text-danger"
-                      title="Eliminar medicamento"
-                      onClick={() => handleDelete(m.id)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {confirmDeleteId === m.id ? (
+                      <div className="flex items-center gap-2" role="group" aria-label={`Confirmar eliminación de ${m.nombre}`}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger min-h-[42px] px-3 text-xs font-semibold"
+                          onClick={() => handleDelete(m.id)}
+                        >
+                          ¿Eliminar?
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm min-h-[42px] px-3 text-xs"
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm min-h-[42px] min-w-[42px] px-2.5 text-muted hover:text-brand"
+                          title="Editar medicamento"
+                          aria-label={`Editar ${m.nombre}`}
+                          onClick={() => { setConfirmDeleteId(null); handleEdit(m); }}
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger min-h-[42px] min-w-[42px] px-2.5"
+                          title="Eliminar medicamento"
+                          aria-label={`Eliminar ${m.nombre}`}
+                          onClick={() => setConfirmDeleteId(m.id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -408,144 +431,122 @@ export default function MedicationsSection({ p, c, set, upd }) {
         )}
       </div>
 
-      {/* SECCIÓN DE ALERTAS Y SINERGIAS FÁRMACO–ALIMENTO */}
-      <div className="mt-4 pt-4 border-t border-line">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+      {/* SECCIÓN DE ALERTAS Y SINERGIAS FÁRMACO–ALIMENTO (Formato Píldora Limpio) */}
+      <div className="mt-5 pt-5 border-t border-line">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-brand" />
-            <h3 className="h3 mb-0 text-sm">Alertas y Sinergias Fármaco–Alimento Automáticas</h3>
+            <Sparkles className="w-4 h-4 text-brand shrink-0" />
+            <h3 className="h3 mb-0">Alertas y Sinergias Fármaco–Alimento</h3>
           </div>
 
-          {/* Filtros rápidos */}
-          <div className="flex items-center gap-1 text-xs">
+          {/* Filtros rápidos en píldoras */}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <button
               type="button"
-              className={`px-2 py-1 rounded transition-all ${
-                activeFilter === 'todos' ? 'bg-brand text-white' : 'text-muted hover:text-ink'
+              className={`min-h-[42px] px-3.5 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                activeFilter === 'todos' ? 'bg-brand text-brand-ink border-brand font-semibold' : 'bg-surface border-line text-muted hover:text-ink'
               }`}
               onClick={() => setActiveFilter('todos')}
             >
-              Todos ({medAlerts.totalAlerts})
+              Todos (<span className="num tabular-nums">{medAlerts.totalAlerts}</span>)
             </button>
             <button
               type="button"
-              className={`px-2 py-1 rounded transition-all ${
-                activeFilter === 'coordinacion' ? 'bg-amber-600 text-white' : 'text-muted hover:text-ink'
+              className={`min-h-[42px] px-3.5 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                activeFilter === 'coordinacion' ? 'bg-warn-soft text-warn border-warn-border font-semibold' : 'bg-surface border-line text-muted hover:text-ink'
               }`}
               onClick={() => setActiveFilter('coordinacion')}
             >
-              Coordinación ({coordList.length})
+              Coordinación (<span className="num tabular-nums">{coordList.length}</span>)
             </button>
             <button
               type="button"
-              className={`px-2 py-1 rounded transition-all ${
-                activeFilter === 'cruce' ? 'bg-rose-600 text-white' : 'text-muted hover:text-ink'
+              className={`min-h-[42px] px-3.5 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                activeFilter === 'cruce' ? 'bg-crit-soft text-crit border-crit-border font-semibold' : 'bg-surface border-line text-muted hover:text-ink'
               }`}
               onClick={() => setActiveFilter('cruce')}
             >
-              Cruces RIISS ({cruceList.length})
+              Cruces RIISS (<span className="num tabular-nums">{cruceList.length}</span>)
             </button>
             <button
               type="button"
-              className={`px-2 py-1 rounded transition-all ${
-                activeFilter === 'sinergia' ? 'bg-emerald-600 text-white' : 'text-muted hover:text-ink'
+              className={`min-h-[42px] px-3.5 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                activeFilter === 'sinergia' ? 'bg-ok-soft text-brand-dark border-ok-border font-semibold' : 'bg-surface border-line text-muted hover:text-ink'
               }`}
               onClick={() => setActiveFilter('sinergia')}
             >
-              Sinergias ({sinergiaList.length})
+              Sinergias (<span className="num tabular-nums">{sinergiaList.length}</span>)
             </button>
           </div>
         </div>
 
         {medAlerts.totalAlerts === 0 ? (
-          <div className="p-3 rounded-lg bg-[var(--sunken)] border border-line text-xs text-muted flex items-center gap-2">
-            <Info className="w-4 h-4 text-brand shrink-0" />
-            <span>
-              No se detectaron interferencias farmacológicas críticas con los datos ingresados actualmente.
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="pill ok">
+              <Check className="w-3.5 h-3.5 shrink-0" /> Sin interacciones críticas
+            </span>
+            <span className="text-xs text-muted">
+              No se detectaron interferencias farmacológicas con los datos ingresados actualmente.
             </span>
           </div>
         ) : (
-          <div className="grid gap-2.5">
-            {/* 1. Cruces con Patología o Dieta RIISS (Rojo / Ámbar Crítico) */}
+          <div className="grid gap-3">
+            {/* 1. Cruces con Patología o Dieta RIISS (Píldora coral suave) */}
             {(activeFilter === 'todos' || activeFilter === 'cruce') && cruceList.map(alert => (
               <div
                 key={alert.id}
-                className="p-3.5 rounded-lg border border-red-300 dark:border-red-900 bg-red-50/60 dark:bg-red-950/20 text-xs text-ink"
+                className="p-4 rounded-xl border border-line bg-surface space-y-2 text-xs text-ink"
               >
-                <div className="flex items-start gap-2.5">
-                  <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                  <div className="space-y-1 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-red-800 dark:text-red-300 text-xs">
-                        {alert.titulo}
-                      </span>
-                      <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-red-200 dark:bg-red-900/60 text-red-900 dark:text-red-200">
-                        {alert.med}
-                      </span>
-                    </div>
-                    <p className="text-ink leading-relaxed">
-                      {alert.mensaje}
-                    </p>
-                    <div className="pt-1 text-red-900 dark:text-red-300 font-medium">
-                      ↳ <strong>Acción clínica:</strong> {alert.accion}
-                    </div>
-                  </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="pill crit">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    {alert.titulo}
+                  </span>
+                  <span className="pill na">{alert.med}</span>
+                </div>
+                <p className="text-muted leading-relaxed">{alert.mensaje}</p>
+                <div className="text-ink font-medium">
+                  <span className="text-crit">Acción clínica:</span> {alert.accion}
                 </div>
               </div>
             ))}
 
-            {/* 2. Coordinación con Comidas y Horarios (Ámbar) */}
+            {/* 2. Coordinación con Comidas y Horarios (Píldora ámbar suave) */}
             {(activeFilter === 'todos' || activeFilter === 'coordinacion') && coordList.map(alert => (
               <div
                 key={alert.id}
-                className="p-3.5 rounded-lg border border-amber-300 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/20 text-xs text-ink"
+                className="p-4 rounded-xl border border-line bg-surface space-y-2 text-xs text-ink"
               >
-                <div className="flex items-start gap-2.5">
-                  <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div className="space-y-1 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-amber-800 dark:text-amber-300 text-xs">
-                        {alert.titulo}
-                      </span>
-                      <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200">
-                        {alert.med}
-                      </span>
-                    </div>
-                    <p className="text-ink leading-relaxed">
-                      {alert.mensaje}
-                    </p>
-                    <div className="pt-1 text-amber-900 dark:text-amber-300 font-medium">
-                      ↳ <strong>Recomendación dietética:</strong> {alert.accion}
-                    </div>
-                  </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="pill warn">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    {alert.titulo}
+                  </span>
+                  <span className="pill na">{alert.med}</span>
+                </div>
+                <p className="text-muted leading-relaxed">{alert.mensaje}</p>
+                <div className="text-ink font-medium">
+                  <span className="text-warn">Recomendación dietética:</span> {alert.accion}
                 </div>
               </div>
             ))}
 
-            {/* 3. Sinergia y Apoyo Nutricional (Verde / Azul) */}
+            {/* 3. Sinergia y Apoyo Nutricional (Píldora esmeralda suave) */}
             {(activeFilter === 'todos' || activeFilter === 'sinergia') && sinergiaList.map(alert => (
               <div
                 key={alert.id}
-                className="p-3.5 rounded-lg border border-emerald-300 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/20 text-xs text-ink"
+                className="p-4 rounded-xl border border-line bg-surface space-y-2 text-xs text-ink"
               >
-                <div className="flex items-start gap-2.5">
-                  <HeartHandshake className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div className="space-y-1 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-emerald-800 dark:text-emerald-300 text-xs">
-                        {alert.titulo}
-                      </span>
-                      <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-emerald-200 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200">
-                        {alert.med}
-                      </span>
-                    </div>
-                    <p className="text-ink leading-relaxed">
-                      {alert.mensaje}
-                    </p>
-                    <div className="pt-1 text-emerald-900 dark:text-emerald-300 font-medium">
-                      ↳ <strong>Sinergia con alimentos:</strong> {alert.accion}
-                    </div>
-                  </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="pill ok">
+                    <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+                    {alert.titulo}
+                  </span>
+                  <span className="pill na">{alert.med}</span>
+                </div>
+                <p className="text-muted leading-relaxed">{alert.mensaje}</p>
+                <div className="text-ink font-medium">
+                  <span className="text-ok">Sinergia con alimentos:</span> {alert.accion}
                 </div>
               </div>
             ))}
@@ -553,17 +554,17 @@ export default function MedicationsSection({ p, c, set, upd }) {
         )}
 
         {/* Aviso de Prudencia Clínica */}
-        <div className="mt-3 p-2.5 rounded bg-[var(--sunken)] border border-line text-[11px] text-muted flex items-start gap-2">
-          <Info className="w-3.5 h-3.5 text-muted shrink-0 mt-0.5" />
-          <p className="leading-tight">{medAlerts.disclaimer}</p>
+        <div className="mt-4 p-3 rounded-xl bg-sunken border border-line text-xs text-muted flex items-start gap-2">
+          <Info className="w-4 h-4 text-muted shrink-0 mt-0.5" />
+          <p className="leading-relaxed">{medAlerts.disclaimer}</p>
         </div>
       </div>
 
       {/* Notas adicionales de medicamentos (Retrocompatibilidad con texto libre) */}
-      <div className="mt-3 pt-2">
+      <div className="mt-4 pt-3">
         <button
           type="button"
-          className="text-xs text-brand hover:underline flex items-center gap-1"
+          className="text-xs font-medium text-brand hover:underline inline-flex items-center gap-1 min-h-[42px]"
           onClick={() => setShowNotes(!showNotes)}
         >
           {showNotes ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -571,7 +572,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
         </button>
 
         {showNotes && (
-          <div className="mt-2 pt-2 border-t border-line">
+          <div className="mt-2 pt-3 border-t border-line">
             <textarea
               className="inp text-xs"
               rows={2}

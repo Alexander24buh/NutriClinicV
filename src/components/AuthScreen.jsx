@@ -169,11 +169,13 @@ export default function AuthScreen({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg border border-warn bg-warn-soft text-xs text-warn leading-relaxed flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <strong>Acceso en la nube en preparación:</strong> El servicio de cuentas y sincronización en la nube aún está pendiente de activación por el administrador de la plataforma.
-            </div>
+          <div className="space-y-2">
+            <span className="pill warn">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Acceso en la nube en preparación
+            </span>
+            <p className="text-xs text-muted leading-relaxed">
+              El servicio de cuentas y sincronización en la nube aún está pendiente de activación por el administrador de la plataforma.
+            </p>
           </div>
 
           <p className="text-xs text-muted leading-relaxed">
@@ -217,17 +219,21 @@ export default function AuthScreen({
           </p>
         </div>
 
-        {/* Alertas */}
+        {/* Alertas en formato píldora */}
         {error && (
-          <div className="p-3 rounded-lg border border-crit bg-crit-soft text-xs text-crit leading-relaxed flex items-start gap-2" role="alert">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+          <div role="alert" className="flex">
+            <span className="alert-pill crit">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{error}</span>
+            </span>
           </div>
         )}
         {info && (
-          <div className="p-3 rounded-lg border border-ok bg-ok-soft text-xs text-ok leading-relaxed flex items-start gap-2" role="status">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{info}</span>
+          <div role="status" className="flex">
+            <span className="alert-pill ok">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{info}</span>
+            </span>
           </div>
         )}
 

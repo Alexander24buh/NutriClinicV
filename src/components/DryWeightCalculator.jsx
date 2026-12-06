@@ -126,8 +126,8 @@ export default function DryWeightCalculator({ p, c, upd }) {
   };
 
   return (
-    <section className="card p-4 sm:p-5 min-w-0" aria-labelledby="dry-weight-calc-title">
-      <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+    <section className="card p-5 sm:p-6 min-w-0" aria-labelledby="dry-weight-calc-title">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 id="dry-weight-calc-title" className="h3 mb-0 flex items-center gap-1.5">
@@ -136,15 +136,15 @@ export default function DryWeightCalculator({ p, c, upd }) {
             </h3>
             {renderHeaderBadge()}
           </div>
-          <p className="text-xs text-muted mt-0.5">
+          <p className="text-xs text-muted mt-1">
             Ajuste ponderal para pacientes con edema periférico, ascitis o retención hídrica. Actualiza IMC, requerimientos y reportes automáticamente.
           </p>
         </div>
 
-        <div className="text-xs text-muted bg-sunken border border-line rounded-lg px-2.5 py-1.5 shrink-0 flex items-center gap-1.5">
+        <div className="pill na shrink-0">
           <Scale className="w-3.5 h-3.5 text-brand shrink-0" />
           <span>Peso actual:</span>
-          <strong className="num text-ink">
+          <strong className="num tabular-nums text-ink">
             {hasPesoActual ? `${pesoActualNum.toFixed(1)} kg` : 'Sin dato'}
           </strong>
         </div>
@@ -154,14 +154,14 @@ export default function DryWeightCalculator({ p, c, upd }) {
       <div
         role="tablist"
         aria-label="Modo de cálculo de peso seco"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-lg bg-sunken border border-line"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-xl bg-sunken border border-line"
       >
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'no_aplica'}
           onClick={() => handleSelectMode('no_aplica')}
-          className={`btn btn-sm min-h-[44px] lg:min-h-[36px] justify-center text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
+          className={`btn btn-sm min-h-[42px] justify-center text-xs font-medium transition-colors ${
             activeTab === 'no_aplica'
               ? 'btn-primary shadow-sm'
               : 'bg-surface text-muted hover:text-ink border-transparent'
@@ -174,7 +174,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
           role="tab"
           aria-selected={activeTab === 'sin_peso_previo'}
           onClick={() => handleSelectMode('sin_peso_previo')}
-          className={`btn btn-sm min-h-[44px] lg:min-h-[36px] justify-center text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
+          className={`btn btn-sm min-h-[42px] justify-center text-xs font-medium transition-colors ${
             activeTab === 'sin_peso_previo'
               ? 'btn-primary shadow-sm'
               : 'bg-surface text-muted hover:text-ink border-transparent'
@@ -187,7 +187,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
           role="tab"
           aria-selected={activeTab === 'con_peso_previo'}
           onClick={() => handleSelectMode('con_peso_previo')}
-          className={`btn btn-sm min-h-[44px] lg:min-h-[36px] justify-center text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
+          className={`btn btn-sm min-h-[42px] justify-center text-xs font-medium transition-colors ${
             activeTab === 'con_peso_previo'
               ? 'btn-primary shadow-sm'
               : 'bg-surface text-muted hover:text-ink border-transparent'
@@ -199,7 +199,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
 
       {/* Estado: Sin edema / No aplica */}
       {!calcCfg.activo && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-4 space-y-3">
           <p className="text-xs text-muted flex items-start gap-2">
             <Info className="w-4 h-4 text-muted shrink-0 mt-0.5" />
             <span>
@@ -207,13 +207,13 @@ export default function DryWeightCalculator({ p, c, upd }) {
             </span>
           </p>
           {hasLegacyPesoSeco && (
-            <div className="p-3 rounded-lg bg-sunken border border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+            <div className="p-3.5 rounded-xl bg-sunken border border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
               <span className="text-ink">
-                Este expediente conserva un peso seco previo de <strong className="num">{antro.pesoSeco} kg</strong>. Puede recalcularlo arriba o limpiarlo.
+                Este expediente conserva un peso seco previo de <strong className="num tabular-nums">{antro.pesoSeco} kg</strong>. Puede recalcularlo arriba o limpiarlo.
               </span>
               <button
                 type="button"
-                className="btn btn-sm min-h-[44px] lg:min-h-[34px] shrink-0"
+                className="btn btn-sm min-h-[42px] shrink-0"
                 onClick={() => updateCalc({ activo: false })}
               >
                 Limpiar peso seco
@@ -225,32 +225,36 @@ export default function DryWeightCalculator({ p, c, upd }) {
 
       {/* Estado activo: Aviso si falta peso actual */}
       {calcCfg.activo && !hasPesoActual && (
-        <div className="mt-3 p-3 rounded-lg bg-warn-soft border border-warn text-xs text-ink flex items-start gap-2" role="alert">
-          <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
-          <span>
-            Ingrese primero el <strong>Peso actual (kg)</strong> en la sección «Peso y talla» para calcular el peso seco automáticamente.
+        <div className="mt-4 flex flex-wrap items-center gap-2" role="alert">
+          <span className="pill warn">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Falta peso actual
+          </span>
+          <span className="text-xs text-muted">
+            Ingrese primero el <strong>Peso actual (kg)</strong> en «Peso y talla» para calcular el peso seco automáticamente.
           </span>
         </div>
       )}
 
       {/* MODO A: Sin peso anterior (Edema + Ascitis) */}
       {calcCfg.activo && calcCfg.modo === 'sin_peso_previo' && (
-        <div className="mt-4 space-y-4">
+        <div className="mt-5 space-y-4">
           {(c?.isPediatrico || c?.isEmbarazada) && (
-            <div className="p-2.5 rounded-lg bg-sunken border border-line text-xs text-muted flex items-start gap-2">
-              <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <span>
-                Los descuentos fijos por grado de edema y ascitis están estandarizados para adultos no gestantes. En pacientes {c?.isPediatrico ? 'pediátricos' : 'gestantes'} considere usar <strong>Con peso anterior</strong> o criterio clínico especializado.
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="pill warn">
+                <Info className="w-3.5 h-3.5 shrink-0" /> Contexto {c?.isPediatrico ? 'pediátrico' : 'gestacional'}
+              </span>
+              <span className="text-xs text-muted">
+                Descuentos fijos estandarizados para adultos no gestantes; considere usar <strong>Con peso anterior</strong> o criterio especializado.
               </span>
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="min-w-0">
               <label htmlFor="dw-edema" className="lbl">Grado de edema</label>
               <select
                 id="dw-edema"
-                className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[38px] max-w-full truncate"
+                className="inp min-h-[42px] max-w-full truncate"
                 value={calcCfg.edemaGrado}
                 onChange={e => updateCalc({ edemaGrado: e.target.value })}
               >
@@ -268,7 +272,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
               <label htmlFor="dw-ascitis" className="lbl">Ascitis (opcional, acumulable)</label>
               <select
                 id="dw-ascitis"
-                className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[38px] max-w-full truncate"
+                className="inp min-h-[42px] max-w-full truncate"
                 value={calcCfg.ascitisGrado}
                 onChange={e => updateCalc({ ascitisGrado: e.target.value })}
               >
@@ -285,45 +289,47 @@ export default function DryWeightCalculator({ p, c, upd }) {
 
           {/* Validación: resultado <= 0 kg */}
           {hasPesoActual && result.error === 'non_positive_result' && (
-            <div className="p-3 rounded-lg bg-crit-soft border border-crit text-xs text-ink flex items-start gap-2" role="alert">
-              <AlertTriangle className="w-4 h-4 text-crit shrink-0 mt-0.5" />
-              <span>
-                El líquido a descontar (<strong className="num">{result.totalLiquidoDescontado.toFixed(1)} kg</strong>) iguala o supera el peso actual (<strong className="num">{pesoActualNum.toFixed(1)} kg</strong>). Verifique el peso actual o los grados seleccionados; el peso seco debe ser mayor a 0 kg.
+            <div className="flex flex-wrap items-center gap-2" role="alert">
+              <span className="pill crit">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Descuento excesivo
+              </span>
+              <span className="text-xs text-crit">
+                El líquido a descontar (<strong className="num tabular-nums">{result.totalLiquidoDescontado.toFixed(1)} kg</strong>) iguala o supera el peso actual (<strong className="num tabular-nums">{pesoActualNum.toFixed(1)} kg</strong>).
               </span>
             </div>
           )}
 
           {/* Desglose Modo A */}
           {hasPesoActual && result.valid && (
-            <div className="p-3.5 rounded-lg bg-sunken border border-line space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-md bg-surface border border-line min-w-0">
+            <div className="p-4 rounded-xl bg-sunken border border-line space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">Descuento por edema</div>
-                  <div className="num text-base font-semibold text-ink mt-0.5">
+                  <div className="num tabular-nums text-base font-semibold text-ink mt-0.5">
                     {result.descuentoEdema > 0 ? `-${result.descuentoEdema.toFixed(1)} kg` : '0.0 kg'}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-md bg-surface border border-line min-w-0">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">Descuento por ascitis</div>
-                  <div className="num text-base font-semibold text-ink mt-0.5">
+                  <div className="num tabular-nums text-base font-semibold text-ink mt-0.5">
                     {result.descuentoAscitis > 0 ? `-${result.descuentoAscitis.toFixed(1)} kg` : '0.0 kg'}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-md bg-surface border border-line min-w-0">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">Total líquido descontado</div>
-                  <div className={`num text-base font-semibold mt-0.5 ${result.totalLiquidoDescontado > 0 ? 'text-warn' : 'text-ink'}`}>
+                  <div className={`num tabular-nums text-base font-semibold mt-0.5 ${result.totalLiquidoDescontado > 0 ? 'text-warn' : 'text-ink'}`}>
                     {result.totalLiquidoDescontado > 0 ? `-${result.totalLiquidoDescontado.toFixed(1)} kg` : '0.0 kg'}
                   </div>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="pt-3 border-t border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-ok shrink-0" />
                   <span className="text-xs font-medium text-ink">Peso seco resultante:</span>
-                  <strong className="num text-lg text-brand">{result.pesoSeco.toFixed(1)} kg</strong>
+                  <strong className="num tabular-nums text-lg text-brand">{result.pesoSeco.toFixed(1)} kg</strong>
                 </div>
-                <div className="text-xs text-muted num">
+                <div className="text-xs text-muted num tabular-nums">
                   {c?.imcSeco != null
                     ? `IMC peso seco: ${c.imcSeco.toFixed(1)} kg/m²`
                     : `${pesoActualNum.toFixed(1)} − ${result.totalLiquidoDescontado.toFixed(1)} kg`}
@@ -342,8 +348,8 @@ export default function DryWeightCalculator({ p, c, upd }) {
 
       {/* MODO B: Con peso anterior */}
       {calcCfg.activo && calcCfg.modo === 'con_peso_previo' && (
-        <div className="mt-4 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+        <div className="mt-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
             <div className="flex-1 min-w-0">
               <label htmlFor="dw-peso-anterior" className="lbl">Peso anterior sin edema</label>
               <div className="relative">
@@ -353,7 +359,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
                   inputMode="decimal"
                   step="any"
                   min="0.1"
-                  className="inp pr-10 text-base lg:text-sm min-h-[44px] lg:min-h-[38px]"
+                  className="inp pr-10 min-h-[42px] num tabular-nums"
                   placeholder="Ej. 62.5"
                   value={calcCfg.pesoAnterior}
                   onKeyDown={e => {
@@ -361,26 +367,28 @@ export default function DryWeightCalculator({ p, c, upd }) {
                   }}
                   onChange={e => updateCalc({ pesoAnterior: e.target.value })}
                 />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted pointer-events-none">kg</span>
+                <span className="unit">kg</span>
               </div>
             </div>
 
             {hasHabitual && String(calcCfg.pesoAnterior).trim() !== habitualStr && (
               <button
                 type="button"
-                className="btn btn-sm min-h-[44px] lg:min-h-[38px] text-xs shrink-0 sm:whitespace-nowrap"
+                className="btn btn-sm btn-secondary min-h-[42px] text-xs shrink-0 sm:whitespace-nowrap"
                 onClick={() => updateCalc({ pesoAnterior: habitualStr })}
               >
-                Usar peso habitual ({habitualStr} kg)
+                Usar peso habitual (<span className="num tabular-nums">{habitualStr} kg</span>)
               </button>
             )}
           </div>
 
           {/* Validación: peso anterior <= 0 */}
           {hasPesoActual && result.error === 'invalid_prev_weight' && (
-            <div className="p-3 rounded-lg bg-crit-soft border border-crit text-xs text-ink flex items-start gap-2" role="alert">
-              <AlertTriangle className="w-4 h-4 text-crit shrink-0 mt-0.5" />
-              <span>
+            <div className="flex flex-wrap items-center gap-2" role="alert">
+              <span className="pill crit">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Valor inválido
+              </span>
+              <span className="text-xs text-crit">
                 El peso anterior sin edema debe ser mayor a 0 kg.
               </span>
             </div>
@@ -388,28 +396,27 @@ export default function DryWeightCalculator({ p, c, upd }) {
 
           {/* Alerta clínica: peso anterior > peso actual (pérdida de peso, sin retención) */}
           {hasPesoActual && result.valid && result.estadoHidrico === 'perdida' && (
-            <div className="p-3.5 rounded-lg bg-warn-soft border border-warn space-y-2.5" role="alert">
-              <div className="flex items-start gap-2 text-xs text-ink">
-                <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-semibold text-ink">Sin ganancia ponderal por edema — Pérdida de peso detectada</div>
-                  <p className="text-muted mt-0.5 leading-relaxed">
-                    El peso anterior (<strong className="num text-ink">{parseFloat(String(calcCfg.pesoAnterior).replace(',', '.')).toFixed(1)} kg</strong>) es mayor al peso actual (<strong className="num text-ink">{pesoActualNum.toFixed(1)} kg</strong>). El paciente presenta una pérdida de <strong className="num text-ink">{result.perdidaPeso.toFixed(1)} kg ({result.pctPerdida.toFixed(1)}%)</strong> respecto al peso previo, por lo que no se registra retención hídrica negativa ni se sobrescribe el peso actual.
-                  </p>
-                </div>
+            <div className="p-4 rounded-xl bg-sunken border border-line space-y-3" role="alert">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="pill warn">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Pérdida de peso detectada (sin retención)
+                </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-2 border-t border-line">
-                <div className="p-2 rounded-md bg-surface border border-line min-w-0">
+              <p className="text-xs text-muted leading-relaxed">
+                El peso anterior (<strong className="num tabular-nums text-ink">{parseFloat(String(calcCfg.pesoAnterior).replace(',', '.')).toFixed(1)} kg</strong>) es mayor al actual (<strong className="num tabular-nums text-ink">{pesoActualNum.toFixed(1)} kg</strong>): pérdida de <strong className="num tabular-nums text-ink">{result.perdidaPeso.toFixed(1)} kg ({result.pctPerdida.toFixed(1)}%)</strong>. No se registra retención hídrica negativa ni se sobrescribe el peso actual.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-line">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">Exceso de líquido</div>
-                  <div className="num font-semibold text-ink mt-0.5">0.0 kg</div>
+                  <div className="num tabular-nums font-semibold text-ink mt-0.5">0.0 kg</div>
                 </div>
-                <div className="p-2 rounded-md bg-surface border border-line min-w-0">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">% Retención hídrica</div>
-                  <div className="num font-semibold text-ink mt-0.5">0.0 %</div>
+                  <div className="num tabular-nums font-semibold text-ink mt-0.5">0.0 %</div>
                 </div>
-                <div className="p-2 rounded-md bg-surface border border-line min-w-0">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">Pérdida respecto al previo</div>
-                  <div className="num font-semibold text-warn mt-0.5">
+                  <div className="num tabular-nums font-semibold text-warn mt-0.5">
                     -{result.perdidaPeso.toFixed(1)} kg (-{result.pctPerdida.toFixed(1)}%)
                   </div>
                 </div>
@@ -419,21 +426,21 @@ export default function DryWeightCalculator({ p, c, upd }) {
 
           {/* Resultado Modo B: Retención hídrica o peso estable */}
           {hasPesoActual && result.valid && (result.estadoHidrico === 'retencion' || result.estadoHidrico === 'estable') && (
-            <div className="p-3.5 rounded-lg bg-sunken border border-line space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-md bg-surface border border-line min-w-0">
+            <div className="p-4 rounded-xl bg-sunken border border-line space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">Exceso de líquido</div>
-                  <div className={`num text-base font-semibold mt-0.5 ${result.excesoLiquido > 0 ? 'text-warn' : 'text-ok'}`}>
+                  <div className={`num tabular-nums text-base font-semibold mt-0.5 ${result.excesoLiquido > 0 ? 'text-warn' : 'text-ok'}`}>
                     {result.excesoLiquido > 0 ? `+${result.excesoLiquido.toFixed(1)} kg` : '0.0 kg'}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-md bg-surface border border-line min-w-0">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">% Retención hídrica</div>
-                  <div className={`num text-base font-semibold mt-0.5 ${result.pctRetencion > 0 ? 'text-warn' : 'text-ok'}`}>
+                  <div className={`num tabular-nums text-base font-semibold mt-0.5 ${result.pctRetencion > 0 ? 'text-warn' : 'text-ok'}`}>
                     {result.pctRetencion.toFixed(1)} %
                   </div>
                 </div>
-                <div className="p-2.5 rounded-md bg-surface border border-line min-w-0">
+                <div className="p-3 rounded-xl bg-surface border border-line min-w-0">
                   <div className="text-muted">Estado ponderal</div>
                   <div className="text-xs font-semibold text-ink mt-1">
                     {result.estadoHidrico === 'retencion' ? 'Ganancia hídrica' : 'Sin exceso hídrico'}
@@ -441,13 +448,13 @@ export default function DryWeightCalculator({ p, c, upd }) {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="pt-3 border-t border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-ok shrink-0" />
                   <span className="text-xs font-medium text-ink">Peso seco (referencia libre de edema):</span>
-                  <strong className="num text-lg text-brand">{result.pesoSeco.toFixed(1)} kg</strong>
+                  <strong className="num tabular-nums text-lg text-brand">{result.pesoSeco.toFixed(1)} kg</strong>
                 </div>
-                <div className="text-xs text-muted num">
+                <div className="text-xs text-muted num tabular-nums">
                   {c?.imcSeco != null ? `IMC peso seco: ${c.imcSeco.toFixed(1)} kg/m²` : 'Aplicado al expediente'}
                 </div>
               </div>

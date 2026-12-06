@@ -10,6 +10,7 @@ import {
 } from '../data/salvadoranMenuEngine.js';
 import { autoSolveExchangesToAdequacy, diagnoseExchangeConflict } from '../data/exchangeAdequacySolver.js';
 import { SALVADORAN_DISHES, DAYS_OF_WEEK } from '../data/salvadoranDishes.js';
+import { RISS_DIETS } from '../data/rissDatabase.js';
 import { downloadSalvadoranMenuDocx } from '../lib/salvadoranDocxExport.js';
 import {
   getAuthSession,
@@ -898,22 +899,22 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
   const adequacyBadge = (pct) => {
     if (pct == null || !Number.isFinite(pct)) return <span className="pill na">Sin meta</span>;
-    if (pct >= 95 && pct <= 105) return <span className="pill ok">✓ {f1(pct)}% (En rango 95-105%)</span>;
-    if (pct >= 90 && pct <= 110) return <span className="pill warn">{pct > 100 ? '↑' : '↓'} {f1(pct)}% (Cercano)</span>;
-    return <span className="pill crit">{pct > 100 ? '↑' : '↓'} {f1(pct)}% (Fuera de 95-105%)</span>;
+    if (pct >= 95 && pct <= 105) return <span className="pill ok num tabular-nums">✓ {f1(pct)}% (95–105%)</span>;
+    if (pct >= 90 && pct <= 110) return <span className="pill warn num tabular-nums">{pct > 100 ? '↑' : '↓'} {f1(pct)}% (Cercano)</span>;
+    return <span className="pill crit num tabular-nums">{pct > 100 ? '↑' : '↓'} {f1(pct)}% (Fuera)</span>;
   };
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-6 min-w-0 max-w-full">
       {/* 0. PROTOCOLO OBLIGATORIO RISS: DIAGNÓSTICO, CLASIFICACIÓN Y REGLAS DE DIETAS HOSPITALARIAS */}
       <RissDietCard p={p} c={c} set={set} upd={upd} />
 
       {/* 1. ENCABEZADO Y METAS DE MACRONUTRIENTES (MODELO EXCEL) */}
-      <section className="card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-          <div>
+      <section className="card p-5 sm:p-6 min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Calculator className="w-5 h-5 text-brand" />
+              <Calculator className="w-5 h-5 text-brand shrink-0" />
               <h2 className="h2 mb-0">1. Cálculo de Intercambios de Alimentos (Modelo Clínico)</h2>
             </div>
             <p className="hint mt-1">
@@ -923,83 +924,82 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn btn-primary shadow-xs flex items-center gap-1.5"
+              className="btn btn-primary min-h-[42px] shadow-sm flex items-center gap-1.5"
               disabled={!m}
-              style={{ opacity: m ? 1 : 0.5 }}
               onClick={handleRecalculateAndBalanceAdequacy}
               title="Ajusta automáticamente las porciones para que CHO, Proteína, Lípidos y Kcal se ubiquen estrictamente dentro del rango del 95% al 105%"
             >
-              <Sparkles className="w-4 h-4 text-amber-300" /> Recalcular y cuadrar al rango de adecuación (95% - 105%)
+              <Sparkles className="w-4 h-4 shrink-0" /> Recalcular y cuadrar (95–105%)
             </button>
             <button
               type="button"
-              className="btn btn-outline text-xs"
+              className="btn btn-secondary btn-sm min-h-[42px]"
               disabled={!m}
               onClick={handleAutoCalculateExchanges}
               title="Cuadre secuencial paso a paso"
             >
               Cuadre secuencial
             </button>
-            <button type="button" className="btn btn-ghost text-xs" onClick={handleClearAll}>
+            <button type="button" className="btn btn-sm min-h-[42px]" onClick={handleClearAll}>
               Limpiar
             </button>
           </div>
         </div>
 
-        {/* Panel Clínico de Diagnóstico de Adecuación y Explicación de Choques RIISS */}
+        {/* Panel Clínico de Diagnóstico de Adecuación (Píldoras semánticas limpias) */}
         {dynamicConflictDiagnosis && (
-          <div className={`mb-4 p-3.5 rounded-xl border text-xs ${
-            dynamicConflictDiagnosis.success
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-950 dark:text-emerald-200'
-              : dynamicConflictDiagnosis.diagnostic?.conflict
-              ? 'bg-amber-500/10 border-amber-500/30 text-amber-950 dark:text-amber-200'
-              : 'bg-surface-alt border-line text-ink'
-          }`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-2 font-bold text-sm">
+          <div className="mb-5 p-4 rounded-xl border border-line bg-sunken text-xs space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {dynamicConflictDiagnosis.success ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span className="pill ok">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    {dynamicConflictDiagnosis.diagnostic?.title || 'Adecuación en rango (95–105%)'}
+                  </span>
                 ) : (
-                  <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span className="pill warn">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    {dynamicConflictDiagnosis.diagnostic?.title || 'Ajuste de adecuación sugerido'}
+                  </span>
                 )}
-                <span>{dynamicConflictDiagnosis.diagnostic?.title || 'Adecuación de Intercambios Nutricionales'}</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {!dynamicConflictDiagnosis.success && (
                   <button
                     type="button"
-                    className="btn btn-2xs btn-primary text-xs"
+                    className="btn btn-sm btn-primary min-h-[42px] text-xs"
                     onClick={handleRecalculateAndBalanceAdequacy}
                   >
-                    ⚡ Forzar recálculo
+                    Forzar recálculo
                   </button>
                 )}
                 <button
                   type="button"
-                  className="btn btn-2xs btn-outline text-xs"
+                  className="btn btn-sm min-h-[42px] text-xs"
                   onClick={() => setShowConflictExplainer(!showConflictExplainer)}
                 >
-                  {showConflictExplainer ? 'Ocultar explicación clínica' : '¿Por qué no cuadran o cómo cuadran?'}
+                  {showConflictExplainer ? 'Ocultar explicación clínica' : 'Ver explicación clínica'}
                 </button>
               </div>
             </div>
 
-            <p className="text-xs leading-relaxed mb-2">
+            <p className="text-xs text-ink leading-relaxed">
               {dynamicConflictDiagnosis.diagnostic?.description || dynamicConflictDiagnosis.diagnostic?.message}
             </p>
 
             {dynamicConflictDiagnosis.diagnostic?.impact && (
-              <p className="text-xs font-semibold mb-2 text-amber-800 dark:text-amber-300">
-                ⚠️ Impacto en la prescripción: {dynamicConflictDiagnosis.diagnostic.impact}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="pill warn">Impacto</span>
+                <span className="text-xs text-ink font-medium">{dynamicConflictDiagnosis.diagnostic.impact}</span>
+              </div>
             )}
 
             {showConflictExplainer && dynamicConflictDiagnosis.diagnostic?.recommendations?.length > 0 && (
-              <div className="mt-2.5 pt-2.5 border-t border-line text-xs space-y-1.5">
-                <div className="font-bold text-ink mb-1">Recomendaciones clínicas del PAN / RIISS para cuadrar:</div>
-                <ul className="list-disc pl-4 space-y-1 text-ink">
+              <div className="mt-2 pt-3 border-t border-line text-xs space-y-1.5">
+                <div className="font-semibold text-ink">Recomendaciones clínicas del PAN / RIISS para cuadrar:</div>
+                <ul className="list-disc pl-4 space-y-1 text-muted">
                   {dynamicConflictDiagnosis.diagnostic.recommendations.map((rec, rIdx) => (
-                    <li key={rIdx} className="leading-relaxed">{rec}</li>
+                    <li key={rIdx} className="leading-relaxed text-ink">{rec}</li>
                   ))}
                 </ul>
               </div>
@@ -1008,59 +1008,59 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         )}
 
         {/* Resumen de Metas de Macronutrientes (Tabla derecha superior del Excel) */}
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] mb-5">
-          <div className="p-3.5 rounded-lg border border-line bg-sunken">
-            <div className="eyebrow mb-2">Fórmula de Cuadre Progresivo (Pasos 1 → 4)</div>
-            <div className="grid gap-2 sm:grid-cols-3 text-xs">
-              <div className="p-2.5 rounded bg-surface border border-line">
+        <div className="grid gap-5 lg:grid-cols-12 mb-6 items-start">
+          <div className="p-4 rounded-xl border border-line bg-sunken lg:col-span-7 xl:col-span-8 min-w-0">
+            <div className="eyebrow mb-3">Fórmula de Cuadre Progresivo (Pasos 1 → 4)</div>
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-surface border border-line">
                 <div className="text-muted font-medium">1. Cuadre de Almidones (CHO)</div>
-                <div className="num text-sm font-semibold mt-1">
-                  CHO restante: {f1(excelCalc.choRestante)} g
+                <div className="num tabular-nums text-sm font-semibold text-ink mt-1">
+                  CHO rest: {f1(excelCalc.choRestante)} g
                 </div>
-                <div className="flex items-center justify-between mt-1">
-                  <span className="text-muted">÷ 15 g = <strong>{f1(excelCalc.almidonesSugeridos)} int.</strong></span>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2">
+                  <span className="text-muted num tabular-nums">÷ 15 g = <strong className="text-ink">{f1(excelCalc.almidonesSugeridos)} int.</strong></span>
                   {excelCalc.almidonesSugeridos > 0 && (
                     <button
-                      className="chipbtn py-0.5 px-2 text-[11px]"
+                      className="chipbtn text-xs"
                       onClick={() => setGroupTotal('almidones', String(Math.round(excelCalc.almidonesSugeridos)))}
                     >
-                      Usar {Math.round(excelCalc.almidonesSugeridos)}
+                      Usar <span className="num tabular-nums ml-1">{Math.round(excelCalc.almidonesSugeridos)}</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="p-2.5 rounded bg-surface border border-line">
+              <div className="p-3.5 rounded-xl bg-surface border border-line">
                 <div className="text-muted font-medium">2. Cuadre de Proteínas (CHON)</div>
-                <div className="num text-sm font-semibold mt-1">
-                  CHON restante: {f1(excelCalc.chonRestante)} g
+                <div className="num tabular-nums text-sm font-semibold text-ink mt-1">
+                  CHON rest: {f1(excelCalc.chonRestante)} g
                 </div>
-                <div className="flex items-center justify-between mt-1">
-                  <span className="text-muted">÷ 7 g = <strong>{f1(excelCalc.protSugeridas)} int.</strong></span>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2">
+                  <span className="text-muted num tabular-nums">÷ 7 g = <strong className="text-ink">{f1(excelCalc.protSugeridas)} int.</strong></span>
                   {excelCalc.protSugeridas > 0 && (
                     <button
-                      className="chipbtn py-0.5 px-2 text-[11px]"
+                      className="chipbtn text-xs"
                       onClick={() => setGroupTotal('prot_sm', String(Math.round(excelCalc.protSugeridas)))}
                     >
-                      Usar {Math.round(excelCalc.protSugeridas)} SM
+                      Usar <span className="num tabular-nums ml-1">{Math.round(excelCalc.protSugeridas)} SM</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="p-2.5 rounded bg-surface border border-line">
+              <div className="p-3.5 rounded-xl bg-surface border border-line">
                 <div className="text-muted font-medium">3. Cuadre de Grasas (COOH)</div>
-                <div className="num text-sm font-semibold mt-1">
-                  COOH restante: {f1(excelCalc.coohRestante)} g
+                <div className="num tabular-nums text-sm font-semibold text-ink mt-1">
+                  COOH rest: {f1(excelCalc.coohRestante)} g
                 </div>
-                <div className="flex items-center justify-between mt-1">
-                  <span className="text-muted">÷ 5 g = <strong>{f1(excelCalc.grasasSugeridas)} int.</strong></span>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2">
+                  <span className="text-muted num tabular-nums">÷ 5 g = <strong className="text-ink">{f1(excelCalc.grasasSugeridas)} int.</strong></span>
                   {excelCalc.grasasSugeridas > 0 && (
                     <button
-                      className="chipbtn py-0.5 px-2 text-[11px]"
+                      className="chipbtn text-xs"
                       onClick={() => setGroupTotal('grasas', String(Math.round(excelCalc.grasasSugeridas)))}
                     >
-                      Usar {Math.round(excelCalc.grasasSugeridas)}
+                      Usar <span className="num tabular-nums ml-1">{Math.round(excelCalc.grasasSugeridas)}</span>
                     </button>
                   )}
                 </div>
@@ -1068,11 +1068,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             </div>
           </div>
 
-          {/* Cuadro de Macronutrientes Meta como en el Excel */}
-          <div className="border border-line rounded-lg overflow-hidden">
-            <table className="tbl text-xs">
+          {/* Cuadro de Macronutrientes Meta */}
+          <div className="table-responsive lg:col-span-5 xl:col-span-4 min-w-0">
+            <table className="tbl text-xs w-full">
               <thead>
-                <tr className="bg-sunken">
+                <tr>
                   <th>Macronutrientes (Meta)</th>
                   <th className="r">%</th>
                   <th className="r">Kcal</th>
@@ -1081,30 +1081,30 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </thead>
               <tbody>
                 <tr>
-                  <td className="font-medium">CHO (Carbohidratos)</td>
-                  <td className="r num">{m ? f0(choMetaPct) + '%' : '—'}</td>
-                  <td className="r num">{m ? f0(choMetaKcal) : '—'}</td>
-                  <td className="r num font-semibold">{m ? f2(choMetaG) : '—'}</td>
+                  <td className="font-medium text-ink">CHO (Carbohidratos)</td>
+                  <td className="r num tabular-nums">{m ? f0(choMetaPct) + '%' : '—'}</td>
+                  <td className="r num tabular-nums">{m ? f0(choMetaKcal) : '—'}</td>
+                  <td className="r num tabular-nums font-semibold">{m ? f2(choMetaG) : '—'}</td>
                 </tr>
                 <tr>
-                  <td className="font-medium">CHON (Proteínas)</td>
-                  <td className="r num">{m ? f0(chonMetaPct) + '%' : '—'}</td>
-                  <td className="r num">{m ? f0(chonMetaKcal) : '—'}</td>
-                  <td className="r num font-semibold">{m ? f2(chonMetaG) : '—'}</td>
+                  <td className="font-medium text-ink">CHON (Proteínas)</td>
+                  <td className="r num tabular-nums">{m ? f0(chonMetaPct) + '%' : '—'}</td>
+                  <td className="r num tabular-nums">{m ? f0(chonMetaKcal) : '—'}</td>
+                  <td className="r num tabular-nums font-semibold">{m ? f2(chonMetaG) : '—'}</td>
                 </tr>
                 <tr>
-                  <td className="font-medium">COOH (Grasas)</td>
-                  <td className="r num">{m ? f0(coohMetaPct) + '%' : '—'}</td>
-                  <td className="r num">{m ? f0(coohMetaKcal) : '—'}</td>
-                  <td className="r num font-semibold">{m ? f2(coohMetaG) : '—'}</td>
+                  <td className="font-medium text-ink">COOH (Grasas)</td>
+                  <td className="r num tabular-nums">{m ? f0(coohMetaPct) + '%' : '—'}</td>
+                  <td className="r num tabular-nums">{m ? f0(coohMetaKcal) : '—'}</td>
+                  <td className="r num tabular-nums font-semibold">{m ? f2(coohMetaG) : '—'}</td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr>
                   <td>Total Meta</td>
-                  <td className="r num">{m ? f0(m.totalPct) + '%' : '—'}</td>
-                  <td className="r num">{vctMeta ? f0(vctMeta) : '—'}</td>
-                  <td className="r num">{m ? f1(choMetaG + chonMetaG + coohMetaG) : '—'}</td>
+                  <td className="r num tabular-nums">{m ? f0(m.totalPct) + '%' : '—'}</td>
+                  <td className="r num tabular-nums">{vctMeta ? f0(vctMeta) : '—'}</td>
+                  <td className="r num tabular-nums">{m ? f1(choMetaG + chonMetaG + coohMetaG) : '—'}</td>
                 </tr>
               </tfoot>
             </table>
@@ -1307,19 +1307,19 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 <td />
               </tr>
               {isAnyMacroOutOfRange && (
-                <tr className="bg-amber-500/10 border-t border-amber-500/20">
-                  <td colSpan={7} className="p-2.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-amber-800 dark:text-amber-300 font-medium flex items-center gap-1.5">
-                        <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
-                        Uno o más macronutrientes se salen del rango de adecuación estricto (95% – 105%).
+                <tr className="bg-surface border-t border-line">
+                  <td colSpan={7} className="p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <span className="pill warn">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        Uno o más macronutrientes están fuera del rango 95–105%
                       </span>
                       <button
                         type="button"
-                        className="btn btn-2xs btn-primary shadow-xs flex items-center gap-1"
+                        className="btn btn-sm btn-primary min-h-[42px]"
                         onClick={handleRecalculateAndBalanceAdequacy}
                       >
-                        <Sparkles className="w-3 h-3 text-amber-300" /> Cuadrar automáticamente al 95-105%
+                        <Sparkles className="w-3.5 h-3.5" /> Cuadrar al 95–105%
                       </button>
                     </div>
                   </td>
@@ -1329,8 +1329,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           </table>
         </div>
 
-        {/* VISTA MÓVIL (sm:hidden): Tarjetas de Intercambio por Paso sin desbordamiento */}
-        <div className="sm:hidden space-y-3 mt-3">
+        {/* VISTA MÓVIL (sm:hidden): Tarjetas de Intercambio por Paso + Total y Adecuación */}
+        <div className="sm:hidden space-y-4 mt-4">
           {[
             { step: 1, title: 'Paso 1: Lácteos, Vegetales y Frutas' },
             { step: 2, title: 'Paso 2: Almidones / Harinas' },
@@ -1339,25 +1339,25 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           ].map(st => {
             const groups = EXCHANGE_GROUPS.filter(g => g.step === st.step);
             return (
-              <div key={st.step} className="p-3 bg-surface-alt/70 border border-line rounded-xl">
-                <div className="text-xs font-bold text-ink uppercase tracking-wider mb-2">{st.title}</div>
-                <div className="space-y-2">
+              <div key={st.step} className="p-4 bg-sunken border border-line rounded-2xl">
+                <div className="eyebrow text-brand mb-3">{st.title}</div>
+                <div className="space-y-2.5">
                   {groups.map(g => {
                     const row = excelCalc.byGroup[g.k];
                     return (
-                      <div key={g.k} className="p-2.5 bg-surface border border-line rounded-lg shadow-2xs">
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div key={g.k} className="p-3.5 bg-surface border border-line rounded-xl">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                           <span className="font-semibold text-xs text-ink">{g.n}</span>
-                          <span className="text-[10px] text-muted">{g.cho}C · {g.p}P · {g.l}G · {g.kcal} kcal/op</span>
+                          <span className="text-[11px] text-muted num tabular-nums">{g.cho}C · {g.p}P · {g.l}G · {g.kcal} kcal/op</span>
                         </div>
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2">
-                            <label className="text-[11px] text-muted">Intercambios:</label>
+                            <label className="text-xs text-muted">Intercambios:</label>
                             <input
                               type="number"
                               min="0"
                               step="0.5"
-                              className="inp inp-sm min-h-[44px] w-20 text-center font-bold"
+                              className="inp inp-sm min-h-[44px] w-20 text-center font-semibold num tabular-nums"
                               inputMode="decimal"
                               placeholder="0"
                               value={getGroupTotalRaw(g.k)}
@@ -1367,8 +1367,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                             />
                           </div>
                           <div className="text-right">
-                            <div className="text-xs font-bold text-brand">{row.nInt ? f0(row.kcal) : '0'} kcal</div>
-                            <div className="text-[10px] text-muted">
+                            <div className="num tabular-nums text-xs font-bold text-brand">{row.nInt ? f0(row.kcal) : '0'} kcal</div>
+                            <div className="num tabular-nums text-[11px] text-muted">
                               {row.nInt ? `${f1(row.cho)}g C · ${f1(row.p)}g P · ${f1(row.l)}g G` : '0 g'}
                             </div>
                           </div>
@@ -1380,38 +1380,67 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
             );
           })}
+
+          {/* Resumen TOTAL GENERAL y Adecuación (95–105%) en móvil */}
+          <div className="p-4 bg-brand-soft/60 border border-line rounded-2xl space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="eyebrow text-brand-dark">Total General del Plan</span>
+              <span className="num tabular-nums text-sm font-bold text-ink">
+                {f0(excelCalc.totalGeneral.kcal)} kcal ({f1(excelCalc.totalGeneral.nInt)} int.)
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center text-xs num tabular-nums">
+              <div className="p-2 rounded-xl bg-surface border border-line">
+                <div className="text-[10px] text-muted">CHO</div>
+                <div className="font-bold text-ink">{f1(excelCalc.totalGeneral.cho)} g</div>
+              </div>
+              <div className="p-2 rounded-xl bg-surface border border-line">
+                <div className="text-[10px] text-muted">CHON</div>
+                <div className="font-bold text-ink">{f1(excelCalc.totalGeneral.p)} g</div>
+              </div>
+              <div className="p-2 rounded-xl bg-surface border border-line">
+                <div className="text-[10px] text-muted">Grasas</div>
+                <div className="font-bold text-ink">{f1(excelCalc.totalGeneral.l)} g</div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="flex items-center gap-1 text-[11px]"><span className="text-muted">CHO:</span>{adequacyBadge(excelCalc.adecCho)}</div>
+              <div className="flex items-center gap-1 text-[11px]"><span className="text-muted">CHON:</span>{adequacyBadge(excelCalc.adecChon)}</div>
+              <div className="flex items-center gap-1 text-[11px]"><span className="text-muted">Grasas:</span>{adequacyBadge(excelCalc.adecCooh)}</div>
+              <div className="flex items-center gap-1 text-[11px]"><span className="text-muted">Kcal:</span>{adequacyBadge(excelCalc.adecKcal)}</div>
+            </div>
+          </div>
         </div>
       </section>
 
       {/* 2. DISTRIBUCIÓN DE INTERCAMBIOS POR TIEMPOS DE COMIDA (TABLA DERECHA DEL EXCEL) */}
-      <section className="card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-          <div>
+      <section className="card p-5 sm:p-6 min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Utensils className="w-5 h-5 text-brand" />
+              <Utensils className="w-5 h-5 text-brand shrink-0" />
               <h2 className="h2 mb-0">2. Distribución por Tiempos de Comida y Calorías</h2>
             </div>
             <p className="hint mt-1">
-              Distribuya los intercambios en los tiempos de comida activos verificando que la columna <strong>Por distribuir</strong> quede en 0 y el <strong>% de distribución</strong> cumpla la meta. Puede eliminar una merienda o ajustar el esquema según los hábitos del paciente.
+              Distribuya los intercambios en los tiempos de comida activos verificando que la columna <strong>Por distribuir</strong> quede en 0 y el <strong>% de distribución</strong> cumpla la meta.
             </p>
           </div>
           <button
-            className="btn btn-primary btn-sm"
+            className="btn btn-primary btn-sm min-h-[42px]"
             onClick={handleDistributeCurrentTotals}
             disabled={excelCalc.totalGeneral.nInt === 0}
-            style={{ opacity: excelCalc.totalGeneral.nInt > 0 ? 1 : 0.5 }}
           >
             <ArrowRight className="w-4 h-4" /> Auto-distribuir en tiempos activos
           </button>
         </div>
 
         {/* Selector de esquema de tiempos y meriendas */}
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-sunken rounded-lg border border-line mb-3">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-brand" />
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-sunken rounded-xl border border-line mb-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Clock className="w-4 h-4 text-brand shrink-0" />
             <div>
-              <span className="text-xs font-bold text-ink">Esquema de Tiempos de Comida:</span>
-              <div className="text-[11px] text-muted">
+              <span className="text-xs font-semibold text-ink">Esquema de Tiempos de Comida</span>
+              <div className="text-xs text-muted">
                 {snackConfig === 'both' ? '5 tiempos (Desayuno, Merienda AM, Almuerzo, Merienda PM y Cena)' :
                  snackConfig === 'pm_only' ? '4 tiempos (Desayuno, Almuerzo, Merienda PM y Cena — Sin Merienda AM)' :
                  snackConfig === 'am_only' ? '4 tiempos (Desayuno, Merienda AM, Almuerzo y Cena — Sin Merienda PM)' :
@@ -1419,17 +1448,17 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {[
               ['both', '5 tiempos (2 meriendas)'],
-              ['pm_only', '4 tiempos (Solo Merienda PM)'],
-              ['am_only', '4 tiempos (Solo Merienda AM)'],
+              ['pm_only', '4 tiempos (Solo PM)'],
+              ['am_only', '4 tiempos (Solo AM)'],
               ['none', '3 tiempos (Sin meriendas)']
             ].map(([k, lbl]) => (
               <button
                 key={k}
                 type="button"
-                className={`btn btn-xs ${snackConfig === k ? 'btn-primary font-bold shadow-xs' : 'border-line text-muted bg-surface'}`}
+                className={`btn btn-sm min-h-[42px] text-xs ${snackConfig === k ? 'btn-primary font-semibold shadow-sm' : ''}`}
                 onClick={() => handleSetSnackConfig(k)}
               >
                 {lbl}
@@ -1439,37 +1468,37 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         </div>
 
         {/* Selector de Modo de Visualización para Tablet y Escritorio */}
-        <div className="hidden sm:flex items-center justify-between gap-3 mb-3 p-2 bg-surface border border-line rounded-xl shadow-2xs">
-          <div className="flex items-center gap-2">
+        <div className="hidden sm:flex flex-wrap items-center justify-between gap-3 mb-4 p-3 bg-surface border border-line rounded-xl shadow-sm">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-xs font-semibold text-muted">Vista:</span>
-            <div className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
+            <div className="inline-flex rounded-xl border border-line bg-sunken p-1 gap-1">
               <button
                 type="button"
-                className={`px-3 py-1 text-xs rounded-md font-semibold transition-all flex items-center gap-1.5 ${
-                  distViewMode === 'matrix' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'
+                className={`min-h-[42px] px-3 py-1.5 text-xs rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
+                  distViewMode === 'matrix' ? 'bg-brand text-brand-ink shadow-sm' : 'text-muted hover:text-ink'
                 }`}
                 onClick={() => handleSetDistViewMode('matrix')}
               >
                 <Table className="w-3.5 h-3.5" />
-                <span>Matriz Completa (Excel)</span>
+                <span>Matriz Completa</span>
               </button>
               <button
                 type="button"
-                className={`px-3 py-1 text-xs rounded-md font-semibold transition-all flex items-center gap-1.5 ${
-                  distViewMode === 'cards' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'
+                className={`min-h-[42px] px-3 py-1.5 text-xs rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
+                  distViewMode === 'cards' ? 'bg-brand text-brand-ink shadow-sm' : 'text-muted hover:text-ink'
                 }`}
                 onClick={() => handleSetDistViewMode('cards')}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Por Tiempo de Comida (Sin scroll)</span>
+                <span>Por Tiempo de Comida</span>
               </button>
             </div>
           </div>
-          <div className="text-[11px] text-muted flex items-center gap-1">
+          <div className="text-xs text-muted">
             {distViewMode === 'matrix' ? (
-              <span>💡 Para ver todas las columnas con total holgura, activa <strong>"Pantalla ancha"</strong> o <strong>"Ocultar pacientes"</strong> en la cabecera superior.</span>
+              <span>Deslice la tabla horizontalmente si es necesario o cambie a <strong>Por Tiempo de Comida</strong>.</span>
             ) : (
-              <span>✓ Vista cómoda enfocada: distribuya los intercambios en cada tiempo con total amplitud sin reducir la pantalla.</span>
+              <span>Vista enfocada por tiempo de comida sin desplazamiento horizontal.</span>
             )}
           </div>
         </div>
@@ -1478,7 +1507,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         {distViewMode === 'cards' && (
           <div className="hidden sm:block space-y-4 mb-4">
             {/* Selector interactivo de tiempos */}
-            <div className="grid grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
               {MEAL_TIMES.map((mt, idx) => {
                 const isSelected = (mobileMealIdx || 0) === idx;
                 const curMeta = getMealTimeMeta(mt);
@@ -1490,21 +1519,21 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   <div
                     key={mt.k}
                     onClick={() => setMobileMealIdx(idx)}
-                    className={`p-3 rounded-xl border text-center cursor-pointer transition-all ${
+                    className={`p-3 rounded-xl border text-center cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-brand text-white border-brand shadow-sm ring-2 ring-brand/30'
+                        ? 'bg-brand text-brand-ink border-brand shadow-sm ring-2 ring-brand/30'
                         : curMeta.active
-                        ? 'bg-surface hover:bg-surface-alt border-line text-ink'
+                        ? 'bg-surface hover:bg-sunken border-line text-ink'
                         : 'bg-sunken border-line/60 text-muted opacity-70'
                     }`}
                   >
                     <div className="font-bold text-xs truncate">{mt.n}</div>
-                    <div className={`text-[11px] font-mono mt-0.5 ${isSelected ? 'text-white/95' : 'text-muted'}`}>
+                    <div className={`text-[11px] num tabular-nums mt-0.5 ${isSelected ? 'text-brand-ink/90' : 'text-muted'}`}>
                       {f0(kcalVal)} kcal
                     </div>
                     <div className="mt-1 flex items-center justify-center gap-1">
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
-                        isSelected ? 'bg-white/20 text-white' : isInRange ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn'
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full num tabular-nums font-bold ${
+                        isSelected ? 'bg-brand-ink/15 text-brand-ink' : isInRange ? 'bg-ok-soft text-brand-dark' : 'bg-warn-soft text-warn'
                       }`}>
                         {isInRange ? '✓ ' : ''}{f1(mealItem?.pctVct || 0)}%
                       </span>
@@ -1512,8 +1541,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                     {isSnack && (
                       <button
                         type="button"
-                        className={`mt-1.5 text-[10px] underline block mx-auto transition-colors ${
-                          isSelected ? 'text-white/80 hover:text-white' : 'text-brand hover:text-brand-dark'
+                        className={`mt-1.5 text-[11px] underline block mx-auto min-h-[28px] transition-colors ${
+                          isSelected ? 'text-brand-ink/85 hover:text-brand-ink' : 'text-brand hover:text-brand-dark'
                         }`}
                         onClick={(e) => { e.stopPropagation(); handleToggleMeal(mt.k); }}
                       >
@@ -1535,34 +1564,34 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               const targetMaxKcal = vctMeta > 0 ? Math.round((vctMeta * curMeta.maxPct) / 100) : 0;
               const isMealInRange = Boolean(curMeal?.inRange);
               return (
-                <div className="p-4 bg-surface border border-line rounded-xl space-y-4 shadow-2xs">
+                <div className="p-4 sm:p-5 bg-surface border border-line rounded-2xl space-y-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <span className="font-bold text-base text-ink">{curMt.n}</span>
-                      <span className="text-xs text-muted">
+                      <span className="text-xs text-muted num tabular-nums">
                         Rango meta: <strong>{curMeta.rangeLabel}</strong> {targetMaxKcal > 0 ? `(${f0(targetMinKcal)} – ${f0(targetMaxKcal)} kcal)` : ''}
                       </span>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <div className="text-xs text-muted">
-                        Aporte actual: <strong className="text-ink font-mono">{f0(curMeal?.kcal || 0)} kcal</strong> ({f1(curMeal?.pctVct || 0)}% del VCT)
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="text-xs text-muted num tabular-nums">
+                        Aporte actual: <strong className="text-ink">{f0(curMeal?.kcal || 0)} kcal</strong> ({f1(curMeal?.pctVct || 0)}% del VCT)
                       </div>
-                      <span className={`pill font-bold text-xs ${isMealInRange ? 'ok' : 'warn'}`}>
+                      <span className={`pill ${isMealInRange ? 'ok' : 'warn'}`}>
                         {isMealInRange ? '✓ En rango meta' : 'Ajustar intercambios'}
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {distCalc.rows.map(r => {
                       const valStr = ((p.plan.eq && p.plan.eq[r.g.k]) || [])[curIdx] ?? '';
                       const kcalVal = r.mealKcals[curIdx];
                       const isPending = Math.abs(r.remainingInt) > 0.01;
                       return (
-                        <div key={r.g.k} className="p-3 bg-surface-alt/50 border border-line rounded-lg flex items-center justify-between gap-2.5">
+                        <div key={r.g.k} className="p-3 bg-sunken border border-line rounded-xl flex items-center justify-between gap-2.5">
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-ink truncate">{r.g.n}</div>
-                            <div className="text-[11px] text-muted">
+                            <div className="text-[11px] text-muted num tabular-nums">
                               {r.targetInt > 0 ? (
                                 <span className={isPending ? 'text-warn font-semibold' : 'text-ok font-semibold'}>
                                   {r.remainingInt === 0 ? '✓ Asignado' : `Resta: ${f1(r.remainingInt)} de ${r.targetInt}`}
@@ -1577,7 +1606,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                               type="number"
                               min="0"
                               step="0.5"
-                              className="inp inp-sm w-16 text-center font-bold text-xs"
+                              className="inp inp-sm w-16 text-center font-semibold text-xs num tabular-nums"
                               inputMode="decimal"
                               placeholder={curMeta.active ? "0" : "—"}
                               disabled={!curMeta.active}
@@ -1586,7 +1615,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                               onChange={e => set(`plan.eq.${r.g.k}.${curIdx}`, sanitizePositiveDecimal(e.target.value))}
                               aria-label={`${r.g.n} en ${curMt.n}`}
                             />
-                            <span className="num text-[11px] text-muted w-14 text-right">
+                            <span className="num tabular-nums text-[11px] text-muted w-14 text-right">
                               {curMeta.active && kcalVal > 0 ? `${f0(kcalVal)} kcal` : '0 kcal'}
                             </span>
                           </div>
@@ -1597,19 +1626,19 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
                   {/* Micro-resumen clínico de macronutrientes al pie del tiempo de comida */}
                   <div className="pt-3 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                    <div className="font-mono flex items-center gap-2">
-                      <span className="font-semibold text-ink">Macronutrientes:</span>
+                    <div className="num tabular-nums flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-ink font-sans">Macronutrientes:</span>
                       <span>CHO: <strong className="text-ink">{f1(curMeal?.cho || 0)} g</strong></span>
                       <span>·</span>
                       <span>Prot: <strong className="text-ink">{f1(curMeal?.p || 0)} g</strong></span>
                       <span>·</span>
                       <span>Grasas: <strong className="text-ink">{f1(curMeal?.l || 0)} g</strong></span>
                     </div>
-                    <div className="text-[11px]">
+                    <div className="text-xs">
                       {isMealInRange ? (
-                        <span className="text-ok font-semibold">✓ Distribución calórica adecuada</span>
+                        <span className="pill ok">✓ Distribución calórica adecuada</span>
                       ) : (
-                        <span className="text-warn font-semibold">Ajuste porciones para alcanzar el {curMeta.rangeLabel}</span>
+                        <span className="pill warn">Ajuste porciones ({curMeta.rangeLabel})</span>
                       )}
                     </div>
                   </div>
@@ -1648,15 +1677,15 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                       {isSnack && (
                         <button
                           type="button"
-                          className={`text-[10px] inline-block mt-1 px-1.5 py-0.5 rounded border transition-colors ${
+                          className={`text-[11px] inline-block mt-1 px-2 py-0.5 rounded-full border transition-colors ${
                             meta.active
-                              ? 'text-danger border-danger/30 hover:bg-danger/10'
-                              : 'text-brand border-brand/30 hover:bg-brand/10 bg-brand-soft/40 font-semibold'
+                              ? 'text-crit border-crit-border hover:bg-crit-soft'
+                              : 'text-brand border-brand/40 hover:bg-brand-soft bg-brand-soft/60 font-semibold'
                           }`}
                           onClick={() => handleToggleMeal(mt.k)}
                           title={meta.active ? 'Eliminar esta merienda para este paciente' : 'Activar esta merienda'}
                         >
-                          {meta.active ? '✕ Eliminar merienda' : '+ Activar merienda'}
+                          {meta.active ? '✕ Eliminar' : '+ Activar'}
                         </button>
                       )}
                     </th>
@@ -1797,7 +1826,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         {/* VISTA MÓVIL (sm:hidden): Selector de Tiempos de Comida en Tarjetas */}
         <div className="sm:hidden space-y-3 mt-3">
           {/* Selector de Tiempos de Comida en Móvil */}
-          <div className="flex overflow-x-auto gap-1.5 p-1 bg-sunken rounded-lg border border-line no-scrollbar">
+          <div className="flex overflow-x-auto gap-1.5 p-1 bg-sunken rounded-xl border border-line no-scrollbar">
             {MEAL_TIMES.map((mt, idx) => {
               const isSelected = (mobileMealIdx || 0) === idx;
               const mealKcal = distCalc.mealTotals[idx]?.kcal || 0;
@@ -1805,15 +1834,15 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 <button
                   key={mt.k}
                   type="button"
-                  className={`px-3 py-2 rounded-md text-xs font-bold whitespace-nowrap min-h-[44px] transition-all flex flex-col items-center justify-center ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap min-h-[44px] transition-colors flex flex-col items-center justify-center ${
                     isSelected
-                      ? 'bg-brand text-white shadow-xs'
+                      ? 'bg-brand text-brand-ink shadow-sm'
                       : 'text-ink bg-surface border border-line'
                   }`}
                   onClick={() => setMobileMealIdx(idx)}
                 >
                   <span>{mt.n}</span>
-                  <span className="text-[9px] font-normal opacity-80">{f0(mealKcal)} kcal</span>
+                  <span className="text-[10px] font-normal num tabular-nums opacity-85">{f0(mealKcal)} kcal</span>
                 </button>
               );
             })}
@@ -1831,22 +1860,22 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             const targetMinKcal = vctMeta > 0 ? Math.round((vctMeta * curMeta.minPct) / 100) : 0;
             const targetMaxKcal = vctMeta > 0 ? Math.round((vctMeta * curMeta.maxPct) / 100) : 0;
             return (
-              <div className="p-3 bg-surface-alt/70 border border-line rounded-xl space-y-2.5">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-line">
-                  <div>
+              <div className="p-3.5 bg-sunken border border-line rounded-2xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
+                  <div className="min-w-0">
                     <span className="font-bold text-xs text-ink">{curMt.n}</span>
-                    <span className="text-[11px] text-muted ml-1.5">
+                    <span className="text-[11px] text-muted ml-1.5 num tabular-nums">
                       Meta: {curMeta.rangeLabel} {targetMaxKcal > 0 ? `(${f0(targetMinKcal)}–${f0(targetMaxKcal)} kcal)` : ''}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`pill text-[10px] font-bold ${isMealInRange ? 'ok' : 'warn'}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`pill num tabular-nums ${isMealInRange ? 'ok' : 'warn'}`}>
                       {isMealInRange ? '✓ ' : ''}{f0(curMealKcal)} kcal
                     </span>
                     {isSnack && (
                       <button
                         type="button"
-                        className="btn btn-xs min-h-[44px] px-3 text-xs font-semibold"
+                        className="btn btn-sm min-h-[44px] px-3 text-xs font-semibold"
                         onClick={() => handleToggleMeal(curMt.k)}
                       >
                         {curMeta.active ? '✕ Omitir' : '+ Activar'}
@@ -1862,10 +1891,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                     const kcalVal = r.mealKcals[curIdx];
                     const isPending = Math.abs(r.remainingInt) > 0.01;
                     return (
-                      <div key={r.g.k} className="p-2.5 bg-surface border border-line rounded-lg flex items-center justify-between gap-3 shadow-2xs">
+                      <div key={r.g.k} className="p-3 bg-surface border border-line rounded-xl flex items-center justify-between gap-3 shadow-sm">
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-ink truncate">{r.g.n}</div>
-                          <div className="text-[10px] text-muted">
+                          <div className="text-[11px] text-muted num tabular-nums">
                             {r.targetInt > 0 ? (
                               <span className={isPending ? 'text-warn font-semibold' : 'text-ok'}>
                                 {r.remainingInt === 0 ? 'Completado ✓' : `Pendiente: ${f1(r.remainingInt)} de ${r.targetInt}`}
@@ -1880,7 +1909,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                             type="number"
                             min="0"
                             step="0.5"
-                            className="inp inp-sm min-h-[44px] w-20 text-center font-bold"
+                            className="inp inp-sm min-h-[44px] w-20 text-center font-bold num tabular-nums"
                             inputMode="decimal"
                             placeholder={curMeta.active ? "0" : "—"}
                             disabled={!curMeta.active}
@@ -1889,7 +1918,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                             onChange={e => set(`plan.eq.${r.g.k}.${curIdx}`, sanitizePositiveDecimal(e.target.value))}
                             aria-label={`${r.g.n} en ${curMt.n}`}
                           />
-                          <span className="num text-xs text-muted w-14 text-right">
+                          <span className="num tabular-nums text-xs text-muted w-14 text-right">
                             {curMeta.active && kcalVal > 0 ? `${f0(kcalVal)} kcal` : '0 kcal'}
                           </span>
                         </div>
@@ -1899,13 +1928,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 </div>
 
                 {/* Micro-resumen de macronutrientes en móvil */}
-                <div className="pt-2 border-t border-line/60 flex items-center justify-between text-[11px] text-muted font-mono">
+                <div className="pt-2.5 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs text-muted num tabular-nums">
                   <span>CHO {f1(curMeal?.cho || 0)}g</span>
-                  <span>·</span>
                   <span>Prot {f1(curMeal?.p || 0)}g</span>
-                  <span>·</span>
                   <span>Grasa {f1(curMeal?.l || 0)}g</span>
-                  <span>·</span>
                   <span className={`font-semibold ${isMealInRange ? 'text-ok' : 'text-warn'}`}>
                     {f1(curMeal?.pctVct || 0)}% VCT
                   </span>
@@ -1917,11 +1943,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
       </section>
 
       {/* 3. PLANIFICADOR DE MENÚ: PLATOS TÍPICOS SALVADOREÑOS Y GENERADOR DE 7 DÍAS */}
-      <section className="card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-4 pb-3 border-b border-line">
-          <div>
+      <section className="card p-5 sm:p-6 min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-5 pb-4 border-b border-line">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Utensils className="w-5 h-5 text-brand" />
+              <Utensils className="w-5 h-5 text-brand shrink-0" />
               <h2 className="h2 mb-0">3. Menú Salvadoreño: {menuViewMode === 'weekly' ? 'Plan Semanal de 7 Días (Lunes a Domingo)' : `Menú Diario (${snackConfig === 'both' ? '5 Tiempos' : snackConfig === 'none' ? '3 Tiempos' : '4 Tiempos'})`}</h2>
             </div>
             <p className="hint mt-1">
@@ -1930,31 +1956,27 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {/* Toggle de Modalidad: Plan Semanal vs Menú Diario */}
-            <div className="inline-flex rounded-lg shadow-2xs border border-line p-0.5 bg-surface">
+            <div className="seg" role="group" aria-label="Modalidad del menú">
               <button
                 type="button"
-                className={`px-3 py-1.5 text-xs font-bold rounded-md transition ${
-                  menuViewMode === 'weekly' ? 'bg-brand text-white shadow-xs' : 'text-ink hover:bg-surface-alt'
-                }`}
+                aria-pressed={menuViewMode === 'weekly'}
                 onClick={() => setMenuViewMode('weekly')}
               >
-                <Calendar className="w-3.5 h-3.5 inline mr-1" /> Plan 7 Días
+                <Calendar className="w-3.5 h-3.5 inline mr-1.5" /> Plan 7 Días
               </button>
               <button
                 type="button"
-                className={`px-3 py-1.5 text-xs font-bold rounded-md transition ${
-                  menuViewMode === 'single' ? 'bg-brand text-white shadow-xs' : 'text-ink hover:bg-surface-alt'
-                }`}
+                aria-pressed={menuViewMode === 'single'}
                 onClick={() => setMenuViewMode('single')}
               >
-                <FileText className="w-3.5 h-3.5 inline mr-1" /> Menú Base Único
+                <FileText className="w-3.5 h-3.5 inline mr-1.5" /> Menú Base
               </button>
             </div>
 
             {/* Botón de Exportación a Google Docs (.docx) */}
             <button
               type="button"
-              className="btn btn-outline btn-sm shadow-xs flex items-center gap-1.5"
+              className="btn btn-sm min-h-[42px]"
               onClick={handleExportGoogleDocs}
               disabled={isExportingDocx}
               title="Descargar documento .docx completamente editable y compatible con Google Docs"
@@ -1966,7 +1988,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             {/* Botón Personalizar menú con IA */}
             <button
               type="button"
-              className="btn btn-sm shadow-xs flex items-center gap-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="btn btn-primary btn-sm min-h-[42px]"
               onClick={() => {
                 if (!authSession) {
                   setIsAuthModalOpen(true);
@@ -1983,68 +2005,67 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   : 'Personalizar menú con Inteligencia Artificial (Google Gemini)'
               }
             >
-              <Sparkles className={`w-4 h-4 text-amber-300 ${isAiLoading ? 'animate-spin' : ''}`} />
-              <span>{isAiLoading ? 'Procesando...' : 'Personalizar menú con IA'}</span>
+              <Sparkles className={`w-4 h-4 ${isAiLoading ? 'animate-spin' : ''}`} />
+              <span>{isAiLoading ? 'Procesando...' : 'Personalizar con IA'}</span>
             </button>
 
-            {/* Indicador discreto de usos disponibles este mes */}
-            <div
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+            {/* Indicador discreto en píldora de usos disponibles este mes */}
+            <button
+              type="button"
+              className={`pill cursor-pointer ${
                 !authSession
-                  ? 'bg-sunken border-line text-muted cursor-pointer hover:border-brand'
+                  ? 'na'
                   : aiUsage.usos_restantes <= 0
-                  ? 'bg-crit-soft border-crit/30 text-crit font-bold'
+                  ? 'crit'
                   : aiUsage.usos_restantes <= 3
-                  ? 'bg-warn-soft border-warn/30 text-warn font-semibold'
-                  : 'bg-purple-500/10 border-purple-500/20 text-purple-700 dark:text-purple-300'
+                  ? 'warn'
+                  : 'ok'
               }`}
               onClick={() => {
                 if (!authSession) setIsAuthModalOpen(true);
               }}
               title={!authSession ? 'Haz clic para iniciar sesión en tu cuenta' : `Período: ${aiUsage.periodo || 'este mes'}`}
             >
-              <Bot className="w-3.5 h-3.5" />
-              <span>
+              <Bot className="w-3.5 h-3.5 shrink-0" />
+              <span className="num tabular-nums">
                 {aiUsageLoading
                   ? 'Consultando usos...'
                   : !authSession
                   ? 'Iniciar sesión (20 usos/mes)'
-                  : `${aiUsage.usos_restantes} / ${aiUsage.limite_mensual} usos de IA disponibles este mes`}
+                  : `${aiUsage.usos_restantes} / ${aiUsage.limite_mensual} usos IA`}
               </span>
-            </div>
+            </button>
           </div>
         </div>
 
-        {/* Aviso amigable si se alcanzó el límite mensual de usos */}
+        {/* Aviso amigable en píldora si se alcanzó el límite mensual */}
         {authSession && aiUsage.usos_restantes <= 0 && (
-          <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg text-xs flex items-start gap-2.5 text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-            <div>
-              <span className="font-bold">Límite mensual alcanzado:</span> Has alcanzado tu límite mensual de <strong>{aiUsage.limite_mensual} personalizaciones con IA</strong> ({aiUsage.periodo}). Tu cuota se reiniciará automáticamente al inicio del próximo mes.
-            </div>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="pill warn">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Límite mensual alcanzado (<span className="num tabular-nums">{aiUsage.limite_mensual}</span> usos)
+            </span>
+            <span className="text-xs text-muted">
+              Tu cuota ({aiUsage.periodo}) se reiniciará automáticamente al inicio del próximo mes.
+            </span>
           </div>
         )}
 
-        {/* 1. Selector de Nivel de Costo (Económico, Regular, Más Costoso) y Regenerar */}
-        <div className="mb-4 p-3.5 bg-surface-alt rounded-lg border border-line">
+        {/* 1. Selector de Nivel de Costo y Regenerar */}
+        <div className="mb-5 p-4 bg-sunken rounded-xl border border-line">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
             <div className="flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-brand" />
-              <span className="text-xs font-bold text-ink uppercase tracking-wider">Nivel de Costo del Menú:</span>
+              <DollarSign className="w-4 h-4 text-brand shrink-0" />
+              <span className="eyebrow text-ink">Nivel de Costo del Menú</span>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="inline-flex rounded-lg shadow-2xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="seg" role="group" aria-label="Nivel de costo">
                 {COST_LEVELS.map(lvl => {
                   const isActive = costLevel === lvl.id;
                   return (
                     <button
                       key={lvl.id}
                       type="button"
-                      className={`px-3 py-1.5 text-xs font-bold transition-all border first:rounded-l-lg last:rounded-r-lg ${
-                        isActive
-                          ? 'bg-brand text-white border-brand shadow-xs'
-                          : 'bg-surface hover:bg-surface-alt border-line text-ink'
-                      }`}
+                      aria-pressed={isActive}
                       onClick={() => handleSetCostLevel(lvl.id)}
                     >
                       {lvl.badge}
@@ -2055,11 +2076,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               {menuViewMode === 'weekly' && (
                 <button
                   type="button"
-                  className="btn btn-xs btn-outline flex items-center gap-1 text-xs"
+                  className="btn btn-sm btn-secondary min-h-[42px] text-xs"
                   onClick={handleRegenerateWeeklyPlan}
                   title="Genera una nueva combinación semanal rotando las fuentes de proteína"
                 >
-                  <RefreshCw className="w-3 h-3" /> Regenerar Semana
+                  <RefreshCw className="w-3.5 h-3.5" /> Regenerar Semana
                 </button>
               )}
             </div>
@@ -2069,10 +2090,12 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           </p>
         </div>
 
-        {/* 2. Banner de Reglas y Adaptaciones Seguras RIISS 2014 */}
-        <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/25 rounded-lg text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-400 mb-1">
-            <ShieldCheck className="w-4 h-4" /> Adaptación Clínica Segura de Platos Típicos Salvadoreños (RIISS):
+        {/* 2. Adaptaciones Seguras RIISS 2014 en formato píldora + lista limpia */}
+        <div className="mb-5 p-4 bg-sunken border border-line rounded-xl text-xs space-y-2">
+          <div>
+            <span className="pill ok">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" /> Adaptación Clínica Segura RIISS 2014
+            </span>
           </div>
           <ul className="list-disc pl-4 space-y-1 text-ink">
             {riissAdaptationNotes.map((note, idx) => (
@@ -2087,22 +2110,22 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         {menuViewMode === 'weekly' ? (
           <div>
             {/* Barra de Navegación por Días de la Semana */}
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 p-2 bg-sunken rounded-xl border border-line">
-              <div className="flex items-center gap-2 overflow-x-auto py-1 snap-x no-scrollbar">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 p-2.5 bg-sunken rounded-2xl border border-line">
+              <div className="flex items-center gap-2 overflow-x-auto py-1 snap-x no-scrollbar max-w-full">
                 {DAYS_OF_WEEK.map((d) => {
                   const isSelected = selectedDayKey === d.key;
                   return (
                     <button
                       key={d.key}
                       type="button"
-                      className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap snap-start ${
+                      className={`px-3.5 py-2 min-h-[42px] rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap snap-start border ${
                         isSelected
-                          ? 'bg-brand text-white shadow-xs'
-                          : 'bg-surface hover:bg-surface-alt border border-line text-ink'
+                          ? 'bg-brand text-brand-ink border-brand shadow-sm'
+                          : 'bg-surface hover:bg-brand-soft border-line text-ink'
                       }`}
                       onClick={() => setSelectedDayKey(d.key)}
                     >
-                      <Calendar className="w-3.5 h-3.5" />
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
                       <span>{d.name}</span>
                     </button>
                   );
@@ -2111,11 +2134,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
               <button
                 type="button"
-                className="btn btn-xs btn-primary shadow-2xs whitespace-nowrap"
+                className="btn btn-sm btn-primary min-h-[42px] whitespace-nowrap"
                 onClick={() => handleApplyDayToPatient(selectedDayKey)}
                 title="Copia las preparaciones del día seleccionado al menú del reporte"
               >
-                <Check className="w-3 h-3" /> Aplicar {DAYS_OF_WEEK.find(d => d.key === selectedDayKey)?.name} al reporte
+                <Check className="w-4 h-4" /> Aplicar {DAYS_OF_WEEK.find(d => d.key === selectedDayKey)?.name} al reporte
               </button>
             </div>
 
@@ -2123,7 +2146,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             {(() => {
               const currentDayData = weeklyPlan[selectedDayKey] || { meals: {} };
               return (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 mb-6">
+                <div className="grid gap-5 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 mb-6">
                   {distCalc.mealTotals.filter(mt => isMealActive(mt.k)).map((mt) => {
                     const meal = currentDayData.meals[mt.k];
                     const mealMeds = (Array.isArray(p.gen?.medList) ? p.gen.medList : []).filter(
@@ -2132,41 +2155,43 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
                     if (!meal) {
                       return (
-                        <div key={mt.k} className="rounded-xl border border-line p-4 bg-surface text-center text-xs text-muted">
+                        <div key={mt.k} className="rounded-2xl border border-line p-5 bg-surface text-center text-xs text-muted">
                           Sin intercambios asignados en {mt.n}.
                         </div>
                       );
                     }
 
                     return (
-                      <div key={mt.k} className="rounded-xl border border-line p-4 flex flex-col justify-between bg-surface shadow-2xs">
-                        <div>
+                      <div key={mt.k} className="rounded-2xl border border-line p-5 flex flex-col justify-between bg-surface shadow-sm gap-3">
+                        <div className="space-y-3">
                           {/* Cabecera del Tiempo */}
-                          <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-line">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-sm text-brand">{mt.n}</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-sm text-brand">{mt.n}</span>
                               {meal.proteinType && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-alt border border-line text-muted uppercase font-medium">
+                                <span className="pill na text-[10px] py-0.5 px-2 uppercase">
                                   {meal.proteinType.replace('_', ' ')}
                                 </span>
                               )}
                             </div>
-                            <span className="num text-xs font-semibold text-ink">
+                            <span className="num tabular-nums text-xs font-semibold text-ink">
                               {f0(meal.totals?.kcal || mt.kcal)} kcal ({f1(mt.pctVct)}%)
                             </span>
                           </div>
 
-                          {/* Fármacos en este tiempo */}
+                          {/* Fármacos en este tiempo en píldora ámbar */}
                           {mealMeds.length > 0 && (
-                            <div className="mb-2.5 p-2 rounded bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs">
-                              <div className="flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300 text-[11px] mb-1">
-                                <Clock className="w-3 h-3" /> Fármacos en {mt.n}:
+                            <div className="p-3 rounded-xl bg-sunken border border-line text-xs space-y-1.5">
+                              <div>
+                                <span className="pill warn">
+                                  <Clock className="w-3 h-3 shrink-0" /> Fármacos en {mt.n}
+                                </span>
                               </div>
-                              <div className="space-y-0.5">
+                              <div className="space-y-1">
                                 {mealMeds.map(med => (
-                                  <div key={med.id || med.nombre} className="text-[11px] text-ink flex items-center justify-between">
+                                  <div key={med.id || med.nombre} className="text-xs text-ink flex items-center justify-between gap-2">
                                     <span>• <strong>{med.nombre}</strong> {med.dosisFrecuencia ? `(${med.dosisFrecuencia})` : ''}</span>
-                                    <span className="text-[10px] text-muted italic">
+                                    <span className="text-[11px] text-muted">
                                       {med.relacionComidas === 'con_comidas' ? 'Con comida' : med.relacionComidas === 'en_ayunas' ? 'En ayunas' : ''}
                                     </span>
                                   </div>
@@ -2176,21 +2201,21 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                           )}
 
                           {/* Platillo Típico Asignado y Botón Intercambiar */}
-                          <div className="mb-2.5 p-2.5 rounded-lg bg-brand-soft/20 border border-brand/20">
+                          <div className="p-3.5 rounded-xl bg-brand-soft/60 border border-line">
                             <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="font-bold text-xs text-brand-dark dark:text-brand flex items-center gap-1">
-                                  🍲 {meal.dishName}
+                              <div className="min-w-0">
+                                <div className="font-semibold text-xs text-brand-dark">
+                                  {meal.dishName}
                                 </div>
                                 {meal.description && (
-                                  <p className="text-[11px] text-muted mt-0.5 leading-snug">
+                                  <p className="text-xs text-muted mt-1 leading-snug">
                                     {meal.description}
                                   </p>
                                 )}
                               </div>
                               <button
                                 type="button"
-                                className="btn btn-2xs btn-outline shrink-0 text-brand border-brand/30 hover:bg-brand-soft flex items-center gap-1"
+                                className="btn btn-sm min-h-[42px] shrink-0 text-xs px-3"
                                 onClick={() => setSwapModal({
                                   dayKey: selectedDayKey,
                                   mealKey: mt.k,
@@ -2198,24 +2223,24 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                                 })}
                                 title="Cambiar por otro platillo salvadoreño equivalente"
                               >
-                                <Shuffle className="w-3 h-3" /> Intercambiar
+                                <Shuffle className="w-3.5 h-3.5" /> Cambiar
                               </button>
                             </div>
                           </div>
 
                           {/* Lista de Ingredientes con Medidas Caseras Exactas */}
-                          <div className="mb-3 space-y-1">
-                            <div className="text-[10px] uppercase font-bold text-muted tracking-wider">
-                              Ingredientes y medidas caseras:
+                          <div className="space-y-1.5">
+                            <div className="eyebrow">
+                              Ingredientes y medidas caseras
                             </div>
-                            <div className="p-2 rounded bg-sunken text-xs space-y-1 border border-line">
+                            <div className="p-3 rounded-xl bg-sunken text-xs space-y-1.5 border border-line">
                               {meal.ingredients.map((ing, iIdx) => {
                                 const cleanNm = cleanDecimalsToIntegers(ing.name || '');
                                 const cleanMs = cleanDecimalsToIntegers(ing.measure || '');
                                 return (
-                                  <div key={iIdx} className="flex items-start justify-between gap-1 leading-snug text-ink text-[11px]">
+                                  <div key={iIdx} className="flex items-start justify-between gap-2 leading-snug text-ink text-xs">
                                     <span>• {cleanNm}</span>
-                                    <span className="font-semibold text-brand shrink-0">{cleanMs}</span>
+                                    <span className="num tabular-nums font-semibold text-brand shrink-0">{cleanMs}</span>
                                   </div>
                                 );
                               })}
@@ -2224,23 +2249,25 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
                           {/* Notas de Preparación y Clínicas */}
                           {meal.prepNotes && (
-                            <div className="text-[11px] text-muted italic mb-2 leading-relaxed">
-                              <span className="font-semibold text-ink not-italic">Cocción: </span>
+                            <div className="text-xs text-muted leading-relaxed">
+                              <span className="font-semibold text-ink">Cocción: </span>
                               {meal.prepNotes}
                             </div>
                           )}
                           {meal.clinicalNotes && (
-                            <div className="p-1.5 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-800 dark:text-amber-400 mb-2">
-                              ⚠️ {meal.clinicalNotes}
+                            <div>
+                              <span className="alert-pill warn">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {meal.clinicalNotes}
+                              </span>
                             </div>
                           )}
                         </div>
 
                         {/* Totales de Macros del Tiempo de Comida */}
-                        <div className="pt-2 border-t border-line flex items-center justify-between text-[11px] text-muted">
-                          <span>CHO: <strong>{f0(meal.totals?.cho)}g</strong></span>
-                          <span>PROT: <strong>{f0(meal.totals?.p)}g</strong></span>
-                          <span>LIP: <strong>{f0(meal.totals?.l)}g</strong></span>
+                        <div className="pt-3 border-t border-line flex items-center justify-between text-xs text-muted num tabular-nums">
+                          <span>CHO <strong className="text-ink">{f0(meal.totals?.cho)}g</strong></span>
+                          <span>PROT <strong className="text-ink">{f0(meal.totals?.p)}g</strong></span>
+                          <span>LIP <strong className="text-ink">{f0(meal.totals?.l)}g</strong></span>
                         </div>
                       </div>
                     );
@@ -2250,33 +2277,33 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             })()}
 
             {/* Paneles de Apoyo: Lista de Compras y Guía de Sustitución */}
-            <div className="grid gap-4 md:grid-cols-2 pt-3 border-t border-line">
+            <div className="grid gap-5 md:grid-cols-2 pt-4 border-t border-line">
               {/* Acordeón: Lista de Compras Semanal */}
-              <div className="border border-line rounded-xl overflow-hidden bg-surface">
+              <div className="border border-line rounded-2xl overflow-hidden bg-surface">
                 <button
                   type="button"
-                  className="w-full p-3 bg-surface-alt flex items-center justify-between gap-2 text-left hover:bg-sunken transition"
+                  className="w-full p-4 min-h-[48px] bg-sunken flex items-center justify-between gap-2 text-left hover:bg-brand-soft/60 transition-colors"
                   onClick={() => setShowGroceryList(!showGroceryList)}
                 >
                   <div className="flex items-center gap-2">
-                    <ShoppingCart className="w-4 h-4 text-brand" />
-                    <span className="text-xs font-bold text-ink">Lista de Compras Semanal (Calculada de los 7 Días)</span>
+                    <ShoppingCart className="w-4 h-4 text-brand shrink-0" />
+                    <span className="text-xs font-semibold text-ink">Lista de Compras Semanal (7 Días)</span>
                   </div>
                   {showGroceryList ? <ChevronUp className="w-4 h-4 text-muted" /> : <ChevronDown className="w-4 h-4 text-muted" />}
                 </button>
 
                 {showGroceryList && (
-                  <div className="p-3.5 space-y-3 max-h-80 overflow-y-auto text-xs">
+                  <div className="p-4 space-y-3 max-h-80 overflow-y-auto text-xs">
                     {Object.values(groceryList).map((cat, cIdx) => (
-                      <div key={cIdx} className="space-y-1">
-                        <div className="font-bold text-[11px] uppercase tracking-wide text-brand">
+                      <div key={cIdx} className="space-y-1.5">
+                        <div className="eyebrow text-brand">
                           {cat.title}
                         </div>
-                        <div className="space-y-0.5 pl-2 border-l-2 border-brand/20">
+                        <div className="space-y-1 pl-2.5 border-l-2 border-line">
                           {cat.items.map((it, itIdx) => (
-                            <div key={itIdx} className="flex items-center justify-between text-ink text-[11px]">
+                            <div key={itIdx} className="flex items-center justify-between gap-2 text-ink text-xs">
                               <span>• {it.name}</span>
-                              <span className="text-muted text-[10px] italic">{it.summary}</span>
+                              <span className="text-muted text-[11px] num tabular-nums">{it.summary}</span>
                             </div>
                           ))}
                         </div>
@@ -2287,25 +2314,25 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
 
               {/* Acordeón: Guía de Sustitución Rápida */}
-              <div className="border border-line rounded-xl overflow-hidden bg-surface">
+              <div className="border border-line rounded-2xl overflow-hidden bg-surface">
                 <button
                   type="button"
-                  className="w-full p-3 bg-surface-alt flex items-center justify-between gap-2 text-left hover:bg-sunken transition"
+                  className="w-full p-4 min-h-[48px] bg-sunken flex items-center justify-between gap-2 text-left hover:bg-brand-soft/60 transition-colors"
                   onClick={() => setShowSubGuide(!showSubGuide)}
                 >
                   <div className="flex items-center gap-2">
-                    <BookOpen className="w-4 h-4 text-brand" />
-                    <span className="text-xs font-bold text-ink">Guía de Sustitución Rápida para el Paciente</span>
+                    <BookOpen className="w-4 h-4 text-brand shrink-0" />
+                    <span className="text-xs font-semibold text-ink">Guía de Sustitución Rápida para el Paciente</span>
                   </div>
                   {showSubGuide ? <ChevronUp className="w-4 h-4 text-muted" /> : <ChevronDown className="w-4 h-4 text-muted" />}
                 </button>
 
                 {showSubGuide && (
-                  <div className="p-3.5 space-y-2.5 max-h-80 overflow-y-auto text-xs">
+                  <div className="p-4 space-y-2.5 max-h-80 overflow-y-auto text-xs">
                     {subGuide.map((g, gIdx) => (
-                      <div key={gIdx} className="p-2 rounded bg-sunken border border-line">
-                        <div className="font-bold text-[11px] text-brand">{g.group}</div>
-                        <div className="text-[11px] text-ink mt-0.5 leading-relaxed">{g.examples}</div>
+                      <div key={gIdx} className="p-3 rounded-xl bg-sunken border border-line">
+                        <div className="font-semibold text-xs text-brand">{g.group}</div>
+                        <div className="text-xs text-ink mt-1 leading-relaxed">{g.examples}</div>
                       </div>
                     ))}
                   </div>
@@ -2318,23 +2345,19 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           /* VISTA B: MENÚ BASE ÚNICO (VISTA TRADICIONAL CON EDICIÓN LIBRE) */
           /* ============================================================== */
           <div>
-            <div className="mb-4 p-2.5 bg-sunken rounded-lg border border-line flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+            <div className="mb-5 p-3.5 bg-sunken rounded-xl border border-line flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span className="text-xs font-semibold text-ink">Rotación de Preparaciones:</span>
-                <div className="inline-flex rounded-md shadow-2xs">
+                <div className="seg" role="group" aria-label="Rotación de preparaciones">
                   {[
-                    { idx: 0, label: 'Opción A (Casera Tradicional)' },
-                    { idx: 1, label: 'Opción B (Rotación de Proteínas)' },
-                    { idx: 2, label: 'Opción C (Vegetales Criollos & Horno)' }
+                    { idx: 0, label: 'Opción A (Tradicional)' },
+                    { idx: 1, label: 'Opción B (Proteínas)' },
+                    { idx: 2, label: 'Opción C (Criollos & Horno)' }
                   ].map(v => (
                     <button
                       key={v.idx}
                       type="button"
-                      className={`px-2.5 py-1 text-xs font-medium transition-all border first:rounded-l-md last:rounded-r-md ${
-                        (variantIdx % 3) === v.idx
-                          ? 'bg-brand text-white border-brand'
-                          : 'bg-surface hover:bg-surface-alt border-line text-ink'
-                      }`}
+                      aria-pressed={(variantIdx % 3) === v.idx}
                       onClick={() => setVariantIdx(v.idx)}
                     >
                       {v.label}
@@ -2344,15 +2367,15 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
               <button
                 type="button"
-                className="btn btn-sm btn-ghost text-xs text-brand flex items-center gap-1"
+                className="btn btn-sm btn-secondary text-xs min-h-[42px]"
                 onClick={() => setVariantIdx(v => v + 1)}
                 title="Alternar a la siguiente combinación típica"
               >
-                <RefreshCw className="w-3 h-3" /> Rotar plato
+                <RefreshCw className="w-3.5 h-3.5" /> Rotar plato
               </button>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-5 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
               {distCalc.mealTotals.filter(mt => isMealActive(mt.k)).map((mt) => {
                 const sugText = suggestedMenus[mt.k];
                 const currentMenu = (p.plan.menu && p.plan.menu[mt.k]) || '';
@@ -2361,25 +2384,27 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 );
 
                 return (
-                  <div key={mt.k} className="rounded-lg border border-line p-4 flex flex-col justify-between bg-surface">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-line">
+                  <div key={mt.k} className="rounded-2xl border border-line p-5 flex flex-col justify-between bg-surface gap-3">
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
                         <span className="font-semibold text-sm text-brand">{mt.n}</span>
-                        <span className="num text-xs text-muted">
+                        <span className="num tabular-nums text-xs text-muted">
                           {f0(mt.kcal)} kcal ({f1(mt.pctVct)}%)
                         </span>
                       </div>
 
                       {mealMeds.length > 0 && (
-                        <div className="mb-2.5 p-2 rounded bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs">
-                          <div className="flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300 text-[11px] mb-1">
-                            <Clock className="w-3 h-3" /> Fármacos en {mt.n}:
+                        <div className="p-3 rounded-xl bg-sunken border border-line text-xs space-y-1.5">
+                          <div>
+                            <span className="pill warn">
+                              <Clock className="w-3 h-3 shrink-0" /> Fármacos en {mt.n}
+                            </span>
                           </div>
-                          <div className="space-y-0.5">
+                          <div className="space-y-1">
                             {mealMeds.map(med => (
-                              <div key={med.id || med.nombre} className="text-[11px] text-ink flex items-center justify-between">
+                              <div key={med.id || med.nombre} className="text-xs text-ink flex items-center justify-between gap-2">
                                 <span>• <strong>{med.nombre}</strong> {med.dosisFrecuencia ? `(${med.dosisFrecuencia})` : ''}</span>
-                                <span className="text-[10px] text-muted italic">
+                                <span className="text-[11px] text-muted">
                                   {med.relacionComidas === 'con_comidas' ? 'Con comida' : med.relacionComidas === 'en_ayunas' ? 'En ayunas' : ''}
                                 </span>
                               </div>
@@ -2388,26 +2413,26 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                         </div>
                       )}
 
-                      <div className="mb-3">
-                        <div className="eyebrow text-[10px] mb-1">Sugerencia según intercambios asignados:</div>
+                      <div>
+                        <div className="eyebrow mb-1.5">Sugerencia según intercambios</div>
                         {sugText ? (
-                          <div className="p-2.5 rounded bg-sunken text-xs whitespace-pre-line leading-relaxed border border-line">
+                          <div className="p-3 rounded-xl bg-sunken text-xs whitespace-pre-line leading-relaxed border border-line">
                             {sugText}
                           </div>
                         ) : (
-                          <p className="text-xs text-muted italic">
-                            Asigne intercambios en {mt.n} arriba para ver las opciones de alimentos sugeridas.
+                          <p className="text-xs text-muted">
+                            Asigne intercambios en {mt.n} arriba para ver las opciones sugeridas.
                           </p>
                         )}
                       </div>
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="lbl mb-0">Menú final para el paciente ({mt.n})</span>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="lbl mb-0">Menú final ({mt.n})</span>
                         {sugText && currentMenu !== sugText && (
                           <button
-                            className="text-[11px] text-brand hover:underline"
+                            className="text-xs font-medium text-brand hover:underline"
                             onClick={() => set('plan.menu.' + mt.k, sugText)}
                           >
                             Usar sugerencia
@@ -2433,25 +2458,26 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         {/* MODAL / DIÁLOGO DE INTERCAMBIO RÁPIDO DE PLATILLO SALVADOREÑO   */}
         {/* ============================================================== */}
         {swapModal && (
-          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-surface border border-line rounded-2xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
-              <div className="p-4 bg-surface-alt border-b border-line flex items-center justify-between">
+              <div className="p-5 bg-sunken border-b border-line flex items-center justify-between gap-3">
                 <div>
                   <h3 className="h3 mb-0 text-brand">Intercambiar Platillo Salvadoreño</h3>
-                  <p className="text-xs text-muted mt-0.5">
+                  <p className="text-xs text-muted mt-1">
                     Seleccione una opción típica compatible para <strong>{MEAL_TIMES.find(m => m.k === swapModal.mealKey)?.n}</strong> del día <strong>{DAYS_OF_WEEK.find(d => d.key === swapModal.dayKey)?.name}</strong>:
                   </p>
                 </div>
                 <button
                   type="button"
-                  className="btn btn-sm btn-ghost p-1"
+                  className="btn btn-sm min-h-[42px] min-w-[42px] p-1"
                   onClick={() => setSwapModal(null)}
+                  aria-label="Cerrar selector"
                 >
                   <X className="w-5 h-5 text-muted hover:text-ink" />
                 </button>
               </div>
 
-              <div className="p-4 overflow-y-auto space-y-3">
+              <div className="p-5 overflow-y-auto space-y-3">
                 {(() => {
                   const targetMealType = swapModal.mealKey === 'c1' || swapModal.mealKey === 'c2' ? 'snack' : swapModal.mealKey;
                   const availableDishes = SALVADORAN_DISHES.filter(d => d.mealType === targetMealType);
@@ -2469,46 +2495,47 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                     return (
                       <div
                         key={dish.id}
-                        className={`p-3.5 rounded-xl border transition-all ${
+                        className={`p-4 rounded-xl border transition-colors ${
                           isCurrent
-                            ? 'border-brand bg-brand-soft/20 ring-1 ring-brand'
-                            : 'border-line bg-surface hover:bg-surface-alt'
+                            ? 'border-brand bg-brand-soft/50'
+                            : 'border-line bg-surface hover:bg-sunken'
                         }`}
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">
-                          <div>
-                            <div className="font-bold text-sm text-ink flex items-center gap-1.5">
-                              <span>🍲 {dish.name}</span>
+                        <div className="flex flex-wrap items-start justify-between gap-2.5 mb-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-sm text-ink flex flex-wrap items-center gap-2">
+                              <span>{dish.name}</span>
                               {dish.costLevel && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface border border-line text-muted">
+                                <span className="pill na text-[10px] py-0.5 px-2">
                                   {dish.costLevel}
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-muted mt-0.5 leading-snug">
+                            <p className="text-xs text-muted mt-1 leading-snug">
                               {dish.description}
                             </p>
                           </div>
                           <button
                             type="button"
-                            className={`btn btn-xs ${isCurrent ? 'btn-outline border-brand text-brand' : 'btn-primary'}`}
+                            className={`btn btn-sm min-h-[42px] shrink-0 ${isCurrent ? 'btn-secondary' : 'btn-primary'}`}
                             onClick={() => handleSwapDish(swapModal.dayKey, swapModal.mealKey, dish.id)}
                             disabled={isCurrent}
                           >
-                            {isCurrent ? 'Platillo actual' : 'Seleccionar este platillo'}
+                            {isCurrent ? 'Platillo actual' : 'Seleccionar'}
                           </button>
                         </div>
 
-                        {/* Preparación y notas clínicas */}
                         {dish.prepNotes && (
-                          <div className="text-[11px] text-muted italic mt-1">
-                            <span className="font-semibold text-ink not-italic">Preparación: </span>
+                          <div className="text-xs text-muted mt-1.5">
+                            <span className="font-semibold text-ink">Preparación: </span>
                             {dish.prepNotes}
                           </div>
                         )}
                         {dish.renalNote && (
-                          <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
-                            ⚠️ {dish.renalNote}
+                          <div className="mt-2">
+                            <span className="alert-pill warn">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {dish.renalNote}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -2517,10 +2544,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 })()}
               </div>
 
-              <div className="p-3 bg-surface-alt border-t border-line flex justify-end">
+              <div className="p-4 bg-sunken border-t border-line flex justify-end">
                 <button
                   type="button"
-                  className="btn btn-sm btn-ghost text-xs"
+                  className="btn btn-sm min-h-[42px]"
                   onClick={() => setSwapModal(null)}
                 >
                   Cerrar
@@ -2532,40 +2559,40 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
       </section>
 
       {/* 4. BUSCADOR Y CATÁLOGO OFICIAL DE LISTAS DE INTERCAMBIO DEL DOCUMENTO PDF */}
-      <section className="card p-5">
+      <section className="card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-brand" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BookOpen className="w-5 h-5 text-brand shrink-0" />
             <div>
-              <h3 className="h3 mb-0">Guía de Intercambios y Tamaños de Porción (Documento Oficial)</h3>
+              <h3 className="h3 mb-0">Guía de Intercambios y Tamaños de Porción</h3>
               <p className="hint mt-0.5">
                 Consulte las porciones exactas de panes, cereales, granos, frutas, lácteos, vegetales sin almidón, proteínas y grasas.
               </p>
             </div>
           </div>
           <button
-            className="btn btn-sm"
+            className="btn btn-sm btn-secondary min-h-[42px]"
             onClick={() => setShowCatalog(!showCatalog)}
           >
             {showCatalog ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            {showCatalog ? 'Ocultar catálogo de alimentos' : 'Ver catálogo completo de alimentos'}
+            {showCatalog ? 'Ocultar catálogo' : 'Ver catálogo completo'}
           </button>
         </div>
 
         {showCatalog && (
-          <div className="mt-4 pt-4 border-t border-line">
-            <div className="flex flex-wrap items-center gap-3 mb-4">
-              <div className="relative flex-1 min-w-[15rem]">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <div className="mt-5 pt-5 border-t border-line">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
                 <input
-                  className="inp pl-9 text-sm"
+                  className="inp pl-9 text-sm min-h-[42px]"
                   placeholder="Buscar alimento o porción (ej. tortilla, avena, manzana, aguacate, pollo)..."
                   value={catalogSearch}
                   onChange={e => setCatalogSearch(e.target.value)}
                 />
               </div>
               <select
-                className="inp w-auto text-sm"
+                className="inp sm:w-56 text-sm min-h-[42px]"
                 value={activeCatalogGroup}
                 onChange={e => setActiveCatalogGroup(e.target.value)}
               >
@@ -2576,22 +2603,22 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </select>
             </div>
 
-            <div className="grid gap-4 max-h-[34rem] overflow-y-auto pr-1">
+            <div className="grid gap-4 max-h-96 overflow-y-auto pr-1">
               {filteredCatalog.map(cat => (
-                <div key={cat.groupKey} className="border border-line rounded-lg overflow-hidden">
-                  <div className="p-3 bg-sunken border-b border-line flex flex-wrap items-center justify-between gap-2">
+                <div key={cat.groupKey} className="border border-line rounded-xl overflow-hidden">
+                  <div className="p-3.5 bg-sunken border-b border-line flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-sm text-brand">{cat.title}</span>
                     <span className="text-xs text-muted">{cat.nutrientNote}</span>
                   </div>
-                  <div className="p-3 grid gap-4">
+                  <div className="p-4 grid gap-4">
                     {cat.subcategories.map(sub => (
                       <div key={sub.name}>
                         <div className="eyebrow mb-2 text-ink">{sub.name}</div>
-                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                           {sub.items.map((item, idx) => (
-                            <div key={idx} className="p-2 rounded border border-line bg-surface flex flex-col justify-between text-xs">
+                            <div key={idx} className="p-3 rounded-xl border border-line bg-surface flex flex-col justify-between text-xs">
                               <span className="font-medium text-ink">{item.food}</span>
-                              <span className="num text-brand mt-1">{item.portion}</span>
+                              <span className="num tabular-nums text-brand font-medium mt-1">{item.portion}</span>
                             </div>
                           ))}
                         </div>
@@ -2612,20 +2639,20 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
       {/* MODAL 1: PERSONALIZACIÓN DE MENÚ CON INTELIGENCIA ARTIFICIAL (GEMINI) */}
       {isAiModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="card max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl animate-fade-in border border-purple-500/30">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-md bg-purple-500/10 text-purple-600 dark:text-purple-400">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="card max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl border border-line">
+            <div className="flex items-center justify-between pb-4 mb-5 border-b border-line">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2 rounded-xl bg-brand-soft text-brand shrink-0">
                   <Sparkles className="w-5 h-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="h3 mb-0">Personalización de Menú con IA</h3>
                   <p className="text-xs text-muted mb-0">Google Gemini adaptado a gastronomía salvadoreña y lineamientos RIISS</p>
                 </div>
               </div>
               <button
-                className="btn btn-sm p-1.5"
+                className="btn btn-sm min-h-[42px] min-w-[42px] p-1.5"
                 onClick={() => {
                   setIsAiModalOpen(false);
                   setAiError(null);
@@ -2638,66 +2665,74 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             </div>
 
             {/* Fila de Usos y Estado de Usuario */}
-            <div className="p-3 mb-4 rounded-lg bg-surface-alt border border-line flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <Bot className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                <span>
-                  Usuario: <strong>{authSession?.user?.email || 'Autenticado'}</strong>
+            <div className="p-3.5 mb-4 rounded-xl bg-sunken border border-line flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bot className="w-4 h-4 text-brand shrink-0" />
+                <span className="truncate">
+                  Usuario: <strong className="text-ink">{authSession?.user?.email || 'Autenticado'}</strong>
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className={`px-2 py-0.5 rounded-full font-bold ${
-                  aiUsage.usos_restantes <= 0 ? 'bg-crit-soft text-crit' : 'bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300'
-                }`}>
-                  {aiUsage.usos_restantes} / {aiUsage.limite_mensual} usos disponibles este mes
-                </span>
-              </div>
+              <span className={`pill num tabular-nums ${
+                aiUsage.usos_restantes <= 0 ? 'crit' : aiUsage.usos_restantes <= 3 ? 'warn' : 'ok'
+              }`}>
+                {aiUsage.usos_restantes} / {aiUsage.limite_mensual} usos este mes
+              </span>
             </div>
 
-            {/* Alerta de Límite Alcanzado (429) o Error */}
+            {/* Alerta de Límite Alcanzado (429) o Error en formato píldora */}
             {aiError && (
-              <div className="p-3 mb-4 rounded-lg bg-crit-soft text-crit border border-crit/30 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold mb-0.5">Aviso del Sistema</p>
-                  <p className="mb-0">{aiError}</p>
-                </div>
+              <div className="mb-4 flex" role="alert">
+                <span className="alert-pill crit">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span><strong>Aviso:</strong> {aiError}</span>
+                </span>
               </div>
             )}
 
-            {/* Mensaje de Éxito */}
+            {/* Mensaje de Éxito en formato píldora */}
             {aiSuccessMessage && (
-              <div className="p-3 mb-4 rounded-lg bg-ok-soft text-ok border border-ok/30 text-xs flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                <div>{aiSuccessMessage}</div>
+              <div className="mb-4 flex" role="status">
+                <span className="alert-pill ok">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{aiSuccessMessage}</span>
+                </span>
               </div>
             )}
 
-            {/* Contexto del Paciente Detectado */}
-            <div className="p-3 mb-4 rounded-lg bg-sunken border border-line text-xs grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div>
-                <span className="text-muted block text-[10px]">PACIENTE:</span>
-                <span className="font-medium text-ink">{p.name || 'Paciente Adulto'}</span>
-              </div>
-              <div>
-                <span className="text-muted block text-[10px]">DIETA HOSPITALARIA:</span>
-                <span className="font-medium text-brand">{rissData?.nombre || 'Dieta General'}</span>
-              </div>
-              <div>
-                <span className="text-muted block text-[10px]">REQUERIMIENTO:</span>
-                <span className="font-medium text-ink">{Math.round(c.vct || 2000)} kcal</span>
-              </div>
-              <div>
-                <span className="text-muted block text-[10px]">ALERGIAS:</span>
-                <span className="font-medium text-ink">{p.allergies || 'Ninguna'}</span>
-              </div>
-            </div>
+            {/* Contexto del Paciente Detectado (datos reales del expediente) */}
+            {(() => {
+              const primDiet = RISS_DIETS.find(d => d.id === (rissData?.primaryDiet || 'normal'));
+              const secDiets = (rissData?.secondaryDiets || []).map(id => RISS_DIETS.find(d => d.id === id)?.name).filter(Boolean);
+              const rissFullName = [primDiet?.name || 'Dieta Normal', ...secDiets].join(' + ');
+              return (
+                <div className="p-4 mb-5 rounded-xl bg-sunken border border-line text-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <span className="eyebrow block">Paciente</span>
+                    <span className="font-semibold text-ink">{p.gen?.nombre || 'Paciente sin nombre'}</span>
+                  </div>
+                  <div>
+                    <span className="eyebrow block">Dieta RIISS</span>
+                    <span className="font-semibold text-brand">{rissFullName}</span>
+                  </div>
+                  <div>
+                    <span className="eyebrow block">Requerimiento</span>
+                    <span className="font-semibold text-ink num tabular-nums">{c.vct ? `${f0(c.vct)} kcal` : 'Sin calcular'}</span>
+                  </div>
+                  <div>
+                    <span className="eyebrow block">Alergias</span>
+                    <span className={`font-semibold ${p.dieta?.alergias ? 'text-crit' : 'text-ink'}`}>
+                      {p.dieta?.alergias || 'Ninguna'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Configuración de la Generación */}
-            <div className="space-y-3 mb-4">
+            <div className="space-y-4 mb-5">
               <div>
-                <label className="block text-xs font-bold text-ink mb-1">
-                  Tiempo de comida a personalizar:
+                <label className="lbl">
+                  Tiempo de comida a personalizar
                 </label>
                 <select
                   className="inp text-xs w-full"
@@ -2713,11 +2748,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-ink mb-1">
-                  Instrucciones o preferencias específicas (Opcional):
+                <label className="lbl">
+                  Instrucciones o preferencias específicas (Opcional)
                 </label>
                 <textarea
-                  className="inp text-xs w-full h-20 resize-none"
+                  className="inp text-xs w-full h-24 resize-none"
                   placeholder="Ej: Prefiere plátano en vez de pan francés, preparación para llevar al trabajo, económico, etc..."
                   value={aiCustomNotes}
                   onChange={e => setAiCustomNotes(e.target.value)}
@@ -2728,14 +2763,14 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
             {/* Resultado Generado por la IA */}
             {aiResultMenu && (
-              <div className="mb-4 p-4 rounded-lg bg-surface border border-purple-500/30">
-                <div className="flex items-center justify-between mb-2 pb-2 border-b border-line">
-                  <span className="text-xs font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" /> Propuesta Personalizada por IA:
+              <div className="mb-5 p-4 rounded-xl bg-surface border border-brand/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-line">
+                  <span className="pill ok">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" /> Propuesta Personalizada por IA
                   </span>
                   <button
                     type="button"
-                    className="btn btn-xs btn-outline text-[11px]"
+                    className="btn btn-sm min-h-[42px] text-xs"
                     onClick={() => {
                       navigator.clipboard.writeText(aiResultMenu);
                       alert('¡Menú copiado al portapapeles!');
@@ -2744,26 +2779,26 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                     Copiar
                   </button>
                 </div>
-                <div className="text-xs text-ink whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto p-2 bg-sunken rounded">
+                <div className="text-xs text-ink whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto p-3 bg-sunken rounded-xl border border-line">
                   {aiResultMenu}
                 </div>
                 <div className="mt-3 flex justify-end gap-2">
                   <button
                     type="button"
-                    className="btn btn-sm btn-primary text-xs"
+                    className="btn btn-sm btn-primary min-h-[42px] text-xs"
                     onClick={handleApplyAiMenu}
                   >
-                    <Check className="w-3.5 h-3.5" /> Aplicar al Plan del Paciente
+                    <Check className="w-4 h-4" /> Aplicar al Plan del Paciente
                   </button>
                 </div>
               </div>
             )}
 
             {/* Botones de Acción */}
-            <div className="flex items-center justify-between pt-3 border-t border-line">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-line">
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-sm min-h-[42px]"
                 onClick={() => setIsAiModalOpen(false)}
                 disabled={isAiLoading}
               >
@@ -2771,11 +2806,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </button>
               <button
                 type="button"
-                className="btn btn-sm bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                className="btn btn-primary btn-sm min-h-[42px] flex items-center gap-1.5 shadow-sm"
                 onClick={handlePersonalizeWithAi}
                 disabled={isAiLoading || aiUsage.usos_restantes <= 0}
               >
-                <Sparkles className={`w-3.5 h-3.5 text-amber-300 ${isAiLoading ? 'animate-spin' : ''}`} />
+                <Sparkles className={`w-4 h-4 ${isAiLoading ? 'animate-spin' : ''}`} />
                 <span>{isAiLoading ? 'Generando menú con IA...' : 'Generar Personalización'}</span>
               </button>
             </div>
@@ -2795,14 +2830,14 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           <div className="card max-w-md w-full p-6 shadow-2xl border border-line">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-md bg-brand-soft text-brand">
+                <div className="p-2 rounded-xl bg-brand-soft text-brand">
                   <Lock className="w-5 h-5" />
                 </div>
                 <h3 id="plan-auth-modal-title" className="h3 mb-0">Acceso a mi cuenta</h3>
               </div>
               <button
                 type="button"
-                className="btn btn-sm min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px]"
+                className="btn btn-sm min-h-[42px] min-w-[42px]"
                 onClick={() => setIsAuthModalOpen(false)}
                 aria-label="Cerrar modal"
               >
@@ -2816,17 +2851,17 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
             {authSession ? (
               <div className="space-y-4">
-                <div className="p-3 rounded-lg bg-sunken border border-line text-xs">
+                <div className="p-3.5 rounded-xl bg-sunken border border-line text-xs">
                   <p className="text-muted mb-1 text-[11px]">Sesión activa como:</p>
                   <p className="font-bold text-ink text-sm">{authSession.user?.email}</p>
                   <div className="mt-2 pt-2 border-t border-line flex items-center justify-between">
                     <span>Usos este mes:</span>
-                    <span className="font-bold text-brand">{aiUsage.usos_restantes} / {aiUsage.limite_mensual} restantes</span>
+                    <span className="font-bold text-brand num tabular-nums">{aiUsage.usos_restantes} / {aiUsage.limite_mensual} restantes</span>
                   </div>
                 </div>
                 <div className="flex justify-between items-center gap-2 pt-2">
-                  <button type="button" className="btn btn-sm min-h-[44px] lg:min-h-[36px]" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
-                  <button type="button" className="btn btn-sm btn-danger min-h-[44px] lg:min-h-[36px] flex items-center gap-1" onClick={handleSignOut}>
+                  <button type="button" className="btn btn-sm min-h-[42px]" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
+                  <button type="button" className="btn btn-sm btn-danger min-h-[42px] flex items-center gap-1" onClick={handleSignOut}>
                     <LogOut className="w-3.5 h-3.5" /> Cerrar sesión
                   </button>
                 </div>
@@ -2834,13 +2869,13 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             ) : (
               <form onSubmit={handleAuthSubmit} className="space-y-3">
                 {authError && (
-                  <div className="p-2.5 rounded bg-crit-soft text-crit text-xs border border-crit" role="alert">
-                    {authError}
+                  <div className="flex" role="alert">
+                    <span className="alert-pill crit">{authError}</span>
                   </div>
                 )}
                 {authSuccess && (
-                  <div className="p-2.5 rounded bg-ok-soft text-ok text-xs border border-ok" role="status">
-                    {authSuccess}
+                  <div className="flex" role="status">
+                    <span className="alert-pill ok">{authSuccess}</span>
                   </div>
                 )}
 

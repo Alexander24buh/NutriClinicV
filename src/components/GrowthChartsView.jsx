@@ -158,7 +158,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
 
     return (
       <div className="relative">
-        <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto bg-surface border border-line rounded-lg shadow-2xs font-sans">
+        <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto bg-surface border border-line rounded-xl shadow-sm font-sans">
           {/* Zonas de clasificación */}
           <polygon points={polyObesidad} fill="#fecdd3" opacity="0.8" />
           <polygon points={polySobrepeso} fill="#fed7aa" opacity="0.8" />
@@ -226,8 +226,8 @@ export default function GrowthChartsView({ p, c, set, upd }) {
               <circle cx={ptX} cy={ptY} r="6" fill="#dc2626" stroke="#ffffff" strokeWidth="2" />
               <line x1={ptX} y1={ptY} x2={ptX} y2={padding.top + plotHeight} stroke="#dc2626" strokeWidth="1" strokeDasharray="3,3" />
               <line x1={padding.left} y1={ptY} x2={ptX} y2={ptY} stroke="#dc2626" strokeWidth="1" strokeDasharray="3,3" />
-              <rect x={ptX - 45} y={ptY - 26} width="90" height="18" rx="4" fill="var(--ink)" opacity="0.9" />
-              <text x={ptX} y={ptY - 14} fill="#ffffff" fontSize="9.5" fontWeight="bold" textAnchor="middle">
+              <rect x={ptX - 45} y={ptY - 26} width="90" height="18" rx="4" fill="var(--ink)" opacity="0.92" />
+              <text x={ptX} y={ptY - 14} fill="var(--surface)" fontSize="9.5" fontWeight="bold" textAnchor="middle">
                 Sem {semGestacional} · IMC {f1(imc)}
               </text>
             </g>
@@ -235,11 +235,13 @@ export default function GrowthChartsView({ p, c, set, upd }) {
         </svg>
 
         {!hasPatientPoint && (
-          <div className="mt-3 p-3 bg-amber-500/10 border border-amber-500/20 rounded-md text-xs text-amber-900 dark:text-amber-300 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="pill warn">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Datos pendientes para graficar
+            </span>
+            <span className="text-xs text-muted">
               {!semGestacional
-                ? 'Ingrese la semana de gestación (entre semana 6 y 42) en Datos del Paciente para graficar el punto sobre la curva.'
+                ? 'Ingrese la semana de gestación (entre semana 6 y 42) en Datos del Paciente.'
                 : 'Ingrese peso y talla actuales para calcular el IMC y trazar la posición gestacional.'}
             </span>
           </div>
@@ -269,20 +271,20 @@ export default function GrowthChartsView({ p, c, set, upd }) {
     return (
       <div className="space-y-4">
         {/* 1. CATÁLOGO INTERACTIVO DE GRÁFICAS OFICIALES CON SUGERENCIA AUTOMÁTICA */}
-        <div className="bg-sunken/60 rounded-xl border border-line p-3.5 space-y-3">
-          {/* Banner de Sugerencia Automática */}
-          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-brand-soft/50 border border-brand/30">
-            <div className="flex items-center gap-2">
+        <div className="bg-sunken/80 rounded-2xl border border-line p-4 space-y-4">
+          {/* Encabezado de Sugerencia Automática */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-brand-soft/60 border border-line">
+            <div className="flex flex-wrap items-center gap-2">
               <Sparkles className="w-4 h-4 text-brand shrink-0" />
               <div className="text-xs text-ink font-semibold">
-                <span>Gráficas sugeridas para este paciente </span>
-                <span className="text-brand font-bold">({sexo === 'F' ? 'Femenino' : 'Masculino'} · {effectiveAge.formattedAge || 'Sin edad'}):</span>
+                <span>Gráficas sugeridas </span>
+                <span className="text-brand font-bold">({sexo === 'F' ? 'Femenino' : 'Masculino'} · {effectiveAge.formattedAge || 'Sin edad'})</span>
               </div>
-              <span className="pill text-[10px] font-bold bg-brand text-white shadow-xs">
+              <span className="pill ok font-semibold">
                 {suggested.groupName}
               </span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {suggested.suggestedChartIds.map(scId => {
                 const scMeta = GROWTH_CHARTS_CATALOG.flatMap(g => g.charts).find(c => c.id === scId);
                 if (!scMeta) return null;
@@ -292,13 +294,13 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                     key={scId}
                     type="button"
                     onClick={() => setSelectedChartId(scId)}
-                    className={`px-2.5 py-1 text-xs rounded-md transition-all flex items-center gap-1.5 border ${
+                    className={`min-h-[42px] px-3 py-1.5 text-xs rounded-xl transition-colors flex items-center gap-1.5 border ${
                       isActive
-                        ? 'bg-brand text-white border-brand font-bold shadow-xs'
-                        : 'bg-surface text-ink border-line hover:border-brand/40'
+                        ? 'bg-brand text-brand-ink border-brand font-semibold shadow-sm'
+                        : 'bg-surface text-ink border-line hover:border-brand'
                     }`}
                   >
-                    <span className="font-extrabold text-[11px]">{scMeta.shortCode}</span>
+                    <span className="font-bold text-[11px]">{scMeta.shortCode}</span>
                     <span className="hidden sm:inline">{scMeta.name.split('(')[0].trim()}</span>
                   </button>
                 );
@@ -307,31 +309,31 @@ export default function GrowthChartsView({ p, c, set, upd }) {
           </div>
 
           {/* 3 Grupos de Tablas Oficiales en Tarjetas Organizadas */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
             {GROWTH_CHARTS_CATALOG.map(group => {
               const isGroupSuggested = suggested.groupId === group.groupId;
               return (
                 <div
                   key={group.groupId}
-                  className={`p-3 rounded-lg border transition-all ${
+                  className={`p-4 rounded-xl border transition-colors ${
                     isGroupSuggested
-                      ? 'border-brand/60 bg-surface shadow-2xs ring-1 ring-brand/20'
-                      : 'border-line bg-surface/70'
+                      ? 'border-brand bg-surface shadow-sm'
+                      : 'border-line bg-surface/80'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center justify-between mb-2.5">
                     <div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-bold text-ink">{group.groupName}</span>
                         {isGroupSuggested && (
-                          <span className="badge badge-primary text-[9px] px-1.5 py-0">Sugerido</span>
+                          <span className="pill ok text-[10px] py-0.5 px-2">Sugerido</span>
                         )}
                       </div>
-                      <div className="text-[10px] text-muted">{group.norma} · {group.ageRangeText}</div>
+                      <div className="text-[11px] text-muted mt-0.5">{group.norma} · {group.ageRangeText}</div>
                     </div>
                   </div>
 
-                  <div className="space-y-1.5 mt-2">
+                  <div className="space-y-2 mt-2">
                     {group.charts.map(chart => {
                       const isChartActive = selectedChartId === chart.id;
                       return (
@@ -339,16 +341,16 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                           key={chart.id}
                           type="button"
                           onClick={() => setSelectedChartId(chart.id)}
-                          className={`w-full text-left p-2 rounded-md border text-xs transition-all flex items-center justify-between gap-2 ${
+                          className={`w-full text-left p-2.5 min-h-[42px] rounded-xl border text-xs transition-colors flex items-center justify-between gap-2 ${
                             isChartActive
-                              ? 'bg-brand text-white border-brand font-semibold shadow-xs'
-                              : 'bg-surface-alt/70 text-ink border-line hover:bg-surface hover:border-line-hover'
+                              ? 'bg-brand text-brand-ink border-brand font-semibold shadow-sm'
+                              : 'bg-sunken text-ink border-line hover:bg-surface hover:border-brand'
                           }`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
-                                isChartActive ? 'bg-white/20 text-white' : 'bg-sunken text-brand'
+                              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${
+                                isChartActive ? 'bg-brand-ink/15 text-brand-ink' : 'bg-surface text-brand border border-line'
                               }`}>
                                 {chart.shortCode}
                               </span>
@@ -356,9 +358,9 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                             </div>
                           </div>
                           {isChartActive ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-white" />
+                            <CheckCircle2 className="w-4 h-4 shrink-0 text-brand-ink" />
                           ) : (
-                            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted" />
+                            <ChevronRight className="w-4 h-4 shrink-0 text-muted" />
                           )}
                         </button>
                       );
@@ -369,36 +371,36 @@ export default function GrowthChartsView({ p, c, set, upd }) {
             })}
           </div>
 
-          {/* Alerta de Desajuste si el usuario selecciona manualmente una tabla que no corresponde a la edad del paciente */}
+          {/* Alerta de Desajuste en formato píldora */}
           {isAgeMismatch && (
-            <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div>
-                <strong>Esta gráfica no corresponde al rango de edad actual del paciente.</strong> El paciente tiene{' '}
-                <span className="font-semibold">{effectiveAge.formattedAge || 'edad sin especificar'}</span>, mientras que esta tabla oficial está estandarizada para{' '}
-                <span className="font-semibold">{chartGroup.ageRangeText}</span>.
-              </div>
+            <div className="flex flex-wrap items-center gap-2" role="alert">
+              <span className="pill warn">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Rango de edad no corresponde
+              </span>
+              <span className="text-xs text-muted">
+                El paciente tiene <strong className="text-ink">{effectiveAge.formattedAge || 'edad sin especificar'}</strong> y esta tabla corresponde a <strong className="text-ink">{chartGroup.ageRangeText}</strong>.
+              </span>
             </div>
           )}
         </div>
 
         {/* 2. TRAZADO DINÁMICO DE LA GRÁFICA SVG */}
-        <div className="p-3 bg-surface rounded-xl border border-line shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-line">
-            <div className="flex items-center gap-2">
-              <span className="badge badge-primary text-[10px] px-2 py-0.5">{chartMeta.shortCode}</span>
+        <div className="p-4 bg-surface rounded-2xl border border-line shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-line">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="pill ok">{chartMeta.shortCode}</span>
               <span className="text-xs font-bold text-ink uppercase tracking-wide">
                 {chartMeta.name} — Niñ{sexo === 'F' ? 'as' : 'os'} ({chartGroup.groupName})
               </span>
             </div>
             {hasPatientPoint && (
-              <span className={`pill ${level} text-xs font-bold`}>
+              <span className={`pill ${level}`}>
                 Diagnóstico: {diagnosis}
               </span>
             )}
           </div>
 
-          <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto bg-surface border border-line rounded-lg shadow-2xs font-sans">
+          <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto bg-surface border border-line rounded-xl shadow-sm font-sans">
             {/* Ejes X e Y */}
             <line x1={padding.left} y1={padding.top} x2={padding.left} y2={padding.top + plotHeight} stroke="var(--ink)" strokeWidth="1.2" />
             <line x1={padding.left} y1={padding.top + plotHeight} x2={padding.left + plotWidth} y2={padding.top + plotHeight} stroke="var(--ink)" strokeWidth="1.2" />
@@ -466,8 +468,8 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                 <circle cx={patientSvgX} cy={patientSvgY} r="6" fill="#dc2626" stroke="#ffffff" strokeWidth="2" />
                 <line x1={patientSvgX} y1={patientSvgY} x2={patientSvgX} y2={padding.top + plotHeight} stroke="#dc2626" strokeWidth="1" strokeDasharray="3,3" />
                 <line x1={padding.left} y1={patientSvgY} x2={patientSvgX} y2={patientSvgY} stroke="#dc2626" strokeWidth="1" strokeDasharray="3,3" />
-                <rect x={patientSvgX - 45} y={patientSvgY - 26} width="90" height="18" rx="4" fill="var(--ink)" opacity="0.9" />
-                <text x={patientSvgX} y={patientSvgY - 14} fill="#ffffff" fontSize="9.5" fontWeight="bold" textAnchor="middle">
+                <rect x={patientSvgX - 45} y={patientSvgY - 26} width="90" height="18" rx="4" fill="var(--ink)" opacity="0.92" />
+                <text x={patientSvgX} y={patientSvgY - 14} fill="var(--surface)" fontSize="9.5" fontWeight="bold" textAnchor="middle">
                   {ptLabel}
                 </text>
               </g>
@@ -475,7 +477,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
           </svg>
 
           {/* Información y Cortes Estadísticos bajo la Gráfica */}
-          <div className="mt-2.5 p-2.5 bg-surface-alt rounded-lg border border-line text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-2.5 p-2.5 bg-sunken rounded-lg border border-line text-xs flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
               <div className="font-semibold text-ink">
                 {chartMeta.description}
@@ -505,7 +507,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
 
   // ==== RENDERIZADOR DE EVALUACIÓN ANTROPOMÉTRICA DE ADULTO ====
   const renderAdultChart = () => {
-    const isAdultoMayor = edadAnos != null && edadAnos >= 65;
+    const isAdultoMayor = edadAnos != null && edadAnos >= 60;
     const currentImc = imc;
     const imcSecoVal = c.imcSeco;
 
@@ -513,7 +515,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
     const minVal = 14, maxVal = 44;
     const getPosPct = v => Math.min(100, Math.max(0, ((v - minVal) / (maxVal - minVal)) * 100));
 
-    // Rangos según OMS convencional o OPS Adulto Mayor
+    // Rangos según OMS convencional o OPS Adulto Mayor (≥ 60 años)
     const ranges = isAdultoMayor ? [
       { name: 'Bajo peso', from: 14, to: 23, color: '#38bdf8' },
       { name: 'Normal (OPS)', from: 23, to: 28, color: '#22c55e' },
@@ -534,34 +536,34 @@ export default function GrowthChartsView({ p, c, set, upd }) {
     return (
       <div className="space-y-4">
         {/* Calibrador de IMC en Adulto */}
-        <div className="p-4 bg-sunken rounded-xl border border-line">
+        <div className="p-4 sm:p-5 bg-sunken rounded-2xl border border-line">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <span className="text-xs font-bold text-ink uppercase tracking-wider">
-                Calibrador Visual de IMC {isAdultoMayor ? '(Criterios OPS · Adulto Mayor ≥ 65 años)' : '(Puntos de Corte Estándar OMS)'}
+                Calibrador Visual de IMC {isAdultoMayor ? '(Criterios OPS · Adulto Mayor ≥ 60 años)' : '(Puntos de Corte Estándar OMS)'}
               </span>
-              <div className="text-[11px] text-muted">
+              <div className="text-[11px] text-muted num tabular-nums mt-0.5">
                 {isAdultoMayor
-                  ? 'Bajo peso < 23 · Normal 23 a 28 · Sobrepeso 28 a 32 · Obesidad > 32 kg/m²'
-                  : 'Bajo peso < 18.5 · Normal 18.5 a 24.9 · Sobrepeso 25 a 29.9 · Obesidad ≥ 30 kg/m²'}
+                  ? 'Bajo peso < 23.0 · Normal 23.0 a 27.9 · Sobrepeso 28.0 a 31.9 · Obesidad ≥ 32.0 kg/m²'
+                  : 'Bajo peso < 18.5 · Normal 18.5 a 24.9 · Sobrepeso 25.0 a 29.9 · Obesidad ≥ 30.0 kg/m²'}
               </div>
             </div>
             {c.imcCl && (
-              <span className={`pill ${c.imcCl.level} text-xs font-bold`}>
+              <span className={`pill ${c.imcCl.level} num tabular-nums`}>
                 IMC: {f1(currentImc)} kg/m² · {c.imcCl.label}
               </span>
             )}
           </div>
 
           {/* Barra Visual de Espectro de IMC */}
-          <div className="relative pt-6 pb-2">
+          <div className="relative pt-6 pb-3">
             {/* Marcador del Paciente */}
             {markerPct != null && (
               <div
                 className="absolute top-0 -translate-x-1/2 flex flex-col items-center transition-all duration-300 z-10"
                 style={{ left: `${markerPct}%` }}
               >
-                <div className="px-2 py-0.5 rounded bg-ink text-surface text-[10px] font-bold shadow-sm whitespace-nowrap">
+                <div className="px-2 py-0.5 rounded-md bg-ink text-surface text-[10px] font-bold shadow-sm whitespace-nowrap num tabular-nums">
                   {f1(currentImc)} kg/m²
                 </div>
                 <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-ink" />
@@ -569,7 +571,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
             )}
 
             {/* Barra de segmentos */}
-            <div className="h-6 w-full rounded-md overflow-hidden flex shadow-inner border border-line">
+            <div className="h-6 w-full rounded-lg overflow-hidden flex shadow-inner border border-line">
               {ranges.map(rg => {
                 const wPct = ((rg.to - rg.from) / (maxVal - minVal)) * 100;
                 return (
@@ -592,14 +594,14 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                 style={{ left: `${secoMarkerPct}%` }}
               >
                 <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[5px] border-b-brand" />
-                <div className="px-1.5 py-0.2 rounded bg-brand text-white text-[9px] font-bold shadow-xs whitespace-nowrap">
+                <div className="px-1.5 py-0.5 rounded-md bg-brand text-brand-ink text-[10px] font-bold shadow-sm whitespace-nowrap num tabular-nums">
                   Seco: {f1(imcSecoVal)}
                 </div>
               </div>
             )}
 
             {/* Escala numérica inferior */}
-            <div className="flex justify-between text-[10px] text-muted num mt-1 px-1">
+            <div className="flex justify-between text-[10px] text-muted num tabular-nums mt-1.5 px-1">
               <span>14</span>
               <span>18.5</span>
               <span>25.0</span>
@@ -611,44 +613,44 @@ export default function GrowthChartsView({ p, c, set, upd }) {
         </div>
 
         {/* Tarjetas de Parámetros Antropométricos de Adulto */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="p-3 bg-surface rounded-lg border border-line shadow-2xs">
-            <div className="flex items-center justify-between mb-1">
+        <div className="grid gap-4 grid-cols-1 md:grid-cols-3">
+          <div className="p-4 bg-surface rounded-xl border border-line shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
               <span className="text-xs font-semibold text-ink">Circunferencia de Cintura</span>
-              {c.cinturaCl && <span className={`pill ${c.cinturaCl.level} text-[10px]`}>{c.cinturaCl.label}</span>}
+              {c.cinturaCl && <span className={`pill ${c.cinturaCl.level} text-[10px] py-0.5 px-2`}>{c.cinturaCl.label}</span>}
             </div>
             <div className="flex items-baseline gap-1.5">
-              <span className="num text-2xl font-bold text-ink">{c.cintura != null ? f1(c.cintura) : '—'}</span>
+              <span className="num tabular-nums text-2xl font-bold text-ink">{c.cintura != null ? f1(c.cintura) : '—'}</span>
               <span className="text-xs text-muted">cm</span>
             </div>
-            <div className="text-[11px] text-muted mt-1">
+            <div className="text-[11px] text-muted mt-1 num tabular-nums">
               {sexo === 'M' ? 'Corte: Normal < 94 · Riesgo ≥ 102 cm' : 'Corte: Normal < 80 · Riesgo ≥ 88 cm'}
             </div>
           </div>
 
-          <div className="p-3 bg-surface rounded-lg border border-line shadow-2xs">
-            <div className="flex items-center justify-between mb-1">
+          <div className="p-4 bg-surface rounded-xl border border-line shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
               <span className="text-xs font-semibold text-ink">Índice Cintura / Cadera</span>
-              {c.iccCl && <span className={`pill ${c.iccCl.level} text-[10px]`}>{c.iccCl.label}</span>}
+              {c.iccCl && <span className={`pill ${c.iccCl.level} text-[10px] py-0.5 px-2`}>{c.iccCl.label}</span>}
             </div>
             <div className="flex items-baseline gap-1.5">
-              <span className="num text-2xl font-bold text-ink">{c.icc != null ? f2(c.icc) : '—'}</span>
+              <span className="num tabular-nums text-2xl font-bold text-ink">{c.icc != null ? f2(c.icc) : '—'}</span>
             </div>
-            <div className="text-[11px] text-muted mt-1">
+            <div className="text-[11px] text-muted mt-1 num tabular-nums">
               {sexo === 'M' ? 'Límite normal: ≤ 0.90 (Androide si > 0.90)' : 'Límite normal: ≤ 0.85 (Androide si > 0.85)'}
             </div>
           </div>
 
-          <div className="p-3 bg-surface rounded-lg border border-line shadow-2xs">
-            <div className="flex items-center justify-between mb-1">
+          <div className="p-4 bg-surface rounded-xl border border-line shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
               <span className="text-xs font-semibold text-ink">Masa Muscular / Grasa</span>
-              {c.gc != null && <span className="pill ok text-[10px]">{f1(c.gc)}% grasa</span>}
+              {c.gc != null && <span className="pill ok text-[10px] py-0.5 px-2 num tabular-nums">{f1(c.gc)}% grasa</span>}
             </div>
             <div className="flex items-baseline gap-1.5">
-              <span className="num text-lg font-bold text-ink">{c.ambc != null ? `${f1(c.ambc)} cm²` : '—'}</span>
+              <span className="num tabular-nums text-lg font-bold text-ink">{c.ambc != null ? `${f1(c.ambc)} cm²` : '—'}</span>
               <span className="text-[11px] text-muted">cAMB (Heymsfield)</span>
             </div>
-            <div className="text-[11px] text-muted mt-1">
+            <div className="text-[11px] text-muted mt-1 num tabular-nums">
               {c.pesoSeco != null ? `Peso seco activo: ${f1(c.pesoSeco)} kg` : (c.pAj != null ? `Peso ajustado: ${f1(c.pAj)} kg` : 'Reserva muscular y grasa')}
             </div>
           </div>
@@ -658,25 +660,23 @@ export default function GrowthChartsView({ p, c, set, upd }) {
   };
 
   return (
-    <div className="card p-5 border-l-4 border-l-brand bg-surface">
+    <div className="card p-5 sm:p-6 bg-surface">
       {/* Encabezado del Módulo Antropométrico Gráfico */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-line">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-brand-soft text-brand flex items-center justify-center font-bold">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-line">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
             <TrendingUp className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="eyebrow" style={{ fontSize: '.7rem', color: 'var(--brand)' }}>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="eyebrow text-brand">
                 {evaluationModel === 'embarazada'
                   ? 'MINSAL EL SALVADOR · ATALAH'
                   : evaluationModel === 'pediatrico'
                   ? 'MINSAL UNIDAD DE NUTRICIÓN · OMS 2006/2007'
                   : 'EVALUACIÓN ANTROPOMÉTRICA DE ADULTO'}
               </span>
-              <span className="badge badge-primary text-[10px] py-0.5 px-2">
-                Curvas Oficiales
-              </span>
+              <span className="pill ok">Curvas Oficiales</span>
             </div>
             <h3 className="h3 mb-0 text-ink">
               {evaluationModel === 'embarazada'
@@ -689,54 +689,52 @@ export default function GrowthChartsView({ p, c, set, upd }) {
         </div>
 
         {/* Selector de Población / Modelo */}
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg shadow-2xs border border-line p-0.5 bg-sunken">
-            <button
-              type="button"
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${evaluationModel === 'adulto' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'}`}
-              onClick={() => {
-                upd(x => ({ ...x, gen: { ...x.gen, modeloEvaluacion: 'adulto', embarazada: false } }));
-              }}
-              title="Evaluación de Adulto (IMC según criterios OMS / OPS para mayores de 19 años)"
-            >
-              Adulto (IMC ≥ 19 a)
-            </button>
-            <button
-              type="button"
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${evaluationModel === 'pediatrico' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'}`}
-              onClick={() => {
-                upd(x => ({ ...x, gen: { ...x.gen, modeloEvaluacion: 'pediatrico', embarazada: false } }));
-              }}
-              title="Gráficas de Crecimiento OMS (MINSAL El Salvador para menores de 19 años)"
-            >
-              Pediatría (OMS &lt; 19 a)
-            </button>
-            <button
-              type="button"
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${evaluationModel === 'embarazada' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'}`}
-              onClick={() => {
-                upd(x => ({ ...x, gen: { ...x.gen, modeloEvaluacion: 'embarazada', embarazada: true, sexo: 'F' } }));
-              }}
-              title="Evaluación Nutricional de la Embarazada (Atalah / MINSAL)"
-            >
-              Embarazada
-            </button>
-          </div>
+        <div className="seg" role="group" aria-label="Modelo antropométrico">
+          <button
+            type="button"
+            aria-pressed={evaluationModel === 'adulto'}
+            onClick={() => {
+              upd(x => ({ ...x, gen: { ...x.gen, modeloEvaluacion: 'adulto', embarazada: false } }));
+            }}
+            title="Evaluación de Adulto (IMC según criterios OMS / OPS para mayores de 19 años)"
+          >
+            Adulto (≥ 19 a)
+          </button>
+          <button
+            type="button"
+            aria-pressed={evaluationModel === 'pediatrico'}
+            onClick={() => {
+              upd(x => ({ ...x, gen: { ...x.gen, modeloEvaluacion: 'pediatrico', embarazada: false } }));
+            }}
+            title="Gráficas de Crecimiento OMS (MINSAL El Salvador para menores de 19 años)"
+          >
+            Pediatría (&lt; 19 a)
+          </button>
+          <button
+            type="button"
+            aria-pressed={evaluationModel === 'embarazada'}
+            onClick={() => {
+              upd(x => ({ ...x, gen: { ...x.gen, modeloEvaluacion: 'embarazada', embarazada: true, sexo: 'F' } }));
+            }}
+            title="Evaluación Nutricional de la Embarazada (Atalah / MINSAL)"
+          >
+            Embarazada
+          </button>
         </div>
       </div>
 
       {/* Indicador informativo de criterio aplicado */}
-      <div className="mb-4 px-3 py-2 rounded-lg bg-surface-alt border border-line text-xs flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Info className="w-4 h-4 text-brand shrink-0" />
-          <span className="text-ink">
+      <div className="mb-5 px-4 py-3 rounded-xl bg-sunken border border-line text-xs flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-start gap-2 min-w-0 flex-1">
+          <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+          <span className="text-ink leading-relaxed">
             {evaluationModel === 'pediatrico' ? (
               <>
                 <strong>Criterio Pediátrico y Adolescente Activo (OMS):</strong> Paciente menor de 19 años ({effectiveAge.formattedAge || 'edad no especificada'}). Se evalúa con las <strong>Tablas Oficiales de Crecimiento OMS 2006 y 2007 (MINSAL El Salvador)</strong> según su grupo de edad y sexo ({sexo === 'F' ? 'Femenino' : 'Masculino'}).
               </>
             ) : evaluationModel === 'adulto' ? (
               <>
-                <strong>Criterio de Adulto Activo:</strong> Paciente de 19 años o más ({effectiveAge.formattedAge || 'edad no especificada'}). Se evalúa el estado nutricional mediante <strong>Índice de Masa Corporal (IMC)</strong> {edadAnos >= 65 ? 'bajo criterios OPS (Adulto Mayor)' : 'según puntos de corte estándar de la OMS'}.
+                <strong>Criterio de Adulto Activo:</strong> Paciente de 19 años o más ({effectiveAge.formattedAge || 'edad no especificada'}). Se evalúa el estado nutricional mediante <strong>Índice de Masa Corporal (IMC)</strong> {edadAnos >= 60 ? 'bajo criterios OPS (Adulto Mayor ≥ 60 años)' : 'según puntos de corte estándar de la OMS'}.
               </>
             ) : (
               <>
@@ -745,40 +743,42 @@ export default function GrowthChartsView({ p, c, set, upd }) {
             )}
           </span>
         </div>
-        <span className="pill text-[10px] font-bold uppercase tracking-wider shrink-0 bg-brand-soft text-brand">
-          {evaluationModel === 'pediatrico' ? 'OMS < 19 AÑOS' : evaluationModel === 'adulto' ? 'IMC ADULTO ≥ 19 AÑOS' : 'GESTACIONAL'}
+        <span className="pill ok shrink-0">
+          {evaluationModel === 'pediatrico' ? 'OMS < 19 AÑOS' : evaluationModel === 'adulto' ? 'IMC ADULTO ≥ 19' : 'GESTACIONAL'}
         </span>
       </div>
 
       {/* Inputs específicos para el modelo */}
       {evaluationModel === 'embarazada' && (
-        <div className="mb-4 p-3 bg-brand-soft/30 border border-brand/20 rounded-lg grid gap-3 sm:grid-cols-3 text-xs">
+        <div className="mb-5 p-4 bg-sunken border border-line rounded-xl grid gap-4 sm:grid-cols-3 text-xs">
           <div>
-            <label className="font-semibold text-ink block mb-1">Semana Gestacional:</label>
+            <label className="lbl">Semana Gestacional</label>
             <input
               type="number"
+              inputMode="numeric"
               min="6"
               max="42"
-              className="inp text-xs"
+              className="inp num tabular-nums"
               placeholder="Ej. 24"
               value={g.semGestacional || ''}
               onChange={e => set('gen.semGestacional', e.target.value)}
             />
           </div>
           <div>
-            <label className="font-semibold text-ink block mb-1">Peso Pregestacional (kg):</label>
+            <label className="lbl">Peso Pregestacional (kg)</label>
             <input
               type="number"
+              inputMode="decimal"
               step="any"
-              className="inp text-xs"
+              className="inp num tabular-nums"
               placeholder="Ej. 58.5"
               value={g.pesoPregestacional || ''}
               onChange={e => set('gen.pesoPregestacional', e.target.value)}
             />
           </div>
           <div>
-            <label className="font-semibold text-ink block mb-1">Estado de Gestación:</label>
-            <div className="text-muted pt-2">
+            <label className="lbl">Estado de Gestación</label>
+            <div className="text-ink font-medium pt-2.5 num tabular-nums">
               {semGestacional
                 ? `Trimestre ${semGestacional < 14 ? '1°' : semGestacional < 28 ? '2°' : '3°'} (${semGestacional} semanas)`
                 : 'Ingrese semanas'}
@@ -788,37 +788,40 @@ export default function GrowthChartsView({ p, c, set, upd }) {
       )}
 
       {evaluationModel === 'pediatrico' && (
-        <div className="mb-4 p-3 bg-brand-soft/30 border border-brand/20 rounded-lg grid gap-3 sm:grid-cols-4 text-xs">
+        <div className="mb-5 p-4 bg-sunken border border-line rounded-xl grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 text-xs">
           <div>
-            <label className="font-semibold text-ink block mb-1">Edad en Años:</label>
+            <label className="lbl">Edad en Años</label>
             <input
               type="number"
+              inputMode="numeric"
               min="0"
               max="19"
-              className="inp text-xs"
+              className="inp num tabular-nums"
               value={g.edad || ''}
               onChange={e => set('gen.edad', e.target.value)}
             />
           </div>
           <div>
-            <label className="font-semibold text-ink block mb-1">Edad en Meses cumplidos:</label>
+            <label className="lbl">Edad en Meses cumplidos</label>
             <input
               type="number"
+              inputMode="numeric"
               min="0"
               max="228"
-              className="inp text-xs"
+              className="inp num tabular-nums"
               placeholder="Ej. 18"
               value={g.edadMeses || ''}
               onChange={e => set('gen.edadMeses', e.target.value)}
             />
           </div>
           <div>
-            <label className="font-semibold text-ink block mb-1">Perímetro Cefálico (cm):</label>
+            <label className="lbl">Perímetro Cefálico (cm)</label>
             {effectiveAge.isUnder2 ? (
               <input
                 type="number"
+                inputMode="decimal"
                 step="any"
-                className="inp text-xs"
+                className="inp num tabular-nums"
                 placeholder="0-24m (ej. 45)"
                 value={a.pc || ''}
                 onChange={e => set('antro.pc', e.target.value)}
@@ -828,20 +831,18 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                 <input
                   type="text"
                   disabled
-                  className="inp text-xs opacity-50 cursor-not-allowed bg-[var(--sunken)]"
+                  className="inp opacity-50 cursor-not-allowed bg-sunken"
                   value={a.pc || ''}
-                  placeholder="Solo aplicable de 0 a 24 meses"
+                  placeholder="Solo aplicable 0–24 meses"
                 />
-                <span className="text-[10px] text-muted italic block mt-0.5">
-                  Solo aplicable de 0 a 24 meses (desactivado para ≥ 2 años)
-                </span>
+                <span className="hint">Solo aplicable de 0 a 24 meses</span>
               </div>
             )}
           </div>
           <div>
-            <label className="font-semibold text-ink block mb-1">Tipo de Medición:</label>
+            <label className="lbl">Tipo de Medición</label>
             <select
-              className="inp text-xs"
+              className="inp"
               value={a.longitudTipo || (effectiveAge.isUnder2 ? 'acostado' : 'de_pie')}
               onChange={e => set('antro.longitudTipo', e.target.value)}
             >
@@ -853,33 +854,33 @@ export default function GrowthChartsView({ p, c, set, upd }) {
       )}
 
       {/* Área del Gráfico Interactivo */}
-      <div className="mb-4">
+      <div className="mb-5">
         {evaluationModel === 'embarazada' && renderPregnancyChart()}
         {evaluationModel === 'pediatrico' && renderPediatricChart()}
         {evaluationModel === 'adulto' && renderAdultChart()}
       </div>
 
       {/* Diagnóstico Antropométrico y Conexión en Cascada con el PAN */}
-      <div className="p-4 rounded-lg border bg-surface-alt border-line">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+      <div className="p-4 sm:p-5 rounded-xl border bg-sunken border-line">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-2.5">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-brand" />
-            <span className="text-xs font-bold text-ink uppercase tracking-wider">
-              Diagnóstico Antropométrico Derivado y Conexión en Cascada con el PAN:
+            <Sparkles className="w-4 h-4 text-brand shrink-0" />
+            <span className="eyebrow text-ink">
+              Diagnóstico Antropométrico Derivado y Conexión con el PAN
             </span>
           </div>
           {evaluationModel === 'embarazada' && pregnancyResult && (
-            <span className={`pill ${pregnancyResult.level} text-xs font-bold`}>
+            <span className={`pill ${pregnancyResult.level}`}>
               {pregnancyResult.diagnosis}
             </span>
           )}
           {evaluationModel === 'pediatrico' && chartEval && (
-            <span className={`pill ${chartEval.level} text-xs font-bold`}>
+            <span className={`pill ${chartEval.level}`}>
               {chartEval.chartMeta.shortCode}: {chartEval.diagnosis}
             </span>
           )}
           {evaluationModel === 'adulto' && c.imcCl && (
-            <span className={`pill ${c.imcCl.level} text-xs font-bold`}>
+            <span className={`pill ${c.imcCl.level}`}>
               {c.imcCl.label}
             </span>
           )}

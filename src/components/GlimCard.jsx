@@ -122,20 +122,12 @@ export default function GlimCard({ p, c, set }) {
     { v: 'severe', label: 'Severo (Est. 2)', activeCls: 'bg-crit-soft border-crit text-crit font-semibold' }
   ];
 
-  const resultBorderColor = res.level === 'crit'
-    ? 'var(--crit)'
-    : res.level === 'warn'
-      ? 'var(--warn)'
-      : res.level === 'ok'
-        ? 'var(--ok)'
-        : 'var(--line)';
-
   return (
-    <section className="card p-4 sm:p-5 [&_.pill]:whitespace-normal [&_.pill]:max-w-full [&_.pill]:leading-tight [&_.pill]:py-0.5">
+    <section className="card p-5 sm:p-6">
       {/* Cabecera */}
-      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
+      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 mb-5">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-0.5">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <Stethoscope className="w-4 h-4 text-brand shrink-0" />
             <h3 className="h3 mb-0">Diagnóstico de Desnutrición GLIM (2019)</h3>
             <span className={'pill ' + res.level} role="status">{res.label}</span>
@@ -149,7 +141,7 @@ export default function GlimCard({ p, c, set }) {
           {canAutoFill && (
             <button
               type="button"
-              className="btn btn-sm text-xs min-h-[44px] xl:min-h-[34px]"
+              className="btn btn-sm btn-secondary text-xs min-h-[42px]"
               onClick={handleAutoFill}
               title="Sugerir criterios GLIM desde IMC, pérdida de peso, masa muscular, ingesta y PCR sin asumir respuestas faltantes"
             >
@@ -160,7 +152,7 @@ export default function GlimCard({ p, c, set }) {
           {res.totalAnswered > 0 && (
             <button
               type="button"
-              className="btn btn-sm btn-danger text-xs min-h-[44px] xl:min-h-[34px]"
+              className="btn btn-sm btn-danger text-xs min-h-[42px]"
               onClick={handleReset}
               aria-label="Reiniciar criterios GLIM"
             >
@@ -173,9 +165,9 @@ export default function GlimCard({ p, c, set }) {
 
       {/* Vínculo con Paso 1 (Cribado NRS-2002 / MNA) */}
       {(c.nrs2002?.completed || c.mna?.completed) && (
-        <div className="mb-4 space-y-2">
+        <div className="mb-5 space-y-2.5">
           {c.nrs2002?.completed && (
-            <div className="p-2.5 rounded-lg border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed">
+            <div className="p-3 rounded-xl border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed">
               <span className="text-muted">
                 <strong className="text-ink">Paso 1 (Cribado NRS-2002):</strong>{' '}
                 {c.nrs2002.isAtRisk
@@ -186,7 +178,7 @@ export default function GlimCard({ p, c, set }) {
             </div>
           )}
           {c.mna?.completed && (
-            <div className="p-2.5 rounded-lg border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed">
+            <div className="p-3 rounded-xl border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed">
               <span className="text-muted">
                 <strong className="text-ink">Paso 1 (Cribado MNA Adulto Mayor):</strong>{' '}
                 {c.mna.isAtRisk || c.mna.isMalnourished
@@ -199,23 +191,25 @@ export default function GlimCard({ p, c, set }) {
         </div>
       )}
 
-      {/* Aviso poblacional en pediatría / embarazo */}
+      {/* Aviso poblacional en píldora */}
       {(c.isPediatrico || c.isEmbarazada) && (
-        <div className="mb-4 p-2.5 rounded-lg border border-line bg-sunken text-xs text-muted leading-relaxed flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
-          <span>
-            <strong className="text-ink">Nota clínica de validación:</strong> Los criterios GLIM están validados para <strong>adultos (≥ 18 años)</strong>. En {c.isEmbarazada && c.isPediatrico ? 'gestación adolescente' : c.isEmbarazada ? 'gestación' : 'pediatría'}, el diagnóstico nutricional debe basarse en las curvas {c.isEmbarazada ? 'Atalah (MINSAL)' : 'OMS 2006/2007'}.
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <span className="pill warn">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Validado para adultos (≥ 18 años)
+          </span>
+          <span className="text-xs text-muted">
+            En {c.isEmbarazada && c.isPediatrico ? 'gestación adolescente' : c.isEmbarazada ? 'gestación' : 'pediatría'}, el diagnóstico nutricional debe basarse en las curvas {c.isEmbarazada ? 'Atalah (MINSAL)' : 'OMS 2006/2007'}.
           </span>
         </div>
       )}
 
       {/* Dos columnas en escritorio amplio (>= xl): Fenotípicos | Etiológicos */}
-      <div className="grid gap-4 xl:grid-cols-2 items-start mb-4">
+      <div className="grid gap-5 xl:grid-cols-2 items-start mb-5">
         {/* COLUMNA 1: CRITERIOS FENOTÍPICOS */}
-        <div className="grid gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-line">
+        <div className="grid gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-line">
             <span className="eyebrow text-brand">Criterios Fenotípicos (≥ 1)</span>
-            <span className={`pill ${res.phenotypicCount > 0 ? 'warn' : 'na'}`}>
+            <span className={`pill num tabular-nums ${res.phenotypicCount > 0 ? 'warn' : 'na'}`}>
               {res.phenotypicCount} / 3 positivos
             </span>
           </div>
@@ -225,15 +219,15 @@ export default function GlimCard({ p, c, set }) {
             return (
               <div
                 key={item.k}
-                className="p-3 rounded-lg border border-line bg-sunken grid gap-2.5 min-w-0"
+                className="p-4 rounded-xl border border-line bg-sunken grid gap-3 min-w-0"
               >
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-semibold text-ink leading-snug">{item.title}</div>
                   <p className="text-xs text-muted leading-relaxed mt-0.5">{item.desc}</p>
-                  {item.hint && <div className="text-xs font-medium text-brand mt-1">{item.hint}</div>}
+                  {item.hint && <div className="text-xs font-medium text-brand mt-1 num tabular-nums">{item.hint}</div>}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="group" aria-label={item.title}>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" role="group" aria-label={item.title}>
                   {PHENO_CHOICES.map(ch => {
                     const active = val === ch.v;
                     return (
@@ -242,7 +236,7 @@ export default function GlimCard({ p, c, set }) {
                         type="button"
                         aria-pressed={active}
                         onClick={() => setField(item.k, active ? null : ch.v)}
-                        className={`btn btn-sm text-xs min-h-[44px] xl:min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-sunken ${
+                        className={`btn btn-sm text-xs min-h-[42px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                           active ? ch.activeCls : ''
                         }`}
                       >
@@ -257,10 +251,10 @@ export default function GlimCard({ p, c, set }) {
         </div>
 
         {/* COLUMNA 2: CRITERIOS ETIOLÓGICOS */}
-        <div className="grid gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-line">
+        <div className="grid gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-line">
             <span className="eyebrow text-brand">Criterios Etiológicos (≥ 1)</span>
-            <span className={`pill ${res.etiologicCount > 0 ? 'warn' : 'na'}`}>
+            <span className={`pill num tabular-nums ${res.etiologicCount > 0 ? 'warn' : 'na'}`}>
               {res.etiologicCount} / 2 positivos
             </span>
           </div>
@@ -270,12 +264,12 @@ export default function GlimCard({ p, c, set }) {
             return (
               <div
                 key={item.k}
-                className="p-3 rounded-lg border border-line bg-sunken grid gap-2.5 min-w-0"
+                className="p-4 rounded-xl border border-line bg-sunken grid gap-3 min-w-0"
               >
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-semibold text-ink leading-snug">{item.title}</div>
                   <p className="text-xs text-muted leading-relaxed mt-0.5">{item.desc}</p>
-                  {item.hint && <div className="text-xs font-medium text-brand mt-1">{item.hint}</div>}
+                  {item.hint && <div className="text-xs font-medium text-brand mt-1 num tabular-nums">{item.hint}</div>}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2" role="group" aria-label={item.title}>
@@ -283,8 +277,8 @@ export default function GlimCard({ p, c, set }) {
                     type="button"
                     aria-pressed={val === true}
                     onClick={() => setField(item.k, val === true ? null : true)}
-                    className={`btn btn-sm text-xs min-h-[44px] xl:min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-sunken ${
-                      val === true ? 'bg-warn-soft border-warn text-warn font-semibold' : ''
+                    className={`btn btn-sm text-xs min-h-[42px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      val === true ? 'bg-warn-soft border-warn-border text-warn font-semibold' : ''
                     }`}
                   >
                     Presente (Sí)
@@ -293,7 +287,7 @@ export default function GlimCard({ p, c, set }) {
                     type="button"
                     aria-pressed={val === false}
                     onClick={() => setField(item.k, val === false ? null : false)}
-                    className={`btn btn-sm text-xs min-h-[44px] xl:min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-sunken ${
+                    className={`btn btn-sm text-xs min-h-[42px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                       val === false ? 'btn-primary' : ''
                     }`}
                   >
@@ -305,23 +299,20 @@ export default function GlimCard({ p, c, set }) {
           })}
 
           {/* Regla de estadificación GLIM */}
-          <div className="p-3 rounded-lg border border-line bg-surface text-xs text-muted leading-relaxed">
+          <div className="p-4 rounded-xl border border-line bg-surface text-xs text-muted leading-relaxed">
             <strong className="text-ink">Regla de estadificación GLIM:</strong> Basta cumplir <strong>≥ 1 criterio fenotípico</strong> y <strong>≥ 1 criterio etiológico</strong> para diagnosticar desnutrición. Un solo criterio fenotípico en rango severo clasifica el caso como <strong>Estadio 2 (Desnutrición severa)</strong>.
           </div>
         </div>
       </div>
 
       {/* RESULTADO FINAL GLIM */}
-      <div
-        className="p-3.5 rounded-lg border border-line bg-sunken border-l-4 grid gap-2"
-        style={{ borderLeftColor: resultBorderColor }}
-      >
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="p-4 rounded-xl border border-line bg-sunken grid gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="eyebrow">Resultado GLIM</span>
             <span className={'pill ' + res.level}>{res.label}</span>
           </div>
-          <span className="text-xs text-muted num">
+          <span className="text-xs text-muted num tabular-nums">
             Fenotípicos: {res.phenotypicCount}/3 · Etiológicos: {res.etiologicCount}/2
           </span>
         </div>

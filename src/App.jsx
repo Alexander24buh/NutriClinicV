@@ -28,6 +28,7 @@ import ClinicalTextRewriteField from './components/ClinicalTextRewriteField.jsx'
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
+import StickyPatientSummary from './components/StickyPatientSummary.jsx';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
 import { calculateNRS2002, calculateGLIM, calculateMNA, MNA_DEFAULT_STATE, calculateDryWeight } from './utils/clinicalCalculations.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
@@ -1151,14 +1152,14 @@ function Check({ path, label }) {
 
 function Metric({ label, value, unit, flag, note }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-2.5 border-b border-line last:border-0">
+    <div className="flex items-start justify-between gap-4 py-3 border-b border-line last:border-0">
       <div className="min-w-0">
-        <div className="text-sm">{label}</div>
+        <div className="text-sm font-medium text-ink">{label}</div>
         {note && <div className="hint">{note}</div>}
       </div>
-      <div className="flex flex-col items-end gap-1 text-right">
-        <div className="num text-sm whitespace-nowrap">
-          {value}{unit && <span className="text-muted text-xs ml-1">{unit}</span>}
+      <div className="flex flex-col items-end gap-1.5 text-right shrink-0">
+        <div className="num tabular-nums text-sm font-medium text-ink whitespace-nowrap">
+          {value}{unit && <span className="text-muted text-xs ml-1 font-sans font-normal">{unit}</span>}
         </div>
         <Pill f={flag} />
       </div>
@@ -1168,10 +1169,10 @@ function Metric({ label, value, unit, flag, note }) {
 
 function Stat({ label, value, unit }) {
   return (
-    <div className="min-w-[4.2rem]">
+    <div className="min-w-0">
       <div className="eyebrow" style={{ fontSize: '0.64rem' }}>{label}</div>
-      <div className="num text-lg leading-tight">
-        {value}{unit && <span className="text-xs text-muted ml-1">{unit}</span>}
+      <div className="num tabular-nums text-lg leading-tight font-semibold text-ink">
+        {value}{unit && <span className="text-xs text-muted ml-1 font-sans font-normal">{unit}</span>}
       </div>
     </div>
   );
@@ -1189,35 +1190,35 @@ const TABS = [
 function SaveStatusBadge({ saveStatus, lastSavedAt, isCloudActive }) {
   if (saveStatus === 'saving') {
     return (
-      <span className="pill warn text-[11px]" role="status">
-        <RefreshCw className="w-3 h-3 animate-spin" /> Guardando cambios...
+      <span className="pill warn" role="status">
+        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> Guardando...
       </span>
     );
   }
   if (saveStatus === 'syncing_cloud') {
     return (
-      <span className="pill low text-[11px]" role="status">
-        <RefreshCw className="w-3 h-3 animate-spin" /> Sincronizando con nube...
+      <span className="pill low" role="status">
+        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> Sincronizando...
       </span>
     );
   }
   if (saveStatus === 'error') {
     return (
-      <span className="pill crit text-[11px]" role="status">
-        <AlertTriangle className="w-3 h-3" /> Cambios sin sincronizar en nube
+      <span className="pill crit" role="status">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Sin sincronizar
       </span>
     );
   }
   if (saveStatus === 'saved_cloud' && isCloudActive) {
     return (
-      <span className="pill ok text-[11px]" role="status" title="Sincronizado en este dispositivo y en tu cuenta en la nube">
-        <CheckCircle2 className="w-3 h-3" /> Sincronizado en nube{lastSavedAt ? ` · ${lastSavedAt}` : ''}
+      <span className="pill ok" role="status" title="Sincronizado en este dispositivo y en tu cuenta en la nube">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Nube{lastSavedAt ? ` · ${lastSavedAt}` : ''}
       </span>
     );
   }
   return (
-    <span className="pill ok text-[11px]" role="status" title="Datos guardados en el almacenamiento local de este navegador">
-      <CheckCircle2 className="w-3 h-3" /> Guardado localmente{lastSavedAt ? ` · ${lastSavedAt}` : ''}
+    <span className="pill ok" role="status" title="Datos guardados en el almacenamiento local de este navegador">
+      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Local{lastSavedAt ? ` · ${lastSavedAt}` : ''}
     </span>
   );
 }
@@ -1238,33 +1239,33 @@ function Header({
   isWideMode,
   toggleWideMode
 }) {
-  const { p, c } = useCtx();
+  const { p } = useCtx();
   return (
     <header
-      className="sticky top-0 z-40 bg-surface border-b border-line shadow-xs no-print transition-colors"
-      style={{ top: 0, paddingTop: 'env(safe-area-inset-top, 0px)' }}
+      className="bg-surface border-b border-line no-print transition-colors"
+      style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
     >
-      <div className={`mx-auto ${isWideMode ? 'max-w-[1720px]' : 'max-w-[1440px]'} px-4 sm:px-6 transition-all duration-200`}>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 sm:py-2.5">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      <div className={`w-full mx-auto ${isWideMode ? 'max-w-screen-2xl' : 'max-w-7xl'} px-4 sm:px-6 transition-all duration-200`}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 py-3">
+          <div className="flex items-center gap-3 min-w-0">
             {/* Botón para colapsar/expandir barra lateral de pacientes en escritorio */}
             <button
               type="button"
-              className={`btn btn-sm hidden lg:flex items-center gap-1.5 transition-colors ${
-                !sidebarVisible ? 'border-brand text-brand font-semibold bg-brand-soft shadow-xs' : ''
+              className={`btn btn-sm hidden xl:inline-flex items-center gap-1.5 min-h-[42px] transition-colors ${
+                !sidebarVisible ? 'btn-secondary font-semibold' : ''
               }`}
               onClick={toggleSidebar}
               title={sidebarVisible ? "Ocultar barra lateral de pacientes (más espacio para tablas anchas)" : "Mostrar barra lateral de pacientes"}
               aria-label="Alternar barra lateral"
             >
               {sidebarVisible ? <PanelLeftClose className="w-4 h-4 text-muted" /> : <PanelLeftOpen className="w-4 h-4 text-brand" />}
-              <span className="text-xs">{sidebarVisible ? 'Ocultar pacientes' : 'Ver pacientes'}</span>
+              <span className="text-xs">{sidebarVisible ? 'Ocultar pacientes' : 'Pacientes'}</span>
             </button>
 
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="brandname">NutriClínica</h1>
-                <span className="pill ok hidden sm:inline-flex text-[10px] py-0.5 px-2">v2.0 Clínico</span>
+                <span className="pill ok hidden sm:inline-flex">v2.0 Clínico</span>
                 <SaveStatusBadge saveStatus={saveStatus} lastSavedAt={lastSavedAt} isCloudActive={isCloudActive} />
               </div>
               <div className="text-xs text-muted truncate mt-0.5">
@@ -1278,71 +1279,52 @@ function Header({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="hidden sm:flex flex-wrap gap-x-4 gap-y-1">
-              <Stat label="IMC" value={f1(c.imc)} unit="kg/m²" />
-              <Stat label="Cambio" value={c.cambio == null ? '—' : fs(-c.cambio)} unit="%" />
-              <Stat label="GEB" value={f0(c.geb)} unit="kcal" />
-              <Stat label="VCT" value={f0(c.vct)} unit="kcal" />
-              <Stat label="Proteína" value={c.macros ? f0(c.macros.p.g) : '—'} unit="g" />
-              {c.egfr != null && <Stat label="eGFR" value={f0(c.egfr)} unit="mL/min" />}
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Botón de Modo Pantalla Ancha */}
+            <button
+              type="button"
+              className={`btn btn-sm hidden md:inline-flex items-center gap-1.5 min-h-[42px] transition-colors ${
+                isWideMode ? 'btn-secondary font-semibold' : ''
+              }`}
+              onClick={toggleWideMode}
+              title={isWideMode ? "Restaurar ancho estándar" : "Expandir ancho para lectura cómoda de tablas"}
+              aria-label="Alternar modo pantalla ancha"
+            >
+              {isWideMode ? <Minimize2 className="w-4 h-4 text-brand" /> : <Maximize2 className="w-4 h-4 text-muted" />}
+              <span className="text-xs hidden xl:inline">{isWideMode ? 'Ancho normal' : 'Expandir'}</span>
+            </button>
 
-            <div className="flex items-center gap-2">
-              {/* Botón de Modo Pantalla Ancha (Espacio extendido para tablas grandes) */}
-              <button
-                type="button"
-                className={`btn btn-sm hidden md:flex items-center gap-1.5 min-h-[44px] lg:min-h-[36px] transition-colors ${
-                  isWideMode ? 'border-brand text-brand font-semibold bg-brand-soft shadow-xs' : ''
-                }`}
-                onClick={toggleWideMode}
-                title={isWideMode ? "Restaurar ancho estándar (1440px)" : "Modo expandido: Pantalla completa (1720px) para leer tablas anchas sin hacer zoom"}
-                aria-label="Alternar modo pantalla ancha"
-              >
-                {isWideMode ? <Minimize2 className="w-3.5 h-3.5 text-brand" /> : <Maximize2 className="w-3.5 h-3.5 text-muted" />}
-                <span className="text-xs hidden xl:inline">{isWideMode ? 'Ancho normal' : 'Pantalla ancha'}</span>
-              </button>
+            <button
+              className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[42px] px-3.5 touch-manipulation"
+              onClick={onOpenNoteModal}
+              title="Generar nota de atención nutricional hospitalaria editable en Word (.docx)"
+            >
+              <FileText className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Generar nota</span>
+            </button>
 
-              <button
-                className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[44px] px-3 touch-manipulation"
-                onClick={onOpenNoteModal}
-                title="Generar nota de atención nutricional hospitalaria editable en Word (.docx)"
-              >
-                <FileText className="w-4 h-4" />
-                <span className="hidden md:inline">Generar nota</span>
-              </button>
+            <button
+              className={`btn btn-sm min-h-[42px] min-w-[42px] flex items-center justify-center px-3 touch-manipulation ${isCloudActive ? 'border-brand/40 text-brand' : ''}`}
+              onClick={onOpenAccount}
+              title={isCloudActive ? 'Mi cuenta profesional y sincronización en la nube' : 'Modo local temporal'}
+              aria-label="Mi cuenta profesional"
+            >
+              {isCloudActive ? <User className="w-4 h-4 text-brand shrink-0" /> : <CloudOff className="w-4 h-4 text-muted shrink-0" />}
+              <span className="hidden md:inline max-w-36 truncate">{accountLabel || (isCloudActive ? 'Mi cuenta' : 'Modo local')}</span>
+            </button>
 
-              <button
-                className={`btn btn-sm min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 touch-manipulation ${isCloudActive ? 'border-brand text-brand' : ''}`}
-                onClick={onOpenAccount}
-                title={isCloudActive ? 'Mi cuenta profesional y sincronización en la nube' : 'Modo local temporal'}
-                aria-label="Mi cuenta profesional"
-              >
-                {isCloudActive ? <User className="w-4 h-4 text-brand" /> : <CloudOff className="w-4 h-4 text-muted" />}
-                <span className="hidden md:inline ml-1.5 max-w-[9rem] truncate">{accountLabel || (isCloudActive ? 'Mi cuenta' : 'Modo local')}</span>
-              </button>
-
-              <button
-                className="btn btn-sm min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 touch-manipulation"
-                onClick={toggleTheme}
-                title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-                aria-label="Cambiar tema claro / oscuro"
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4 text-warn" /> : <Moon className="w-4 h-4 text-brand" />}
-              </button>
-            </div>
+            <button
+              className="btn btn-sm min-h-[42px] min-w-[42px] flex items-center justify-center px-2.5 touch-manipulation"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+              aria-label="Cambiar tema claro / oscuro"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-warn" /> : <Moon className="w-4 h-4 text-brand" />}
+            </button>
           </div>
         </div>
 
-        {/* Micro-resumen clínico persistente en celular */}
-        <div className="sm:hidden flex items-center justify-between gap-1.5 py-1 px-1 border-t border-line text-[11px] font-mono overflow-x-auto no-scrollbar bg-sunken">
-          <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">IMC {f1(c.imc)}</span>
-          <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">VCT {f0(c.vct)} kcal</span>
-          <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line font-bold">Prot {c.macros ? f0(c.macros.p.g) : '—'} g</span>
-          {c.egfr != null && <span className="pill whitespace-nowrap shrink-0 text-[10px] py-0.5 px-2 bg-surface border border-line">eGFR {f0(c.egfr)}</span>}
-        </div>
-
-        <nav role="tablist" aria-label="Módulos" className="flex overflow-x-auto -mb-px">
+        <nav role="tablist" aria-label="Módulos" className="flex overflow-x-auto no-scrollbar -mb-px gap-1">
           {TABS.map(([k, n], i) => (
             <button
               key={k}
@@ -1351,7 +1333,7 @@ function Header({
               className="tab"
               onClick={() => setTab(k)}
             >
-              <span className="num text-xs mr-1.5 opacity-70">{i + 1}</span>{n}
+              <span className="num tabular-nums text-xs mr-1.5 opacity-70">{i + 1}</span>{n}
             </button>
           ))}
         </nav>
@@ -1376,19 +1358,19 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
 
   return (
     <aside className="no-print min-w-0">
-      <div className="card p-3">
-        <div className="flex items-center justify-between mb-2">
-          <span className="eyebrow">Pacientes ({state.patients.length})</span>
-          <span className={`pill text-[10px] ${isCloudActive ? 'ok' : 'na'}`}>
-            {isCloudActive ? '☁ Sincronizado' : 'Local'}
+      <div className="card p-5 grid gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="eyebrow">Pacientes (<span className="num tabular-nums">{state.patients.length}</span>)</span>
+          <span className={`pill ${isCloudActive ? 'ok' : 'na'}`}>
+            {isCloudActive ? 'Nube' : 'Local'}
           </span>
         </div>
 
-        <div className="relative mb-2">
-          <Search className="w-3.5 h-3.5 absolute left-3 lg:left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
           <input
             type="text"
-            className="inp text-base lg:text-xs pl-9 lg:pl-8 min-h-[44px] lg:min-h-[34px]"
+            className="inp text-sm pl-9 min-h-[42px]"
             placeholder="Buscar por nombre o exp..."
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -1396,11 +1378,11 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
           />
         </div>
 
-        <button className="btn btn-primary w-full mb-3 min-h-[44px] lg:min-h-[38px]" onClick={addP}>
-          <Plus className="w-4 h-4 mr-1 shrink-0" /> Nuevo paciente
+        <button className="btn btn-primary w-full min-h-[44px]" onClick={addP}>
+          <Plus className="w-4 h-4 shrink-0" /> Nuevo paciente
         </button>
 
-        <ul className="grid gap-1.5 max-h-[19rem] overflow-y-auto mb-3">
+        <ul className="grid gap-2 max-h-72 overflow-y-auto pr-0.5">
           {filteredPatients.map(x => {
             const act = x.id === state.activeId;
             return (
@@ -1408,14 +1390,14 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
                 <button
                   onClick={() => setActive(x.id)}
                   aria-current={act ? 'true' : undefined}
-                  className="w-full text-left rounded-md px-2.5 py-2 border transition-colors"
-                  style={{
-                    background: act ? 'var(--brand-soft)' : 'var(--surface)',
-                    borderColor: act ? 'var(--brand)' : 'var(--line)'
-                  }}
+                  className={`w-full text-left rounded-xl px-3 py-2.5 border transition-colors min-h-[44px] ${
+                    act
+                      ? 'bg-brand-soft border-brand text-brand-dark'
+                      : 'bg-surface border-line hover:bg-sunken hover:border-brand/50 text-ink'
+                  }`}
                 >
-                  <div className="text-sm font-medium truncate">{x.gen.nombre || 'Paciente sin nombre'}</div>
-                  <div className="text-xs text-muted truncate">
+                  <div className="text-sm font-semibold truncate">{x.gen.nombre || 'Paciente sin nombre'}</div>
+                  <div className="text-xs text-muted truncate mt-0.5 tabular-nums">
                     {[x.gen.expediente && `Exp: ${x.gen.expediente}`, x.gen.edad && `${x.gen.edad} a`, x.gen.sexo === 'M' ? 'M' : x.gen.sexo === 'F' ? 'F' : ''].filter(Boolean).join(' · ') || 'Sin datos'}
                   </div>
                 </button>
@@ -1423,18 +1405,18 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
             );
           })}
           {filteredPatients.length === 0 && (
-            <li className="text-xs text-muted p-2 text-center">No se encontraron pacientes.</li>
+            <li className="text-xs text-muted p-3 text-center">No se encontraron pacientes.</li>
           )}
         </ul>
 
         {/* Respaldo y Nube */}
-        <div className="pt-3 border-t border-line grid gap-1.5">
-          <div className="eyebrow mb-1 text-[10px]">Copia de Seguridad</div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button className="btn btn-sm text-xs justify-start min-h-[44px] lg:min-h-[36px]" onClick={onExportJson} title="Descargar todos los pacientes en un archivo JSON">
+        <div className="pt-4 border-t border-line grid gap-2.5">
+          <div className="eyebrow">Copia de seguridad</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button className="btn btn-sm text-xs justify-center min-h-[42px]" onClick={onExportJson} title="Descargar todos los pacientes en un archivo JSON">
               <Download className="w-3.5 h-3.5 shrink-0" /> Exportar
             </button>
-            <button className="btn btn-sm text-xs justify-start min-h-[44px] lg:min-h-[36px]" onClick={() => fileInputRef.current?.click()} title="Importar pacientes desde un archivo JSON">
+            <button className="btn btn-sm text-xs justify-center min-h-[42px]" onClick={() => fileInputRef.current?.click()} title="Importar pacientes desde un archivo JSON">
               <Upload className="w-3.5 h-3.5 shrink-0" /> Importar
             </button>
             <input
@@ -1446,7 +1428,7 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
             />
           </div>
 
-          <button className="btn btn-sm text-xs justify-center mt-1 border-dashed min-h-[44px] lg:min-h-[36px]" onClick={onOpenAccount}>
+          <button className="btn btn-sm btn-secondary text-xs justify-center min-h-[42px]" onClick={onOpenAccount}>
             {isCloudActive ? <User className="w-3.5 h-3.5 text-brand shrink-0" /> : <CloudOff className="w-3.5 h-3.5 text-muted shrink-0" />}
             <span>{isCloudActive ? 'Mi cuenta y nube' : 'Modo local'}</span>
           </button>
@@ -1462,23 +1444,23 @@ function TabPaciente({ removeP }) {
   const isFem = p.gen.sexo === 'F';
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,19rem)]">
-      <div className="grid gap-4 content-start">
-        <section className="card p-5">
+    <div className="grid gap-6 xl:grid-cols-12 items-start">
+      <div className="grid gap-6 content-start xl:col-span-8 min-w-0">
+        <section className="card p-5 sm:p-6">
           <h2 className="h2">Datos generales</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Nombre completo" className="sm:col-span-2"><In path="gen.nombre" /></Field>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-3">
               <Field label="Edad en años"><In path="gen.edad" num unit="años" /></Field>
               <Field label="Edad en meses" hint="0–59 m (lactantes/niños)"><In path="gen.edadMeses" num unit="meses" /></Field>
             </div>
             <Field label="Sexo"><Sel path="gen.sexo" options={[['', 'Seleccione'], ['F', 'Femenino'], ['M', 'Masculino']]} /></Field>
-            <Field label="Fecha de consulta"><In path="gen.fecha" type="date"/></Field>
+            <Field label="Fecha de consulta"><In path="gen.fecha" type="date" /></Field>
             <Field label="No. de expediente"><In path="gen.expediente" /></Field>
             <Field label="Servicio / Unidad hospitalaria"><In path="gen.servicio" placeholder="Ej. Medicina Interna, Cirugía..." /></Field>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Field label="No. Cama"><In path="gen.cama" inputMode="numeric" placeholder="12" /></Field>
-              <Field label="DEIH"><In path="gen.deih" inputMode="numeric" placeholder="4°" hint="Días Estancia Hosp." /></Field>
+              <Field label="DEIH"><In path="gen.deih" inputMode="numeric" placeholder="4°" hint="Días Estancia" /></Field>
               <Field label="Día Evol."><In path="gen.diaEvolucion" inputMode="numeric" placeholder="6°" /></Field>
             </div>
             <Field label="Responsable de la nota" className="sm:col-span-2"><In path="gen.responsable" placeholder="Lic. / Nutricionista Clínico" /></Field>
@@ -1502,25 +1484,29 @@ function TabPaciente({ removeP }) {
 
         {/* Condición Obstétrica / Gestación */}
         {isFem && (
-          <section className="card p-5 border-l-4" style={{ borderLeftColor: 'var(--brand)' }}>
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="h3 mb-0">Condición Obstétrica / Embarazo</h3>
+          <section className="card p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <h3 className="h3 mb-0">Condición Obstétrica / Embarazo</h3>
+                  {p.gen.embarazada && (
+                    <span className="pill ok">Atalah / IOM activo</span>
+                  )}
+                </div>
                 <p className="text-xs text-muted">Habilita las curvas de evaluación nutricional Atalah (MINSAL El Salvador) y requerimientos IOM</p>
               </div>
-              <label className="flex items-center gap-2 cursor-pointer select-none">
+              <label className="chk shrink-0">
                 <input
                   type="checkbox"
-                  className="w-4 h-4 rounded text-brand focus:ring-brand"
                   checked={Boolean(p.gen.embarazada)}
                   onChange={e => set('gen.embarazada', e.target.checked)}
                 />
-                <span className="text-sm font-semibold">¿Paciente embarazada?</span>
+                <span className="text-sm font-medium">¿Paciente embarazada?</span>
               </label>
             </div>
 
             {p.gen.embarazada && (
-              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[var(--line)]">
+              <div className="grid gap-5 sm:grid-cols-2 pt-4 border-t border-line">
                 <Field label="Edad gestacional" hint="Rango de curvas Atalah: 6 a 42 semanas">
                   <In path="gen.semGestacional" num unit="sem" placeholder="Ej. 24" />
                 </Field>
@@ -1533,41 +1519,53 @@ function TabPaciente({ removeP }) {
         )}
       </div>
 
-      <div className="grid gap-4 content-start">
+      <div className="grid gap-5 content-start xl:col-span-4 min-w-0">
         {c.isEmbarazada && (
-          <div className="card p-4 border-l-4" style={{ borderLeftColor: 'var(--brand)' }}>
-            <div className="text-sm font-semibold text-brand">Modelo Activo: Gestación (Atalah / MINSAL)</div>
-            <p className="text-xs text-muted mt-1">
-              Las curvas de IMC/Edad gestacional determinarán el diagnóstico antropométrico y guiarán el PAN sin restricciones energéticas dañinas.
+          <div className="card p-5 grid gap-2.5">
+            <div>
+              <span className="pill ok">
+                <Activity className="w-3.5 h-3.5 shrink-0" /> Modelo Activo: Gestación (Atalah / MINSAL)
+              </span>
+            </div>
+            <p className="text-xs text-muted leading-relaxed">
+              Las curvas de IMC/Edad gestacional determinarán el diagnóstico antropométrico y guiarán el plan sin restricciones energéticas dañinas.
             </p>
           </div>
         )}
         {c.isPediatrico && (
-          <div className="card p-4 border-l-4" style={{ borderLeftColor: 'var(--warn)' }}>
-            <div className="text-sm font-semibold" style={{ color: 'var(--warn)' }}>Modelo Activo: Pediatría OMS</div>
-            <p className="text-xs text-muted mt-1">
+          <div className="card p-5 grid gap-2.5">
+            <div>
+              <span className="pill warn">
+                <Activity className="w-3.5 h-3.5 shrink-0" /> Modelo Activo: Pediatría OMS
+              </span>
+            </div>
+            <p className="text-xs text-muted leading-relaxed">
               Patrones OMS 2006 (0–5 años) y OMS 2007 (5–19 años) con puntajes Z y ecuaciones pediátricas FAO/OMS/Schofield.
             </p>
           </div>
         )}
         {!c.sexo && (
-          <div className="card p-4">
-            <div className="text-sm font-medium">Falta indicar el sexo</div>
-            <p className="hint">Se necesita para el peso ideal, las curvas de crecimiento y las ecuaciones de gasto energético.</p>
+          <div className="card p-5 grid gap-2">
+            <div>
+              <span className="pill warn">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Falta indicar el sexo
+              </span>
+            </div>
+            <p className="hint" style={{ marginTop: 0 }}>Se necesita para el peso ideal, las curvas de crecimiento y las ecuaciones de gasto energético.</p>
           </div>
         )}
-        <div className="card p-4">
-          <div className="eyebrow mb-2">Paciente</div>
+        <div className="card p-5 grid gap-3">
+          <div className="eyebrow">Gestión del expediente</div>
           {!conf ? (
-            <button className="btn btn-danger w-full" onClick={() => setConf(true)}>
-              <Trash2 className="w-4 h-4 mr-1" /> Eliminar paciente
+            <button className="btn btn-danger w-full min-h-[42px]" onClick={() => setConf(true)}>
+              <Trash2 className="w-4 h-4 shrink-0" /> Eliminar paciente
             </button>
           ) : (
-            <div className="grid gap-2">
-              <p className="text-sm">Se borrarán todos los datos de este paciente. Esta acción no se puede deshacer.</p>
-              <div className="flex gap-2">
-                <button className="btn btn-danger flex-1" onClick={() => { setConf(false); removeP(); }}>Sí, eliminar</button>
-                <button className="btn flex-1" onClick={() => setConf(false)}>Cancelar</button>
+            <div className="grid gap-3">
+              <p className="text-sm text-ink">Se borrarán todos los datos de este paciente. Esta acción no se puede deshacer.</p>
+              <div className="flex flex-wrap gap-2">
+                <button className="btn btn-danger flex-1 min-h-[42px]" onClick={() => { setConf(false); removeP(); }}>Sí, eliminar</button>
+                <button className="btn flex-1 min-h-[42px]" onClick={() => setConf(false)}>Cancelar</button>
               </div>
             </div>
           )}
@@ -1584,11 +1582,11 @@ function SubA() {
       {/* Gráfica Interactiva de Crecimiento OMS / Evaluación Nutricional Gestacional Atalah MINSAL */}
       <GrowthChartsView p={p} c={c} set={set} upd={upd} />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-        <div className="grid gap-4 content-start min-w-0">
-          <section className="card p-5">
+      <div className="grid gap-6 xl:grid-cols-12 items-start">
+        <div className="grid gap-6 content-start xl:col-span-8 min-w-0">
+          <section className="card p-5 sm:p-6">
             <h3 className="h3">Peso y talla</h3>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-5 grid-cols-1 sm:grid-cols-3">
               <Field label="Peso actual"><In path="antro.peso" num unit="kg" /></Field>
               <Field label={c.isPediatrico && getPatientEffectiveAge(p.gen.edad, p.gen.edadMeses).isUnder2 ? "Longitud recumbente" : "Talla"}>
                 <In path="antro.talla" num unit="cm" />
@@ -1598,7 +1596,7 @@ function SubA() {
 
             {/* Campos complementarios para pediatría */}
             {c.isPediatrico && (
-              <div className="grid gap-4 sm:grid-cols-2 mt-4 pt-4 border-t border-[var(--line)]">
+              <div className="grid gap-5 sm:grid-cols-2 mt-5 pt-5 border-t border-line">
                 <Field
                   label="Perímetro cefálico"
                   hint={
@@ -1613,7 +1611,7 @@ function SubA() {
                     <input
                       type="text"
                       disabled
-                      className="inp opacity-50 cursor-not-allowed bg-[var(--sunken)]"
+                      className="inp opacity-50 cursor-not-allowed bg-sunken"
                       value={p.antro.pc || ''}
                       placeholder="Solo aplicable de 0 a 24 meses"
                     />
@@ -1625,7 +1623,7 @@ function SubA() {
               </div>
             )}
 
-            <div className="mt-4 max-w-sm">
+            <div className="mt-5 max-w-md">
               <Field label="Tiempo en que ocurrió el cambio de peso" hint="Define el umbral de pérdida significativa (Blackburn).">
                 <Sel path="antro.periodo" options={PERIODOS.map(x => [x.k, x.l])} />
               </Field>
@@ -1634,55 +1632,58 @@ function SubA() {
 
           <DryWeightCalculator p={p} c={c} upd={upd} />
 
-        <section className="card p-5">
-          <h3 className="h3">Circunferencias</h3>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Cintura"><In path="antro.cintura" num unit="cm" /></Field>
-            <Field label="Cadera"><In path="antro.cadera" num unit="cm" /></Field>
-            <Field label="Circunferencia del brazo"><In path="antro.cb" num unit="cm" /></Field>
-          </div>
-        </section>
-        <section className="card p-5">
-          <h3 className="h3">Pliegues cutáneos</h3>
-          <div className="grid gap-4 sm:grid-cols-4">
-            <Field label="Tricipital"><In path="antro.pct" num unit="mm" /></Field>
-            <Field label="Bicipital"><In path="antro.pbi" num unit="mm" /></Field>
-            <Field label="Subescapular"><In path="antro.psub" num unit="mm" /></Field>
-            <Field label="Suprailíaco"><In path="antro.psup" num unit="mm" /></Field>
-          </div>
-          <p className="hint">Con los cuatro pliegues se estima el porcentaje de grasa (Durnin-Womersley). Es una estimación; no sustituye a una medición directa de composición corporal.</p>
-        </section>
+          <section className="card p-5 sm:p-6">
+            <h3 className="h3">Circunferencias</h3>
+            <div className="grid gap-5 grid-cols-1 sm:grid-cols-3">
+              <Field label="Cintura"><In path="antro.cintura" num unit="cm" /></Field>
+              <Field label="Cadera"><In path="antro.cadera" num unit="cm" /></Field>
+              <Field label="Circunferencia del brazo"><In path="antro.cb" num unit="cm" /></Field>
+            </div>
+          </section>
+
+          <section className="card p-5 sm:p-6">
+            <h3 className="h3">Pliegues cutáneos</h3>
+            <div className="grid gap-5 grid-cols-2 xl:grid-cols-4">
+              <Field label="Tricipital"><In path="antro.pct" num unit="mm" /></Field>
+              <Field label="Bicipital"><In path="antro.pbi" num unit="mm" /></Field>
+              <Field label="Subescapular"><In path="antro.psub" num unit="mm" /></Field>
+              <Field label="Suprailíaco"><In path="antro.psup" num unit="mm" /></Field>
+            </div>
+            <p className="hint mt-3">Con los cuatro pliegues se estima el porcentaje de grasa (Durnin-Womersley). Es una estimación; no sustituye a una medición directa de composición corporal.</p>
+          </section>
+        </div>
+
+        <div className="grid gap-5 content-start xl:col-span-4 min-w-0">
+          <section className="card p-5 sm:p-6">
+            <div className="eyebrow">Índice de masa corporal</div>
+            <div className="flex items-end gap-2 mt-2">
+              <span className="num tabular-nums text-4xl font-semibold text-ink leading-none">{f1(c.imc)}</span>
+              <span className="text-sm text-muted pb-1">kg/m²</span>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Pill f={c.imcCl} />
+              {c.imcCl && <span className="hint" style={{ margin: 0 }}>{c.imcEscala}</span>}
+            </div>
+            {!c.imcCl && <p className="hint">Ingrese peso y talla para calcular.</p>}
+          </section>
+          <section className="card p-5 sm:p-6">
+            <div className="eyebrow mb-2">Indicadores antropométricos</div>
+            {c.pesoSeco != null && (
+              <Metric label="Peso seco estimado" value={f1(c.pesoSeco)} unit="kg" note={c.imcSeco != null ? `IMC peso seco: ${f1(c.imcSeco)} kg/m²` : 'Para pacientes con edema o ascitis'} />
+            )}
+            <Metric label="Cambio de peso" value={c.cambio == null ? '—' : fs(-c.cambio)} unit="%" flag={c.cambioCl} note={c.cambio == null ? 'Requiere peso actual y habitual' : 'Respecto al peso habitual'} />
+            <Metric label="Peso ideal (Hamwi)" value={f1(c.pi)} unit="kg" note={c.pctPI != null ? f0(c.pctPI) + ' % del peso ideal' : 'Requiere talla y sexo'} />
+            <Metric label="Rango de peso saludable" value={c.rango ? f1(c.rango[0]) + ' – ' + f1(c.rango[1]) : '—'} unit="kg" note="IMC de 18.5 a 24.9" />
+            <Metric label="Peso ajustado" value={f1(c.pAj)} unit="kg" note="Ideal + 25 % del exceso; igual al real si está bajo el ideal" />
+            <Metric label="Cintura" value={f1(c.cintura)} unit="cm" flag={c.cinturaCl} />
+            <Metric label="Índice cintura/cadera" value={f2(c.icc)} flag={c.iccCl} />
+            <Metric label="Circunferencia muscular del brazo (CMB)" value={f1(c.cmb)} unit="cm" note="Brazo − π × pliegue tricipital" />
+            <Metric label="Área muscular del brazo (AMB)" value={f1(c.amb)} unit="cm²" note="Fórmula clásica no corregida" />
+            <Metric label="AMB corregida (AMBc Heymsfield)" value={f1(c.ambc)} unit="cm²" note={c.sexo ? (c.sexo === 'M' ? 'AMB − 10 cm² (descuenta hueso en hombres)' : 'AMB − 6.5 cm² (mujeres)') : 'Requiere sexo'} />
+            <Metric label="Grasa corporal estimada" value={f1(c.gc)} unit="%" note={c.mg != null ? `Masa grasa ${f1(c.mg)} kg · masa libre ${f1(c.mlg)} kg` : 'Requiere los 4 pliegues, edad y sexo'} />
+          </section>
+        </div>
       </div>
-      <div className="grid gap-4 content-start">
-        <section className="card p-5">
-          <div className="eyebrow">Índice de masa corporal</div>
-          <div className="flex items-end gap-2 mt-1">
-            <span className="num text-4xl leading-none">{f1(c.imc)}</span>
-            <span className="text-sm text-muted pb-1">kg/m²</span>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Pill f={c.imcCl} />
-            {c.imcCl && <span className="hint" style={{ margin: 0 }}>{c.imcEscala}</span>}
-          </div>
-          {!c.imcCl && <p className="hint">Ingrese peso y talla para calcular.</p>}
-        </section>
-        <section className="card px-5 py-2">
-          {c.pesoSeco != null && (
-            <Metric label="Peso seco estimado" value={f1(c.pesoSeco)} unit="kg" note={c.imcSeco != null ? `IMC peso seco: ${f1(c.imcSeco)} kg/m²` : 'Para pacientes con edema o ascitis'} />
-          )}
-          <Metric label="Cambio de peso" value={c.cambio == null ? '—' : fs(-c.cambio)} unit="%" flag={c.cambioCl} note={c.cambio == null ? 'Requiere peso actual y habitual' : 'Respecto al peso habitual'} />
-          <Metric label="Peso ideal (Hamwi)" value={f1(c.pi)} unit="kg" note={c.pctPI != null ? f0(c.pctPI) + ' % del peso ideal' : 'Requiere talla y sexo'} />
-          <Metric label="Rango de peso saludable" value={c.rango ? f1(c.rango[0]) + ' – ' + f1(c.rango[1]) : '—'} unit="kg" note="IMC de 18.5 a 24.9" />
-          <Metric label="Peso ajustado" value={f1(c.pAj)} unit="kg" note="Ideal + 25 % del exceso; igual al real si está bajo el ideal" />
-          <Metric label="Cintura" value={f1(c.cintura)} unit="cm" flag={c.cinturaCl} />
-          <Metric label="Índice cintura/cadera" value={f2(c.icc)} flag={c.iccCl} />
-          <Metric label="Circunferencia muscular del brazo (CMB)" value={f1(c.cmb)} unit="cm" note="Brazo − π × pliegue tricipital" />
-          <Metric label="Área muscular del brazo (AMB)" value={f1(c.amb)} unit="cm²" note="Fórmula clásica no corregida" />
-          <Metric label="AMB corregida (AMBc Heymsfield)" value={f1(c.ambc)} unit="cm²" note={c.sexo ? (c.sexo === 'M' ? 'AMB − 10 cm² (descuenta hueso en hombres)' : 'AMB − 6.5 cm² (mujeres)') : 'Requiere sexo'} />
-          <Metric label="Grasa corporal estimada" value={f1(c.gc)} unit="%" note={c.mg != null ? `Masa grasa ${f1(c.mg)} kg · masa libre ${f1(c.mlg)} kg` : 'Requiere los 4 pliegues, edad y sexo'} />
-        </section>
-      </div>
-    </div>
     </div>
   );
 }
@@ -1770,30 +1771,25 @@ function SubB() {
   };
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_18.5rem] 2xl:grid-cols-[minmax(0,1fr)_20rem] items-start">
+    <div className="grid gap-6 xl:grid-cols-12 items-start">
       {/* Columna principal: Franja rápida móvil/tablet + Buscador, paneles y parámetros bioquímicos */}
-      <section className="card p-4 sm:p-5 min-w-0">
-        {/* Franja compacta en vivo para móvil/tablet (< xl) sin robar el primer pantallazo */}
-        <div className="xl:hidden flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-3 px-2.5 py-2 rounded-lg bg-sunken border border-line text-xs">
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span className="text-muted">TFG:</span>
-            <strong className="num text-ink">{c.egfr != null ? `${f1(c.egfr)} mL/min` : '—'}</strong>
+      <section className="card p-5 sm:p-6 min-w-0 xl:col-span-8">
+        {/* Franja compacta en vivo para móvil/tablet (< xl) */}
+        <div className="xl:hidden flex flex-wrap items-center gap-2 mb-4">
+          <span className="pill na">
+            TFG <strong className="num tabular-nums text-ink">{c.egfr != null ? `${f1(c.egfr)} mL/min` : '—'}</strong>
           </span>
-          <span className="text-line" aria-hidden="true">·</span>
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span className="text-muted">Ca corr.:</span>
-            <strong className="num text-ink">{c.caCorregido != null ? `${f1(c.caCorregido)} mg/dL` : '—'}</strong>
+          <span className="pill na">
+            Ca corr. <strong className="num tabular-nums text-ink">{c.caCorregido != null ? `${f1(c.caCorregido)} mg/dL` : '—'}</strong>
           </span>
-          <span className="text-line" aria-hidden="true">·</span>
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span className="text-muted">Alterados:</span>
-            <strong className={`num ${abnormalItems.length > 0 ? 'text-warn' : 'text-ok'}`}>{abnormalItems.length}</strong>
+          <span className={`pill ${abnormalItems.length > 0 ? 'warn' : 'ok'}`}>
+            Alterados <strong className="num tabular-nums">{abnormalItems.length}</strong>
           </span>
         </div>
 
-        <div className="flex flex-col 2xl:flex-row 2xl:items-start 2xl:justify-between gap-3 mb-3">
+        <div className="flex flex-col 2xl:flex-row 2xl:items-start 2xl:justify-between gap-4 mb-5">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-0.5">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
               <h3 className="h3 mb-0">Parámetros bioquímicos</h3>
               {sexLabel ? (
                 <span className="pill na">
@@ -1801,24 +1797,24 @@ function SubB() {
                 </span>
               ) : (
                 <span className="pill warn">
-                  Indique sexo en «Paciente» para cortes exactos
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Indique sexo en «Paciente»
                 </span>
               )}
             </div>
-            <p className="text-xs text-muted">
+            <p className="text-xs text-muted tabular-nums">
               {filledCount > 0
                 ? `${filledCount} de ${c.bio.length} registrados${abnormalItems.length > 0 ? ` · ${abnormalItems.length} fuera de rango` : ''}`
                 : `${c.bio.length} parámetros disponibles en ${BIO_CATS.length} paneles clínicos`}
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2 w-full 2xl:w-auto shrink-0">
+          <div className="flex flex-col sm:flex-row gap-3 w-full 2xl:w-auto shrink-0">
             <div className="w-full sm:w-44">
-              <label htmlFor="f-bio-fecha" className="lbl text-[11px] mb-1">Fecha de exámenes</label>
+              <label htmlFor="f-bio-fecha" className="lbl text-xs mb-1">Fecha de exámenes</label>
               <input
                 id="f-bio-fecha"
                 type="date"
-                className="inp text-base lg:text-xs min-h-[44px] lg:min-h-[36px]"
+                className="inp min-h-[42px]"
                 value={p.bio.fecha ?? ''}
                 onChange={e => set('bio.fecha', e.target.value)}
                 aria-label="Fecha de los exámenes de laboratorio"
@@ -1826,14 +1822,14 @@ function SubB() {
             </div>
 
             <div className="w-full sm:flex-1 2xl:flex-none 2xl:w-72">
-              <label htmlFor="f-bio-search" className="lbl text-[11px] mb-1">Buscar e ingresar rápido</label>
+              <label htmlFor="f-bio-search" className="lbl text-xs mb-1">Buscar e ingresar rápido</label>
               <div className="relative">
                 <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   id="f-bio-search"
                   type="text"
-                  className="inp pl-9 pr-11 text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
+                  className="inp pl-9 pr-11 min-h-[42px]"
                   placeholder="Ej. glucosa, TGO, lipasa, cloro..."
                   value={bioSearch}
                   onChange={e => setBioSearch(e.target.value)}
@@ -1850,7 +1846,7 @@ function SubB() {
                   <button
                     type="button"
                     onClick={() => setBioSearch('')}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] flex items-center justify-center text-muted hover:text-ink"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[42px] min-w-[42px] flex items-center justify-center text-muted hover:text-ink"
                     aria-label="Limpiar búsqueda"
                   >
                     <X className="w-4 h-4" />
@@ -1861,65 +1857,60 @@ function SubB() {
           </div>
         </div>
 
-        {/* Confirmación breve tras guardar desde ingreso rápido */}
+        {/* Confirmación breve en formato píldora tras guardar desde ingreso rápido */}
         {lastQuickSaved && !normQuery && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mb-3 px-3 py-2 rounded-lg bg-sunken border border-line border-l-4 text-xs flex flex-wrap items-center justify-between gap-2"
-            style={{ borderLeftColor: 'var(--ok)' }}
-          >
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <CheckCircle2 className="w-4 h-4 text-ok shrink-0" />
-              <span className="text-ink">
-                Registrado: <strong>{lastQuickSaved.label}</strong> = <strong className="num">{lastQuickSaved.val} {lastQuickSaved.unit}</strong>
+          <div role="status" aria-live="polite" className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="alert-pill ok">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Registrado: <strong>{lastQuickSaved.label}</strong> = <strong className="num tabular-nums">{lastQuickSaved.val} {lastQuickSaved.unit}</strong>
               </span>
-              {lastQuickSaved.flag && <Pill f={lastQuickSaved.flag} />}
-            </div>
+            </span>
+            {lastQuickSaved.flag && <Pill f={lastQuickSaved.flag} />}
             <button
               type="button"
               onClick={() => setLastQuickSaved(null)}
-              className="text-muted hover:text-ink min-h-[44px] min-w-[44px] lg:min-h-[32px] lg:min-w-[32px] flex items-center justify-center shrink-0 -my-1 -mr-1"
+              className="btn btn-sm min-h-[42px] px-2.5 text-muted"
               aria-label="Cerrar confirmación"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
         {/* Panel de ingreso rápido arriba sin necesidad de hacer scroll */}
         {normQuery && quickMatches.length > 0 && (
-          <div className="mb-4 p-3 rounded-lg bg-sunken border border-brand space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-              <span className="font-semibold text-brand">Ingreso rápido ({quickMatches.length} {quickMatches.length === 1 ? 'coincidencia' : 'coincidencias'})</span>
-              <span className="text-[11px] text-muted">Escriba el valor y presione Enter o «Listo»</span>
+          <div className="mb-5 p-4 rounded-2xl bg-sunken border border-brand/40 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="pill ok">Ingreso rápido ({quickMatches.length} {quickMatches.length === 1 ? 'coincidencia' : 'coincidencias'})</span>
+              <span className="text-xs text-muted">Escriba el valor y presione Enter o «Listo»</span>
             </div>
-            <div className="grid gap-2">
+            <div className="grid gap-3">
               {quickMatches.map(b => (
                 <div
                   key={'quick-' + b.k}
-                  className="p-2.5 rounded-lg bg-surface border border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0"
+                  className="p-3.5 rounded-xl bg-surface border border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <label htmlFor={'f-bio-quick-' + b.k} className="text-xs font-semibold text-ink">
+                      <label htmlFor={'f-bio-quick-' + b.k} className="text-sm font-semibold text-ink">
                         {b.n}
                       </label>
                       {b.flag && <Pill f={b.flag} />}
                     </div>
-                    <div className="text-[11px] text-muted mt-0.5">
-                      Ref: <span className="num font-medium text-ink">{b.ref}</span> ({b.u})
+                    <div className="text-xs text-muted mt-0.5">
+                      Ref: <span className="num tabular-nums font-medium text-ink">{b.ref}</span> ({b.u})
                     </div>
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0 min-w-0">
-                    <div className="flex-1 min-w-[5.5rem] sm:flex-none sm:w-28">
+                    <div className="flex-1 sm:flex-none sm:w-28">
                       <input
                         id={'f-bio-quick-' + b.k}
                         type="number"
                         inputMode="decimal"
                         min="0"
                         step="any"
-                        className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px] num"
+                        className="inp min-h-[42px] num tabular-nums"
                         placeholder="Valor"
                         value={p.bio[b.k] ?? ''}
                         onKeyDown={e => {
@@ -1932,10 +1923,10 @@ function SubB() {
                         onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
                       />
                     </div>
-                    <span className="text-xs text-muted shrink-0 max-w-[5rem] truncate">{b.u}</span>
+                    <span className="text-xs text-muted shrink-0 max-w-20 truncate">{b.u}</span>
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm min-h-[44px] lg:min-h-[36px] text-xs px-3 shrink-0"
+                      className="btn btn-primary btn-sm min-h-[42px] px-4 shrink-0"
                       onClick={() => handleQuickDone(b)}
                     >
                       Listo
@@ -1947,48 +1938,56 @@ function SubB() {
           </div>
         )}
 
-        {/* Alertas clínicas de contexto y consistencia */}
-        {(c.isPediatrico || c.isEmbarazada) && (
-          <div className="mb-3 p-2.5 rounded-lg border border-line bg-sunken text-xs text-muted flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
-            <span>
-              <strong className="text-ink">Contexto fisiológico ({physContextLabel}):</strong> Los rangos mostrados corresponden a adultos no gestantes. Interpretar <strong>Fosfatasa alcalina</strong> (elevación fisiológica ósea/placentaria), creatinina y hemoglobina según edad/trimestre.
-            </span>
+        {/* Alertas clínicas de contexto y consistencia en formato píldora */}
+        {(c.isPediatrico || c.isEmbarazada || biliMismatch) && (
+          <div className="mb-4 flex flex-col gap-2">
+            {(c.isPediatrico || c.isEmbarazada) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="pill warn">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Contexto {physContextLabel}
+                </span>
+                <span className="text-xs text-muted">
+                  Rangos de referencia de adultos no gestantes: interpretar fosfatasa alcalina, creatinina y hemoglobina según edad/trimestre.
+                </span>
+              </div>
+            )}
+
+            {biliMismatch && (
+              <div className="flex flex-wrap items-center gap-2" role="alert">
+                <span className="pill crit">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Revisar digitación de bilirrubinas
+                </span>
+                <span className="text-xs text-crit num tabular-nums">
+                  Directa ({bdVal} mg/dL) &gt; Total ({btVal} mg/dL). Verifique los valores de laboratorio.
+                </span>
+              </div>
+            )}
           </div>
         )}
 
-        {biliMismatch && (
-          <div className="mb-3 p-2.5 rounded-lg border border-crit bg-crit-soft text-xs text-crit flex items-start gap-2" role="alert">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>
-              <strong>Revisar digitación:</strong> La Bilirrubina directa ({bdVal} mg/dL) es mayor que la Bilirrubina total ({btVal} mg/dL). Verifique los valores de laboratorio.
-            </span>
-          </div>
-        )}
-
-        {/* Filtros rápidos por panel clínico: carrusel horizontal en móvil, wrap en tablet/PC */}
-        <div className="relative mb-4">
+        {/* Filtros rápidos por panel clínico */}
+        <div className="relative mb-5">
           <div
-            className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-1.5 -mx-1 px-1 pr-6 sm:pr-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-1.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
             role="group"
             aria-label="Filtrar por panel bioquímico"
           >
             <button
               type="button"
               aria-pressed={effectiveFilter === 'all'}
-              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] lg:min-h-[34px] ${effectiveFilter === 'all' ? 'btn-primary' : ''}`}
+              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[42px] ${effectiveFilter === 'all' ? 'btn-primary' : ''}`}
               onClick={() => { setBioSearch(''); setCatFilter('all'); }}
             >
-              Todos ({c.bio.length})
+              Todos (<span className="num tabular-nums">{c.bio.length}</span>)
             </button>
             {abnormalItems.length > 0 && (
               <button
                 type="button"
                 aria-pressed={effectiveFilter === 'altered'}
-                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] lg:min-h-[34px] ${effectiveFilter === 'altered' ? 'btn-primary' : ''}`}
+                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[42px] ${effectiveFilter === 'altered' ? 'btn-primary' : ''}`}
                 onClick={() => { setBioSearch(''); setCatFilter('altered'); }}
               >
-                Alterados ({abnormalItems.length})
+                Alterados (<span className="num tabular-nums">{abnormalItems.length}</span>)
               </button>
             )}
             {BIO_CATS.map(cat => {
@@ -1999,20 +1998,19 @@ function SubB() {
                   key={cat.id}
                   type="button"
                   aria-pressed={effectiveFilter === cat.id}
-                  className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] lg:min-h-[34px] ${effectiveFilter === cat.id ? 'btn-primary' : ''}`}
+                  className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[42px] ${effectiveFilter === cat.id ? 'btn-primary' : ''}`}
                   onClick={() => { setBioSearch(''); setCatFilter(cat.id); }}
                 >
                   {cat.label}
-                  {catFilled > 0 && <span className="ml-0.5 opacity-80">({catFilled})</span>}
+                  {catFilled > 0 && <span className="ml-0.5 opacity-80 num tabular-nums">({catFilled})</span>}
                 </button>
               );
             })}
           </div>
-          <div className="sm:hidden pointer-events-none absolute right-0 top-0 bottom-1.5 w-8 bg-gradient-to-l from-surface to-transparent" aria-hidden="true" />
         </div>
 
         {visibleCats.length === 0 ? (
-          <div className="p-6 text-center text-sm text-muted border border-dashed border-line rounded-lg grid gap-3 justify-items-center">
+          <div className="p-6 text-center text-sm text-muted border border-dashed border-line rounded-2xl grid gap-3 justify-items-center">
             <div>
               {bioSearch
                 ? `No se encontraron parámetros que coincidan con «${bioSearch}».`
@@ -2020,7 +2018,7 @@ function SubB() {
             </div>
             <button
               type="button"
-              className="btn btn-sm min-h-[44px] lg:min-h-[34px]"
+              className="btn btn-sm min-h-[42px]"
               onClick={() => { setBioSearch(''); setCatFilter('all'); }}
             >
               Ver todos los paneles
@@ -2029,74 +2027,69 @@ function SubB() {
         ) : (
           <>
             {/* Vista Móvil (1 col) y Tablet Vertical (2 cols): Tarjetas táctiles sin desbordamiento */}
-            <div className="lg:hidden grid gap-5 mb-3 [&_.pill]:whitespace-normal [&_.pill]:max-w-full [&_.pill]:leading-tight [&_.pill]:py-0.5">
+            <div className="lg:hidden grid gap-6 mb-3">
               {visibleCats.map(cat => {
                 const filledInCat = cat.items.filter(b => b.v != null).length;
                 return (
-                  <div key={cat.id} className="grid gap-2.5">
-                    <div className="flex items-center justify-between border-b border-line pb-1 px-0.5">
-                      <span className="eyebrow text-[11px] text-brand">{cat.label}</span>
-                      <span className="text-[11px] text-muted num">{filledInCat}/{cat.items.length}</span>
+                  <div key={cat.id} className="grid gap-3">
+                    <div className="flex items-center justify-between border-b border-line pb-1.5 px-0.5">
+                      <span className="eyebrow text-brand">{cat.label}</span>
+                      <span className="text-xs text-muted num tabular-nums">{filledInCat}/{cat.items.length}</span>
                     </div>
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      {cat.items.map(b => {
-                        const isAbnormal = b.flag && b.flag.level !== 'ok';
-                        const borderAccent = isAbnormal ? `var(--${b.flag.level})` : undefined;
-                        return (
-                          <div
-                            key={b.k}
-                            className="p-3 bg-surface border border-line rounded-lg grid gap-2 min-w-0"
-                            style={borderAccent ? { borderLeftWidth: '3px', borderLeftColor: borderAccent } : undefined}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                              <label htmlFor={'f-bio-m-' + b.k} className="flex-[1_1_9rem] min-w-[9rem] text-xs font-semibold text-ink leading-snug">
-                                {b.n}
-                              </label>
-                              <div className="max-w-full">
-                                {b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-[11px]">Sin dato</span>}
-                              </div>
-                            </div>
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="text-[11px] text-muted min-w-0 leading-snug">
-                                Ref: <span className="num font-medium text-ink">{b.ref}</span>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <div className="w-24">
-                                  <input
-                                    id={'f-bio-m-' + b.k}
-                                    type="number"
-                                    min="0"
-                                    step="any"
-                                    className="inp num text-base min-h-[44px] text-center"
-                                    inputMode="decimal"
-                                    placeholder="—"
-                                    value={p.bio[b.k] ?? ''}
-                                    onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
-                                    onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
-                                    aria-label={b.n}
-                                  />
-                                </div>
-                                <span className="text-[11px] text-muted whitespace-nowrap shrink-0 w-12">{b.u}</span>
-                              </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {cat.items.map(b => (
+                        <div
+                          key={b.k}
+                          className="p-4 bg-surface border border-line rounded-xl grid gap-2.5 min-w-0"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label htmlFor={'f-bio-m-' + b.k} className="text-xs font-semibold text-ink leading-snug">
+                              {b.n}
+                            </label>
+                            <div>
+                              {b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}
                             </div>
                           </div>
-                        );
-                      })}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-xs text-muted min-w-0 leading-snug">
+                              Ref: <span className="num tabular-nums font-medium text-ink">{b.ref}</span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="w-24">
+                                <input
+                                  id={'f-bio-m-' + b.k}
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="inp num tabular-nums min-h-[42px] text-center"
+                                  inputMode="decimal"
+                                  placeholder="—"
+                                  value={p.bio[b.k] ?? ''}
+                                  onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                                  onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
+                                  aria-label={b.n}
+                                />
+                              </div>
+                              <span className="text-xs text-muted whitespace-nowrap shrink-0 w-12">{b.u}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            {/* Vista Tablet Horizontal y Escritorio (>= 1024 px): Tabla fija sin desbordamiento horizontal */}
-            <div className="hidden lg:block max-h-[68vh] overflow-y-auto border border-line rounded-lg [&_.pill]:whitespace-normal [&_.pill]:max-w-full [&_.pill]:leading-tight [&_.pill]:py-0.5">
-              <table className="tbl table-fixed w-full">
+            {/* Vista Tablet Horizontal y Escritorio (>= 1024 px): Tabla responsiva Stitch */}
+            <div className="hidden lg:block table-responsive max-h-[68vh] overflow-y-auto">
+              <table className="tbl w-full">
                 <thead>
                   <tr>
-                    <th className="w-[30%]">Parámetro</th>
-                    <th className="w-[26%]">Valor</th>
-                    <th className="w-[17%]">Referencia</th>
-                    <th className="w-[27%]">Interpretación</th>
+                    <th>Parámetro</th>
+                    <th>Valor</th>
+                    <th>Referencia</th>
+                    <th>Interpretación</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2105,49 +2098,42 @@ function SubB() {
                     return (
                       <React.Fragment key={cat.id}>
                         <tr className="bg-sunken">
-                          <td colSpan={4} className="py-2 px-3 border-y border-line">
+                          <td colSpan={4} className="py-2.5 px-3 border-y border-line bg-bg">
                             <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-brand">{cat.label}</span>
-                              <span className="text-[11px] text-muted num">{filledInCat} / {cat.items.length}</span>
+                              <span className="text-xs font-bold uppercase tracking-wider text-brand">{cat.label}</span>
+                              <span className="text-xs text-muted num tabular-nums">{filledInCat} / {cat.items.length}</span>
                             </div>
                           </td>
                         </tr>
-                        {cat.items.map(b => {
-                          const isAbnormal = b.flag && b.flag.level !== 'ok';
-                          const borderAccent = isAbnormal ? `var(--${b.flag.level})` : undefined;
-                          return (
-                            <tr key={b.k}>
-                              <td
-                                className="font-medium leading-snug break-words"
-                                style={borderAccent ? { boxShadow: `inset 3px 0 0 ${borderAccent}` } : undefined}
-                              >
-                                {b.n}
-                              </td>
-                              <td>
-                                <div className="flex items-center gap-1">
-                                  <div className="w-[4.25rem] 2xl:w-20 shrink-0">
-                                    <input
-                                      id={'f-bio-' + b.k}
-                                      type="number"
-                                      min="0"
-                                      step="any"
-                                      className="inp num text-sm min-h-[36px] px-1.5"
-                                      inputMode="decimal"
-                                      value={p.bio[b.k] ?? ''}
-                                      onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
-                                      onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
-                                      autoComplete="off"
-                                      aria-label={b.n}
-                                    />
-                                  </div>
-                                  <span className="text-[11px] text-muted whitespace-nowrap">{b.u}</span>
+                        {cat.items.map(b => (
+                          <tr key={b.k}>
+                            <td className="font-medium leading-snug text-ink">
+                              {b.n}
+                            </td>
+                            <td>
+                              <div className="flex items-center gap-2">
+                                <div className="w-24 shrink-0">
+                                  <input
+                                    id={'f-bio-' + b.k}
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    className="inp num tabular-nums text-sm min-h-[42px] px-2.5"
+                                    inputMode="decimal"
+                                    value={p.bio[b.k] ?? ''}
+                                    onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                                    onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
+                                    autoComplete="off"
+                                    aria-label={b.n}
+                                  />
                                 </div>
-                              </td>
-                              <td className="num text-muted text-xs leading-snug">{b.ref}</td>
-                              <td className="min-w-0">{b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}</td>
-                            </tr>
-                          );
-                        })}
+                                <span className="text-xs text-muted whitespace-nowrap">{b.u}</span>
+                              </div>
+                            </td>
+                            <td className="num tabular-nums text-muted text-xs leading-snug whitespace-nowrap">{b.ref}</td>
+                            <td className="min-w-0">{b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}</td>
+                          </tr>
+                        ))}
                       </React.Fragment>
                     );
                   })}
@@ -2156,42 +2142,42 @@ function SubB() {
             </div>
           </>
         )}
-        <p className="hint mt-3">
+        <p className="hint mt-4">
           Rangos de referencia clínicos estándar para adultos (IFCC / ADA / KDOQI; ajustados automáticamente por sexo en creatinina, ácido úrico, perfil hepático, CPK, HDL y hemoglobina). Incluye perfil hepático, enzimas pancreáticas y musculares, electrolitos (sodio, potasio, cloro, calcio, fósforo, magnesio) y PCR.
         </p>
       </section>
 
-      {/* Panel lateral en vivo (debajo del formulario en móvil/tablet; sticky a la derecha en PC >= xl) */}
-      <aside className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 xl:sticky xl:top-[9.5rem] 2xl:top-[7.5rem] xl:max-h-[calc(100vh-10.5rem)] 2xl:max-h-[calc(100vh-8.5rem)] xl:overflow-y-auto [&_.pill]:whitespace-normal [&_.pill]:max-w-full [&_.pill]:leading-tight [&_.pill]:py-0.5">
-        <section className="card p-4 border-l-4" style={{ borderLeftColor: c.egfrFlag ? 'var(--' + c.egfrFlag.level + ')' : 'var(--line)' }}>
-          <div className="eyebrow mb-1">Tasa de Filtración Glomerular (CKD-EPI 2021)</div>
+      {/* Panel lateral en vivo */}
+      <aside className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:col-span-4 xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto min-w-0">
+        <section className="card p-5 grid gap-2">
+          <div className="eyebrow">Tasa de Filtración Glomerular (CKD-EPI 2021)</div>
           <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="num text-2xl font-semibold">{c.egfr != null ? f1(c.egfr) : '—'}</span>
+            <span className="num tabular-nums text-2xl font-semibold text-ink">{c.egfr != null ? f1(c.egfr) : '—'}</span>
             <span className="text-xs text-muted">mL/min/1.73 m²</span>
-            {c.egfrFlag && <Pill f={c.egfrFlag} />}
           </div>
-          <div className="text-xs text-muted mt-1">
+          {c.egfrFlag && <div><Pill f={c.egfrFlag} /></div>}
+          <div className="text-xs text-muted">
             {c.egfrStage || 'Requiere creatinina sérica, edad y sexo del paciente.'}
           </div>
         </section>
 
-        <section className="card p-4 border-l-4" style={{ borderLeftColor: c.caCorregidoFlag ? 'var(--' + c.caCorregidoFlag.level + ')' : 'var(--line)' }}>
-          <div className="eyebrow mb-1">Calcio Corregido por Albúmina</div>
+        <section className="card p-5 grid gap-2">
+          <div className="eyebrow">Calcio Corregido por Albúmina</div>
           <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="num text-2xl font-semibold">{c.caCorregido != null ? f1(c.caCorregido) : '—'}</span>
+            <span className="num tabular-nums text-2xl font-semibold text-ink">{c.caCorregido != null ? f1(c.caCorregido) : '—'}</span>
             <span className="text-xs text-muted">mg/dL</span>
-            {c.caCorregidoFlag && <Pill f={c.caCorregidoFlag} />}
           </div>
-          <div className="text-xs text-muted mt-1">
+          {c.caCorregidoFlag && <div><Pill f={c.caCorregidoFlag} /></div>}
+          <div className="text-xs text-muted">
             {c.caCorregido != null ? 'Fórmula de Payne: Ca + 0.8 × (4.0 − Albúmina).' : 'Requiere calcio y albúmina sérica.'}
           </div>
         </section>
 
         {/* Resumen en vivo de valores fuera de rango */}
-        <section className="card p-4 sm:col-span-2 xl:col-span-1">
-          <div className="flex items-center justify-between gap-2 mb-2">
+        <section className="card p-5 sm:col-span-2 xl:col-span-1">
+          <div className="flex items-center justify-between gap-2 mb-3">
             <div className="eyebrow">Hallazgos alterados</div>
-            <span className={`pill ${abnormalItems.length > 0 ? 'warn' : 'ok'}`}>
+            <span className={`pill num tabular-nums ${abnormalItems.length > 0 ? 'warn' : 'ok'}`}>
               {abnormalItems.length}
             </span>
           </div>
@@ -2200,20 +2186,20 @@ function SubB() {
               {filledCount > 0 ? 'Todos los parámetros registrados están dentro de rango.' : 'Sin hallazgos alterados registrados.'}
             </p>
           ) : (
-            <ul className="grid gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+            <ul className="grid gap-2 max-h-64 overflow-y-auto pr-0.5">
               {abnormalItems.map(b => (
                 <li key={b.k}>
                   <button
                     type="button"
                     onClick={() => focusBioField(b.k)}
-                    className="w-full text-left text-xs p-2 rounded bg-sunken border border-line hover:border-brand transition-colors grid gap-1 min-h-[44px]"
+                    className="w-full text-left text-xs p-3 rounded-xl bg-sunken border border-line hover:border-brand transition-colors grid gap-1.5 min-h-[44px]"
                   >
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="font-semibold text-ink leading-snug">{b.s.charAt(0).toUpperCase() + b.s.slice(1)}</span>
-                      <span className="num text-[11px] font-medium text-ink shrink-0">{b.v} {b.u}</span>
+                      <span className="num tabular-nums text-xs font-semibold text-ink shrink-0">{b.v} {b.u}</span>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="num text-[11px] text-muted">Ref: {b.ref}</span>
+                      <span className="num tabular-nums text-xs text-muted">Ref: {b.ref}</span>
                       <Pill f={b.flag} />
                     </div>
                   </button>
@@ -2231,39 +2217,41 @@ function SubC() {
   const { p, c, set } = useCtx();
   const t = c.tamizaje;
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-6">
       {c.refeeding.isRisk && (
-        <div className="card p-4 bg-crit-soft border border-crit rounded-lg flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-crit flex-shrink-0 mt-0.5" />
-          <div className="text-sm">
-            <div className="font-semibold text-crit">Alerta Clínica: Alto Riesgo de Síndrome de Realimentación (NICE / ASPEN)</div>
-            <p className="mt-1 text-ink">
-              Factores de riesgo detectados: <strong>{c.refeeding.reasons.join('; ')}</strong>.
-            </p>
-            <div className="mt-2 text-xs text-muted">
-              Recomendación: Iniciar alimentación a 10–15 kcal/kg/día, suplementar tiamina antes de los hidratos de carbono y vigilar fósforo, potasio y magnesio cada 12–24 horas.
-            </div>
+        <section className="card p-5 sm:p-6 grid gap-3" role="alert">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="pill crit">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Alto riesgo de síndrome de realimentación (NICE / ASPEN)
+            </span>
+            <span className="pill warn">Vigilar P, K y Mg cada 12–24 h</span>
           </div>
-        </div>
+          <p className="text-sm text-ink leading-relaxed">
+            Factores detectados: <strong>{c.refeeding.reasons.join('; ')}</strong>.
+          </p>
+          <p className="text-xs text-muted leading-relaxed">
+            Recomendación: Iniciar alimentación a <span className="num tabular-nums font-medium text-ink">10–15 kcal/kg/día</span>, suplementar tiamina antes de los hidratos de carbono y monitorizar electrolitos.
+          </p>
+        </section>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-2 items-start">
-        <section className="card p-5">
+      <div className="grid gap-6 xl:grid-cols-2 items-start">
+        <section className="card p-5 sm:p-6">
           <h3 className="h3">Síntomas digestivos</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {SINT.map(([k, n]) => <Check key={k} path={'clin.sint.' + k} label={n} />)}
           </div>
         </section>
-        <section className="card p-5">
+        <section className="card p-5 sm:p-6">
           <h3 className="h3">Patologías coexistentes</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {PATOL.map(([k, n]) => <Check key={k} path={'clin.pat.' + k} label={n} />)}
           </div>
         </section>
       </div>
-      <section className="card p-5">
+      <section className="card p-5 sm:p-6">
         <h3 className="h3">Exploración física enfocada en nutrición</h3>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
           <Field label="Pérdida de masa muscular" hint="Temporales, clavículas, hombros, interóseos, cuádriceps">
             <Sel path="clin.musculo" options={SEV} />
           </Field>
@@ -2274,9 +2262,9 @@ function SubC() {
           <Field label="Ascitis"><Sel path="clin.ascitis" options={[['no', 'Ausente'], ['si', 'Presente']]} /></Field>
           <Field label="Fuerza de prensión"><Sel path="clin.fuerza" options={[['', 'No evaluada'], ['normal', 'Normal'], ['disminuida', 'Disminuida']]} /></Field>
           <Field label="Estado de hidratación"><Sel path="clin.hidratacion" options={[['', 'No evaluado'], ['normal', 'Normal'], ['deshidratacion', 'Deshidratación'], ['sobrecarga', 'Sobrecarga de líquidos']]} /></Field>
-          <Field label="Piel, cabello y uñas" className="sm:col-span-2 lg:col-span-1"><In path="clin.piel" /></Field>
-          <Field label="Cavidad oral y dentición" className="sm:col-span-2 lg:col-span-1"><In path="clin.oral" /></Field>
-          <Field label="Otros hallazgos" className="sm:col-span-2 lg:col-span-3"><Area path="clin.otros" rows={2} /></Field>
+          <Field label="Piel, cabello y uñas" className="md:col-span-1"><In path="clin.piel" /></Field>
+          <Field label="Cavidad oral y dentición" className="md:col-span-1"><In path="clin.oral" /></Field>
+          <Field label="Otros hallazgos" className="md:col-span-2 lg:col-span-3"><Area path="clin.otros" rows={2} /></Field>
         </div>
       </section>
       <Nrs2002Card p={p} c={c} set={set} />
@@ -2285,26 +2273,26 @@ function SubC() {
 
       <GlimCard p={p} c={c} set={set} />
 
-      <section className="card p-5">
+      <section className="card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="h3" style={{ margin: 0 }}>Tamizaje de desnutrición (criterios ASPEN/AND)</h3>
-          <span className={'pill ' + t.level}>{t.n} de 6 características</span>
+          <span className={'pill num tabular-nums ' + t.level}>{t.n} de 6 características</span>
         </div>
-        <p className="text-sm mt-3">{t.msg}</p>
+        <p className="text-sm mt-3 text-ink">{t.msg}</p>
         {t.crit.length > 0 && (
-          <ul className="mt-2 text-sm list-disc pl-5">
-            {t.crit.map(x => <li key={x}>{x}</li>)}
-          </ul>
-        )}
-        {t.extra.length > 0 && (
-          <div className="mt-3">
-            <div className="eyebrow mb-1">Otros hallazgos de riesgo</div>
-            <ul className="text-sm list-disc pl-5">
-              {t.extra.map(x => <li key={x}>{x}</li>)}
-            </ul>
+          <div className="flex flex-wrap gap-2 mt-3">
+            {t.crit.map(x => <span key={x} className={'pill ' + t.level}>{x}</span>)}
           </div>
         )}
-        <p className="hint">Se alimenta de la ingesta (módulo D), la pérdida de peso (A) y la exploración física. Es una ayuda de tamizaje, no un diagnóstico.</p>
+        {t.extra.length > 0 && (
+          <div className="mt-4">
+            <div className="eyebrow mb-2">Otros hallazgos de riesgo</div>
+            <div className="flex flex-wrap gap-2">
+              {t.extra.map(x => <span key={x} className="pill warn">{x}</span>)}
+            </div>
+          </div>
+        )}
+        <p className="hint mt-3">Se alimenta de la ingesta (módulo D), la pérdida de peso (A) y la exploración física. Es una ayuda de tamizaje, no un diagnóstico.</p>
       </section>
     </div>
   );
@@ -2313,37 +2301,39 @@ function SubC() {
 function SubD() {
   const { p, c } = useCtx();
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <section className="card p-5">
+    <div className="grid gap-6">
+      <div className="grid gap-6 xl:grid-cols-12 items-start">
+        <section className="card p-5 sm:p-6 xl:col-span-8 min-w-0">
           <h3 className="h3">Recordatorio de 24 horas</h3>
-          <div className="grid gap-4">
+          <div className="grid gap-5">
             {RECALL.map(([k, n]) => (
-              <div key={k} className="grid gap-2 sm:grid-cols-[8.5rem_minmax(0,1fr)] sm:gap-4 items-start">
-                <div>
-                  <div className="text-sm font-medium mb-1">{n}</div>
+              <div key={k} className="grid gap-3 sm:grid-cols-12 items-start">
+                <div className="sm:col-span-4">
+                  <div className="text-sm font-semibold text-ink mb-1.5">{n}</div>
                   <In path={'dieta.rec.' + k + '.hora'} placeholder="Hora" />
                 </div>
-                <Field label="Alimentos, preparación y cantidad">
-                  <Area path={'dieta.rec.' + k + '.txt'} rows={2} />
-                </Field>
+                <div className="sm:col-span-8">
+                  <Field label="Alimentos, preparación y cantidad">
+                    <Area path={'dieta.rec.' + k + '.txt'} rows={2} />
+                  </Field>
+                </div>
               </div>
             ))}
           </div>
         </section>
-        <div className="grid gap-4 content-start">
-          <section className="card p-5">
+        <div className="grid gap-5 content-start xl:col-span-4 min-w-0">
+          <section className="card p-5 sm:p-6">
             <h3 className="h3">Adecuación de la ingesta</h3>
             <div className="grid gap-4">
               <Field label="Ingesta habitual respecto a lo requerido">
                 <Sel path="dieta.ingesta" options={INGESTA} />
               </Field>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Energía estimada"><In path="dieta.kcalEst" num unit="kcal" /></Field>
                 <Field label="Proteína estimada"><In path="dieta.protEst" num unit="g" /></Field>
               </div>
             </div>
-            <div className="mt-3 pt-3 border-t border-line">
+            <div className="mt-4 pt-3 border-t border-line">
               <Metric
                 label="Adecuación de energía"
                 value={c.adecKcal == null ? '—' : f0(c.adecKcal)}
@@ -2359,12 +2349,12 @@ function SubD() {
               />
             </div>
           </section>
-          <section className="card p-5">
+          <section className="card p-5 sm:p-6">
             <h3 className="h3">Hábitos</h3>
-            <div className="grid gap-3">
+            <div className="grid gap-4">
               <Field label="Apetito"><In path="dieta.apetito" /></Field>
               <Field label="Consumo de agua"><In path="dieta.agua" /></Field>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Alcohol"><In path="dieta.alcohol" /></Field>
                 <Field label="Tabaco"><In path="dieta.tabaco" /></Field>
               </div>
@@ -2375,21 +2365,31 @@ function SubD() {
           </section>
         </div>
       </div>
-      <section className="card p-5">
+      <section className="card p-5 sm:p-6">
         <h3 className="h3">Frecuencia de consumo habitual</h3>
-        <div className="overflow-x-auto">
-          <table className="tbl" style={{ minWidth: '30rem' }}>
+        {/* Vista móvil en tarjetas verticales sin scroll horizontal */}
+        <div className="sm:hidden grid gap-3">
+          {GRUPOS_FREC.map(([k, n]) => (
+            <div key={k} className="p-3.5 rounded-xl bg-sunken border border-line grid gap-1.5">
+              <div className="text-sm font-medium text-ink">{n}</div>
+              <Sel path={'dieta.frec.' + k} options={[['', 'Sin dato'], ...FREC]} />
+            </div>
+          ))}
+        </div>
+        {/* Vista tablet/escritorio en tabla responsiva */}
+        <div className="hidden sm:block table-responsive">
+          <table className="tbl w-full">
             <thead>
               <tr>
                 <th>Grupo de alimentos</th>
-                <th>Frecuencia</th>
+                <th className="w-60">Frecuencia</th>
               </tr>
             </thead>
             <tbody>
               {GRUPOS_FREC.map(([k, n]) => (
                 <tr key={k}>
-                  <td>{n}</td>
-                  <td style={{ width: '14rem' }}>
+                  <td className="font-medium text-ink">{n}</td>
+                  <td>
                     <Sel path={'dieta.frec.' + k} options={[['', 'Sin dato'], ...FREC]} />
                   </td>
                 </tr>
@@ -2397,7 +2397,7 @@ function SubD() {
             </tbody>
           </table>
         </div>
-        <div className="mt-4">
+        <div className="mt-5">
           <Field label="Notas dietéticas"><Area path="dieta.notas" rows={2} /></Field>
         </div>
       </section>
@@ -2408,12 +2408,12 @@ function SubD() {
 function TabValoracion({ sub, setSub }) {
   const subs = [['A', 'Antropometría'], ['B', 'Bioquímica'], ['C', 'Clínica'], ['D', 'Dietética']];
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-6">
       <div className="flex flex-wrap items-center gap-3">
         <div className="seg" role="group" aria-label="Componente de la valoración">
           {subs.map(([k, n]) => (
             <button key={k} aria-pressed={sub === k} onClick={() => setSub(k)}>
-              <span className="num mr-1">{k}</span>{n}
+              <span className="num tabular-nums mr-1.5">{k}</span>{n}
             </button>
           ))}
         </div>
@@ -2500,18 +2500,20 @@ function TabReq() {
   const need = c.geb == null ? (F.kg ? 'Ingrese el peso (y la talla y el sexo si usa peso ideal o ajustado) y las kcal/kg.' : c.sexo ? 'Complete edad, peso y talla en Antropometría.' : 'Indique el sexo y complete edad, peso y talla.') : null;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-      <div className="grid gap-4 content-start">
+    <div className="grid gap-6 xl:grid-cols-12 items-start">
+      <div className="grid gap-6 content-start xl:col-span-8 min-w-0">
         {c.isEmbarazada && (
-          <div className="card p-4 border border-[var(--brand)] bg-[var(--sunken)] rounded-lg flex items-start justify-between gap-3">
-            <div className="text-sm">
-              <div className="font-semibold text-brand">Prescripción Energética para Gestación (IOM / MINSAL)</div>
-              <p className="mt-1 text-xs text-muted">
-                {c.semGestacional ? `Semana gestacional: ${c.semGestacional}. ` : ''}Adición automática por trimestre (+0 T1, +340 T2, +452 T3) y soporte hídrico (+300 mL/día). No aplique restricciones calóricas severas.
+          <div className="card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="grid gap-1.5 min-w-0 flex-1">
+              <div>
+                <span className="pill ok">Prescripción Gestación (IOM / MINSAL)</span>
+              </div>
+              <p className="text-xs text-muted leading-relaxed">
+                {c.semGestacional ? `Semana gestacional: ${c.semGestacional}. ` : ''}Adición automática por trimestre (<span className="num tabular-nums">+0</span> T1, <span className="num tabular-nums">+340</span> T2, <span className="num tabular-nums">+452</span> T3) y soporte hídrico (<span className="num tabular-nums">+300 mL/día</span>). No aplique restricciones calóricas severas.
               </p>
             </div>
             {r.formula !== 'embarazo_iom' && (
-              <button className="btn btn-sm btn-primary shrink-0" onClick={() => onFormula('embarazo_iom')}>
+              <button className="btn btn-sm btn-primary shrink-0 min-h-[42px]" onClick={() => onFormula('embarazo_iom')}>
                 Usar IOM Gestación
               </button>
             )}
@@ -2519,15 +2521,17 @@ function TabReq() {
         )}
 
         {c.isPediatrico && (
-          <div className="card p-4 border border-[var(--warn)] bg-[var(--sunken)] rounded-lg flex items-start justify-between gap-3">
-            <div className="text-sm">
-              <div className="font-semibold" style={{ color: 'var(--warn)' }}>Prescripción Pediátrica (FAO/OMS/Schofield)</div>
-              <p className="mt-1 text-xs text-muted">
+          <div className="card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="grid gap-1.5 min-w-0 flex-1">
+              <div>
+                <span className="pill warn">Prescripción Pediátrica (FAO/OMS/Schofield)</span>
+              </div>
+              <p className="text-xs text-muted leading-relaxed">
                 Calcula el GEB por peso, sexo y grupo de edad infantil/adolescente para asegurar el crecimiento ponderal normal.
               </p>
             </div>
             {r.formula !== 'who_ped' && (
-              <button className="btn btn-sm btn-primary shrink-0" onClick={() => onFormula('who_ped')}>
+              <button className="btn btn-sm btn-primary shrink-0 min-h-[42px]" onClick={() => onFormula('who_ped')}>
                 Usar OMS Pediátrico
               </button>
             )}
@@ -2535,32 +2539,34 @@ function TabReq() {
         )}
 
         {c.refeeding.isRisk && (
-          <div className="card p-4 bg-warn-soft border border-warn rounded-lg flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-warn flex-shrink-0 mt-0.5" />
-            <div className="text-sm">
-              <div className="font-semibold text-warn">Precaución: Manejo de Realimentación sugerido</div>
-              <p className="mt-1">
-                Para prevenir el Síndrome de Realimentación, se aconseja pautar inicialmente entre <strong>10 y 15 kcal/kg/día</strong> (aprox. {f0(c.wCalc * 12)} kcal/día) con bajo aporte de carbohidratos simples y progresión gradual cada 48-72 h.
-              </p>
+          <div className="card p-5 grid gap-2" role="alert">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="pill crit">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Precaución: Síndrome de Realimentación
+              </span>
+              <span className="pill warn num tabular-nums">10–15 kcal/kg/día{c.wCalc ? ` (~${f0(c.wCalc * 12)} kcal)` : ''}</span>
             </div>
+            <p className="text-xs text-muted leading-relaxed">
+              Pautar inicio gradual con bajo aporte de carbohidratos simples, tiamina previa y progresión cada 48–72 h vigilando fósforo, potasio y magnesio.
+            </p>
           </div>
         )}
 
-        {/* Banner y Panel de Control cuando se utiliza la Norma RIISS 2014 */}
+        {/* Panel de Control cuando se utiliza la Norma RIISS 2014 */}
         {r.formula === 'riss' && c.riissCalc && (
-          <div className="card p-4 border-2 border-brand bg-brand-soft/20 rounded-xl space-y-3">
+          <div className="card p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="badge bg-brand text-white font-bold text-xs px-2.5 py-1 rounded">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="pill ok">
                   RIISS · MINSAL 2014 / INCAP 2012
                 </span>
-                <span className="font-semibold text-sm text-text-primary">
+                <span className="font-semibold text-sm text-ink">
                   {c.riissCalc.dietaNombre}
                 </span>
               </div>
               <button
                 type="button"
-                className="btn btn-xs btn-primary shadow-xs"
+                className="btn btn-sm btn-primary min-h-[42px]"
                 onClick={() => {
                   if (c.riissCalc?.macros) {
                     upd(x => {
@@ -2574,22 +2580,19 @@ function TabReq() {
                   }
                 }}
               >
-                ⚡ Sincronizar macros al plan ({c.riissCalc.macros.p.pct}% P / {c.riissCalc.macros.c.pct}% CHO / {c.riissCalc.macros.l.pct}% L)
+                Sincronizar macros (<span className="num tabular-nums">{c.riissCalc.macros.p.pct}% P / {c.riissCalc.macros.c.pct}% CHO / {c.riissCalc.macros.l.pct}% L</span>)
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
               <div>
-                Referencia: <strong className="text-text-primary">{c.riissCalc.tablaOrigen}</strong> · Grupo: <strong className="text-text-primary">{c.riissCalc.grupoLabel}</strong>
+                Referencia: <strong className="text-ink">{c.riissCalc.tablaOrigen}</strong> · Grupo: <strong className="text-ink">{c.riissCalc.grupoLabel}</strong>
               </div>
               {/* Selector de modo de cálculo RIISS */}
-              <div className="flex items-center gap-2 bg-surface p-1 rounded-lg border border-line">
-                <span className="text-2xs font-medium text-text-muted px-1">Base cálculo:</span>
+              <div className="seg" role="group" aria-label="Base de cálculo RIISS">
                 <button
                   type="button"
-                  className={`px-2 py-0.5 rounded text-2xs font-semibold transition ${
-                    r.rissBaseMode !== 'total' ? 'bg-brand text-white' : 'text-text-muted hover:text-text-primary'
-                  }`}
+                  aria-pressed={r.rissBaseMode !== 'total'}
                   onClick={() => {
                     upd(x => {
                       let y = setIn(x, 'req.rissBaseMode', 'peso');
@@ -2610,9 +2613,7 @@ function TabReq() {
                 </button>
                 <button
                   type="button"
-                  className={`px-2 py-0.5 rounded text-2xs font-semibold transition ${
-                    r.rissBaseMode === 'total' ? 'bg-brand text-white' : 'text-text-muted hover:text-text-primary'
-                  }`}
+                  aria-pressed={r.rissBaseMode === 'total'}
                   onClick={() => {
                     upd(x => {
                       let y = setIn(x, 'req.rissBaseMode', 'total');
@@ -2636,10 +2637,10 @@ function TabReq() {
 
             {/* Selector opcional de etapa de lactancia para mujeres */}
             {p.gen?.sexo === 'F' && !c.isEmbarazada && (
-              <div className="flex items-center gap-2 text-xs bg-surface/80 p-2 rounded border border-line">
-                <span className="font-medium text-text-muted">Estado de lactancia (adicional INCAP):</span>
+              <div className="flex flex-wrap items-center gap-3 text-xs bg-sunken p-3 rounded-xl border border-line">
+                <span className="font-medium text-muted">Estado de lactancia (adicional INCAP):</span>
                 <select
-                  className="input input-xs bg-surface"
+                  className="inp flex-1 min-h-[42px]"
                   value={p.gen?.lactanciaEtapa || ''}
                   onChange={e => {
                     const val = e.target.value;
@@ -2658,52 +2659,52 @@ function TabReq() {
             )}
 
             {/* Tarjetas de Macronutrientes RIISS */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-              <div className="p-2.5 rounded-lg bg-surface border border-line shadow-2xs">
-                <div className="text-text-muted text-2xs uppercase tracking-wide">Energía Total</div>
-                <div className="font-bold text-base text-brand">{f0(c.riissCalc.vct)} kcal</div>
-                <div className="text-2xs text-text-muted mt-0.5">{c.riissCalc.kcalKg} kcal/kg</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs">
+              <div className="p-3.5 rounded-xl bg-sunken border border-line">
+                <div className="text-muted text-[11px] uppercase tracking-wide font-semibold">Energía Total</div>
+                <div className="num tabular-nums font-bold text-base text-brand mt-1">{f0(c.riissCalc.vct)} kcal</div>
+                <div className="num tabular-nums text-[11px] text-muted mt-0.5">{c.riissCalc.kcalKg} kcal/kg</div>
               </div>
-              <div className="p-2.5 rounded-lg bg-surface border border-line shadow-2xs">
-                <div className="text-text-muted text-2xs uppercase tracking-wide">Proteínas</div>
-                <div className="font-bold text-base text-text-primary">{f0(c.riissCalc.macros.p.g)} g</div>
-                <div className="text-2xs text-text-muted mt-0.5">
+              <div className="p-3.5 rounded-xl bg-sunken border border-line">
+                <div className="text-muted text-[11px] uppercase tracking-wide font-semibold">Proteínas</div>
+                <div className="num tabular-nums font-bold text-base text-ink mt-1">{f0(c.riissCalc.macros.p.g)} g</div>
+                <div className="num tabular-nums text-[11px] text-muted mt-0.5">
                   <span className="font-semibold text-brand">{c.riissCalc.macros.p.pct}%</span> · {c.riissCalc.macros.p.gkg} g/kg
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-surface border border-line shadow-2xs">
-                <div className="text-text-muted text-2xs uppercase tracking-wide">Carbohidratos</div>
-                <div className="font-bold text-base text-text-primary">{f0(c.riissCalc.macros.c.g)} g</div>
-                <div className="text-2xs text-text-muted mt-0.5">
-                  <span className="font-semibold text-brand">{c.riissCalc.macros.c.pct}%</span> del VCT ({f0(c.riissCalc.macros.c.kcal)} kcal)
+              <div className="p-3.5 rounded-xl bg-sunken border border-line">
+                <div className="text-muted text-[11px] uppercase tracking-wide font-semibold">Carbohidratos</div>
+                <div className="num tabular-nums font-bold text-base text-ink mt-1">{f0(c.riissCalc.macros.c.g)} g</div>
+                <div className="num tabular-nums text-[11px] text-muted mt-0.5">
+                  <span className="font-semibold text-brand">{c.riissCalc.macros.c.pct}%</span> ({f0(c.riissCalc.macros.c.kcal)} kcal)
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-surface border border-line shadow-2xs">
-                <div className="text-text-muted text-2xs uppercase tracking-wide">Lípidos</div>
-                <div className="font-bold text-base text-text-primary">{f0(c.riissCalc.macros.l.g)} g</div>
-                <div className="text-2xs text-text-muted mt-0.5">
-                  <span className="font-semibold text-brand">{c.riissCalc.macros.l.pct}%</span> del VCT ({f0(c.riissCalc.macros.l.kcal)} kcal)
+              <div className="p-3.5 rounded-xl bg-sunken border border-line">
+                <div className="text-muted text-[11px] uppercase tracking-wide font-semibold">Lípidos</div>
+                <div className="num tabular-nums font-bold text-base text-ink mt-1">{f0(c.riissCalc.macros.l.g)} g</div>
+                <div className="num tabular-nums text-[11px] text-muted mt-0.5">
+                  <span className="font-semibold text-brand">{c.riissCalc.macros.l.pct}%</span> ({f0(c.riissCalc.macros.l.kcal)} kcal)
                 </div>
               </div>
             </div>
 
-            <p className="text-2xs text-text-muted italic">
-              * Nota técnica: Las calorías y proteínas se obtienen de las tablas INCAP 2012 / RIISS MINSAL según edad, sexo y condición fisiológica. Los lípidos se asignan según la meta terapéutica ({c.riissCalc.dietaNombre}) y los carbohidratos se calculan por diferencia ({c.riissCalc.macros.c.pct}% restante) para asegurar un cuadre exacto al 100% del VCT.
+            <p className="text-xs text-muted leading-relaxed">
+              * Nota técnica: Las calorías y proteínas se obtienen de las tablas INCAP 2012 / RIISS MINSAL según edad, sexo y condición fisiológica. Los lípidos se asignan según la meta terapéutica ({c.riissCalc.dietaNombre}) y los carbohidratos se calculan por diferencia (<span className="num tabular-nums">{c.riissCalc.macros.c.pct}%</span> restante).
             </p>
           </div>
         )}
 
         {r.formula !== 'riss' && (
-          <div className="p-3 bg-surface-muted/60 border border-line rounded-lg flex items-center justify-between gap-3 text-xs">
-            <div>
-              <span className="font-semibold text-brand">Norma Hospitalaria RIISS 2014 disponible:</span>{' '}
-              <span className="text-text-muted">
-                {c.riissCalc ? `${c.riissCalc.dietaNombre} (${f0(c.riissCalc.vct)} kcal, ${f0(c.riissCalc.macros.p.g)}g P, ${f0(c.riissCalc.macros.c.g)}g CHO, ${f0(c.riissCalc.macros.l.g)}g L)` : 'Calcula calorías y macros normativos según edad, sexo y patología.'}
-              </span>
+          <div className="card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="min-w-0 flex-1 space-y-1">
+              <span className="pill ok">Norma Hospitalaria RIISS 2014 disponible</span>
+              <div className="text-muted num tabular-nums">
+                {c.riissCalc ? `${c.riissCalc.dietaNombre} (${f0(c.riissCalc.vct)} kcal · ${f0(c.riissCalc.macros.p.g)}g P · ${f0(c.riissCalc.macros.c.g)}g CHO · ${f0(c.riissCalc.macros.l.g)}g L)` : 'Calcula calorías y macros normativos según edad, sexo y patología.'}
+              </div>
             </div>
             <button
               type="button"
-              className="btn btn-xs btn-outline shrink-0 text-brand border-brand/30 hover:bg-brand-soft"
+              className="btn btn-sm btn-secondary shrink-0 min-h-[42px]"
               onClick={() => onFormula('riss')}
             >
               Usar RIISS 2014
@@ -2711,9 +2712,9 @@ function TabReq() {
           </div>
         )}
 
-        <section className="card p-5">
+        <section className="card p-5 sm:p-6">
           <h3 className="h3">Gasto energético</h3>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Fórmula" className="sm:col-span-2" hint={F.d}>
               <Sel path="req.formula" options={FORMULAS.map(x => [x.k, x.n])} onChange={onFormula} />
             </Field>
@@ -2735,23 +2736,23 @@ function TabReq() {
             )}
             {!F.kg && (
               <>
-                <div className="grid gap-2">
+                <div className="grid gap-2.5">
                   <Field label="Factor de actividad física">
                     <Sel path="req.actKey" options={ACT.map(x => [x[0], x[1]])} onChange={onAct} />
                   </Field>
-                  <div className="max-w-[9rem]"><In path="req.actVal" num unit="×" /></div>
+                  <div className="max-w-36"><In path="req.actVal" num unit="×" /></div>
                 </div>
-                <div className="grid gap-2">
+                <div className="grid gap-2.5">
                   <Field label="Factor de estrés térmico y metabólico">
                     <Sel path="req.estKey" options={EST.map(x => [x[0], x[1]])} onChange={onEst} />
                   </Field>
-                  <div className="max-w-[9rem]"><In path="req.estVal" num unit="×" /></div>
+                  <div className="max-w-36"><In path="req.estVal" num unit="×" /></div>
                 </div>
                 <div className="grid gap-2 sm:col-span-2">
                   <Field label="Factor Térmico de los Alimentos (ETA)" hint={`Aporte calórico estimado: +${f0(c.etaKcal)} kcal/día (${c.etaPct ?? 10}%)`}>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-3">
                       <select
-                        className="inp flex-1 min-w-[12rem]"
+                        className="inp flex-1 min-w-48"
                         value={['0', '6', '8', '10'].includes(String(r.etaPct ?? '10')) ? String(r.etaPct ?? '10') : 'custom'}
                         onChange={e => {
                           if (e.target.value !== 'custom') {
@@ -2765,7 +2766,7 @@ function TabReq() {
                         <option value="0">0% — Sin ETA adicional</option>
                         <option value="custom">Personalizado (%)</option>
                       </select>
-                      <div className="w-24 shrink-0">
+                      <div className="w-28 shrink-0">
                         <In path="req.etaPct" num unit="%" placeholder="10" />
                       </div>
                     </div>
@@ -2780,9 +2781,10 @@ function TabReq() {
               <In path="req.liq" num unit="mL/kg" />
             </Field>
           </div>
-          {F.kg && <p className="hint">Con fórmulas por kilo no se aplican los factores de actividad ni de estrés. Los factores de estrés son valores orientativos: ajústelos con el juicio clínico.</p>}
+          {F.kg && <p className="hint mt-3">Con fórmulas por kilo no se aplican los factores de actividad ni de estrés. Los factores de estrés son valores orientativos: ajústelos con el juicio clínico.</p>}
         </section>
-        <section className="card p-5">
+
+        <section className="card p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h3 className="h3" style={{ margin: 0 }}>Distribución de macronutrientes</h3>
             <div className="seg" role="group" aria-label="Modo de entrada">
@@ -2790,17 +2792,43 @@ function TabReq() {
               <button aria-pressed={r.modo === 'gkg'} onClick={() => switchMode('gkg')}>g por kg</button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 mb-4">
+          <div className="flex flex-wrap gap-2 mb-5">
             {PRESETS.map(pr => (
               <button key={pr.n} className="chipbtn" onClick={() => applyPreset(pr)}>{pr.n}</button>
             ))}
           </div>
-          <div className="overflow-x-auto">
-            <table className="tbl" style={{ minWidth: '34rem' }}>
+          {/* Vista móvil en tarjetas apiladas */}
+          <div className="sm:hidden grid gap-3">
+            {rows.map(([k, n]) => {
+              const u = unitIn(k);
+              return (
+                <div key={k} className="p-3.5 rounded-xl bg-sunken border border-line grid gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-ink">{n}</span>
+                    <div className="w-32"><In path={u.path} num unit={u.unit} /></div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-line text-center text-xs num tabular-nums">
+                    <div><div className="text-[10px] text-muted">Gramos</div><div className="font-semibold text-ink">{m ? f0(m[k].g) : '—'}</div></div>
+                    <div><div className="text-[10px] text-muted">kcal</div><div className="font-semibold text-ink">{m ? f0(m[k].kcal) : '—'}</div></div>
+                    <div><div className="text-[10px] text-muted">% VCT</div><div className="font-semibold text-ink">{m ? f1(m[k].pct) : '—'}</div></div>
+                    <div><div className="text-[10px] text-muted">g/kg</div><div className="font-semibold text-ink">{m ? f2(m[k].gkg) : '—'}</div></div>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="p-3 rounded-xl bg-surface-high border border-line flex items-center justify-between text-xs font-semibold num tabular-nums">
+              <span>Total</span>
+              <span>{m ? `${f0(m.totalKcal)} kcal · ${f1(m.totalPct)}%` : '—'}</span>
+            </div>
+          </div>
+
+          {/* Vista tablet y escritorio en tabla responsiva */}
+          <div className="hidden sm:block table-responsive">
+            <table className="tbl w-full">
               <thead>
                 <tr>
                   <th>Macronutriente</th>
-                  <th style={{ width: '8.5rem' }}>{r.modo === 'pct' ? 'Porcentaje' : 'g por kg'}</th>
+                  <th className="w-36">{r.modo === 'pct' ? 'Porcentaje' : 'g por kg'}</th>
                   <th className="r">Gramos</th>
                   <th className="r">kcal</th>
                   <th className="r">% VCT</th>
@@ -2812,12 +2840,12 @@ function TabReq() {
                   const u = unitIn(k);
                   return (
                     <tr key={k}>
-                      <td>{n}</td>
+                      <td className="font-medium text-ink">{n}</td>
                       <td><In path={u.path} num unit={u.unit} /></td>
-                      <td className="r num">{m ? f0(m[k].g) : '—'}</td>
-                      <td className="r num">{m ? f0(m[k].kcal) : '—'}</td>
-                      <td className="r num">{m ? f1(m[k].pct) : '—'}</td>
-                      <td className="r num">{m ? f2(m[k].gkg) : '—'}</td>
+                      <td className="r num tabular-nums">{m ? f0(m[k].g) : '—'}</td>
+                      <td className="r num tabular-nums">{m ? f0(m[k].kcal) : '—'}</td>
+                      <td className="r num tabular-nums">{m ? f1(m[k].pct) : '—'}</td>
+                      <td className="r num tabular-nums">{m ? f2(m[k].gkg) : '—'}</td>
                     </tr>
                   );
                 })}
@@ -2827,95 +2855,98 @@ function TabReq() {
                   <td>Total</td>
                   <td />
                   <td />
-                  <td className="r num">{m ? f0(m.totalKcal) : '—'}</td>
-                  <td className="r num">{m ? f1(m.totalPct) : '—'}</td>
+                  <td className="r num tabular-nums">{m ? f0(m.totalKcal) : '—'}</td>
+                  <td className="r num tabular-nums">{m ? f1(m.totalPct) : '—'}</td>
                   <td />
                 </tr>
               </tfoot>
             </table>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button className="btn btn-sm" onClick={choDiff}>Carbohidratos por diferencia</button>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button className="btn btn-sm min-h-[42px]" onClick={choDiff}>Carbohidratos por diferencia</button>
             {m && (
-              <span className={'pill ' + (m.okTotal ? 'ok' : 'warn')}>
+              <span className={'pill num tabular-nums ' + (m.okTotal ? 'ok' : 'warn')}>
                 {m.okTotal ? '✓ La distribución cierra con el VCT' : (m.diff > 0 ? '↑ Excede el VCT en ' : '↓ Falta para el VCT: ') + f0(Math.abs(m.diff)) + ' kcal'}
               </span>
             )}
           </div>
         </section>
       </div>
-      <div className="grid gap-4 content-start lg:sticky lg:top-40">
-        <section className="card p-5">
+
+      <div className="grid gap-5 content-start xl:col-span-4 xl:sticky xl:top-24 min-w-0">
+        <section className="card p-5 sm:p-6">
           <div className="eyebrow">Valor calórico total</div>
-          <div className="flex items-end gap-2 mt-1">
-            <span className="num text-4xl leading-none">{f0(c.vct)}</span>
+          <div className="flex items-end gap-2 mt-2">
+            <span className="num tabular-nums text-4xl font-semibold text-ink leading-none">{f0(c.vct)}</span>
             <span className="text-sm text-muted pb-1">kcal/día</span>
           </div>
-          {c.kcalkg != null && <div className="text-sm text-muted mt-1 num">{f1(c.kcalkg)} kcal/kg de peso de cálculo</div>}
+          {c.kcalkg != null && <div className="text-sm text-muted mt-1.5 num tabular-nums">{f1(c.kcalkg)} kcal/kg de peso de cálculo</div>}
           {need && <p className="hint">{need}</p>}
-          <div className="mt-4 text-sm">
-            <div className="flex justify-between py-1.5 border-b border-line">
+          <div className="mt-5 text-sm">
+            <div className="flex justify-between py-2 border-b border-line">
               <span>{F.kg ? 'Energía por kilo × peso' : 'GEB'}</span>
-              <span className="num">{f0(c.geb)} kcal</span>
+              <span className="num tabular-nums">{f0(c.geb)} kcal</span>
             </div>
             {!F.kg && (
               <>
-                <div className="flex justify-between py-1.5 border-b border-line">
+                <div className="flex justify-between py-2 border-b border-line">
                   <span className="text-muted">× Factor de actividad</span>
-                  <span className="num">{c.af}</span>
+                  <span className="num tabular-nums">{c.af}</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-line">
+                <div className="flex justify-between py-2 border-b border-line">
                   <span className="text-muted">× Factor de estrés</span>
-                  <span className="num">{c.fe}</span>
+                  <span className="num tabular-nums">{c.fe}</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-line">
+                <div className="flex justify-between py-2 border-b border-line">
                   <span className="text-muted">+ Factor térmico (ETA)</span>
-                  <span className="num">+{f0(c.etaKcal)} kcal ({c.etaPct ?? 10}%)</span>
+                  <span className="num tabular-nums">+{f0(c.etaKcal)} kcal ({c.etaPct ?? 10}%)</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-line">
+                <div className="flex justify-between py-2 border-b border-line">
                   <span>= Gasto energético total</span>
-                  <span className="num">{f0(c.get)} kcal</span>
+                  <span className="num tabular-nums">{f0(c.get)} kcal</span>
                 </div>
               </>
             )}
-            <div className="flex justify-between py-1.5 border-b border-line">
+            <div className="flex justify-between py-2 border-b border-line">
               <span className="text-muted">± Ajuste</span>
-              <span className="num">{c.ajuste > 0 ? '+' : ''}{f0(c.ajuste)} kcal</span>
+              <span className="num tabular-nums">{c.ajuste > 0 ? '+' : ''}{f0(c.ajuste)} kcal</span>
             </div>
-            <div className="flex justify-between py-1.5 font-semibold">
+            <div className="flex justify-between py-2.5 font-semibold text-brand">
               <span>= VCT</span>
-              <span className="num">{f0(c.vct)} kcal</span>
+              <span className="num tabular-nums">{f0(c.vct)} kcal</span>
             </div>
           </div>
         </section>
-        <section className="card p-5">
+
+        <section className="card p-5 sm:p-6">
           <h3 className="h3">Macronutrientes diarios</h3>
           {m ? (
             <>
-              <div className="flex h-3 rounded overflow-hidden" role="img" aria-label="Distribución porcentual de macronutrientes" style={{ background: 'var(--sunken)' }}>
+              <div className="flex h-3 rounded-full overflow-hidden bg-sunken" role="img" aria-label="Distribución porcentual de macronutrientes">
                 {[['p', 'var(--m1)'], ['c', 'var(--m2)'], ['l', 'var(--m3)']].map(([k, col]) => (
                   <div key={k} style={{ width: Math.max(0, Math.min(100, m[k].pct / Math.max(m.totalPct, 100) * 100)) + '%', background: col }} />
                 ))}
               </div>
-              <div className="grid grid-cols-3 gap-2 mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4">
                 {[['p', 'Proteínas', 'var(--m1)'], ['c', 'Carbohidratos', 'var(--m2)'], ['l', 'Lípidos', 'var(--m3)']].map(([k, n, col]) => (
-                  <div key={k}>
-                    <div className="text-xs text-muted flex items-center gap-1.5">
-                      <span style={{ width: '.6rem', height: '.6rem', background: col, borderRadius: 2, display: 'inline-block' }} />{n}
+                  <div key={k} className="p-3 rounded-xl bg-sunken border border-line min-w-0">
+                    <div className="text-[11px] font-medium text-muted flex items-center gap-1.5 leading-tight">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: col }} />
+                      <span>{n}</span>
                     </div>
-                    <div className="num text-xl">{f0(m[k].g)}<span className="text-xs text-muted ml-1">g</span></div>
-                    <div className="num text-xs text-muted">{f0(m[k].kcal)} kcal · {f1(m[k].pct)} %</div>
+                    <div className="num tabular-nums text-lg font-semibold text-ink mt-1">{f0(m[k].g)}<span className="text-xs text-muted ml-0.5 font-sans font-normal">g</span></div>
+                    <div className="num tabular-nums text-[11px] text-muted">{f0(m[k].kcal)} kcal · {f1(m[k].pct)}%</div>
                   </div>
                 ))}
               </div>
-              <div className="mt-4 pt-3 border-t border-line text-sm grid gap-1">
+              <div className="mt-4 pt-4 border-t border-line text-sm grid gap-2">
                 <div className="flex justify-between">
                   <span className="text-muted">Fibra sugerida (14 g/1000 kcal)</span>
-                  <span className="num">{f0(c.fibra)} g</span>
+                  <span className="num tabular-nums font-medium">{f0(c.fibra)} g</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">Líquidos</span>
-                  <span className="num">{c.liquidos ? f0(c.liquidos) + ' mL' : '—'}</span>
+                  <span className="num tabular-nums font-medium">{c.liquidos ? f0(c.liquidos) + ' mL' : '—'}</span>
                 </div>
               </div>
             </>
@@ -2963,10 +2994,10 @@ function TabPES() {
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-      <section className="card p-5">
+    <div className="grid gap-6 xl:grid-cols-12 items-start">
+      <section className="card p-5 sm:p-6 xl:col-span-7 min-w-0">
         <h2 className="h2">{editId ? 'Editar diagnóstico' : 'Nuevo diagnóstico nutricional'}</h2>
-        <div className="grid gap-4">
+        <div className="grid gap-5">
           <Field label="Problema (P)">
             <select id="pes-problema" className="inp" value={d.problema} onChange={e => sd('problema', e.target.value)}>
               <option value="">Seleccione un diagnóstico estándar</option>
@@ -2987,7 +3018,7 @@ function TabPES() {
             <Field label="Etiología (E): relacionado con…">
               <textarea id="pes-etio" className="inp" rows={2} value={d.etio} onChange={e => sd('etio', e.target.value)} />
             </Field>
-            <div className="flex flex-wrap gap-1.5 mt-2">
+            <div className="flex flex-wrap gap-2 mt-2.5">
               {ETIO_SUG.map(t => <button key={t} className="chipbtn" onClick={() => sd('etio', t)}>{t}</button>)}
             </div>
           </div>
@@ -2995,41 +3026,41 @@ function TabPES() {
             <Field label="Signos y síntomas (S): evidenciado por…">
               <textarea id="pes-signos" className="inp" rows={3} value={d.signos} onChange={e => sd('signos', e.target.value)} />
             </Field>
-            <div className="eyebrow mt-3 mb-1.5">Datos de este paciente (clic para insertar)</div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="eyebrow mt-4 mb-2">Datos de este paciente (clic para insertar)</div>
+            <div className="flex flex-wrap gap-2">
               {ev.length ? ev.map(t => <button key={t} className="chipbtn" onClick={() => addSign(t)}>{t}</button>) : <span className="hint" style={{ margin: 0 }}>Ingrese datos de valoración para ver sugerencias.</span>}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button className="btn btn-primary" disabled={!valid} style={{ opacity: valid ? 1 : 0.5 }} onClick={save}>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <button className="btn btn-primary min-h-[44px]" disabled={!valid} onClick={save}>
               {editId ? 'Guardar cambios' : 'Agregar al diagnóstico'}
             </button>
             {(editId || d.problema || d.etio || d.signos) && (
-              <button className="btn" onClick={() => { setD(empty); setEditId(null); }}>Limpiar</button>
+              <button className="btn min-h-[44px]" onClick={() => { setD(empty); setEditId(null); }}>Limpiar</button>
             )}
           </div>
         </div>
       </section>
-      <div className="grid gap-4 content-start">
-        <section className="card p-5" style={{ background: 'var(--sunken)' }}>
+      <div className="grid gap-5 content-start xl:col-span-5 min-w-0">
+        <section className="card p-5 sm:p-6 bg-sunken">
           <div className="eyebrow mb-2">Vista previa del enunciado PES</div>
           <PesLine it={d} />
         </section>
-        <section className="card p-5">
-          <h3 className="h3">Diagnósticos del paciente ({p.pes.items.length})</h3>
+        <section className="card p-5 sm:p-6">
+          <h3 className="h3">Diagnósticos del paciente (<span className="num tabular-nums">{p.pes.items.length}</span>)</h3>
           {!p.pes.items.length && <p className="hint">Aún no hay diagnósticos. Arme uno a la izquierda y agréguelo.</p>}
           <ol className="grid gap-3">
             {p.pes.items.map((it, i) => (
-              <li key={it.id} className="rounded-md border border-line p-3">
-                <div className="flex gap-2">
-                  <span className="num text-muted text-sm">{i + 1}.</span>
+              <li key={it.id} className="rounded-xl border border-line bg-surface p-4">
+                <div className="flex gap-2.5">
+                  <span className="num tabular-nums text-muted text-sm font-semibold">{i + 1}.</span>
                   <div className="min-w-0 text-sm"><PesLine it={it} /></div>
                 </div>
-                <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-line/60">
-                  <button type="button" className="btn btn-sm min-h-[36px]" onClick={() => edit(it)}>Editar diagnóstico</button>
+                <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-line/70">
+                  <button type="button" className="btn btn-sm min-h-[42px]" onClick={() => edit(it)}>Editar diagnóstico</button>
                   <button
                     type="button"
-                    className="btn btn-sm btn-danger min-h-[36px] text-danger hover:bg-danger/10 border-danger/30"
+                    className="btn btn-sm btn-danger min-h-[42px]"
                     onClick={() => {
                       if (window.confirm('¿Desea quitar este diagnóstico PES del paciente?')) {
                         remove(it.id);
@@ -3108,11 +3139,11 @@ function TabPlan() {
   const pts = p.plan.seg.map(s => ({ t: new Date(s.fecha + 'T00:00:00').getTime(), y: num(s.peso), f: s.fecha })).filter(q => q.y != null && Number.isFinite(q.t));
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-6 min-w-0 max-w-full">
       {/* Modelo de Cálculo de Intercambios, Distribución por Tiempos y Sugerencias de Alimentos */}
       <ExchangePlanSection p={p} c={c} set={set} upd={upd} Pill={Pill} />
 
-      <section className="card p-5">
+      <section className="card p-5 sm:p-6 min-w-0">
         <h3 className="h3">Objetivos del plan</h3>
         <Area path="plan.objetivos" rows={3} placeholder="Metas de peso, control metabólico y plazos" />
       </section>
@@ -3120,15 +3151,15 @@ function TabPlan() {
       {/* Sección Estructurada de Recomendaciones Clínicas y Guías por Patología */}
       <PatientRecommendationsSection p={p} c={c} set={set} upd={upd} />
 
-      <section className="card p-5">
+      <section className="card p-5 sm:p-6 min-w-0">
         <h3 className="h3">Seguimiento</h3>
-        <div className="grid gap-4 sm:grid-cols-2 mb-5">
+        <div className="grid gap-5 sm:grid-cols-2 mb-6">
           <Field label="Próxima cita"><In path="plan.proxima" type="date" /></Field>
           <Field label="Indicadores a monitorear"><In path="plan.indicadores" /></Field>
         </div>
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-          <div>
-            <div className="grid gap-3 sm:grid-cols-[9.5rem_7rem_minmax(0,1fr)_auto] items-end mb-3">
+        <div className="grid gap-6 xl:grid-cols-12 items-start">
+          <div className="xl:col-span-8 min-w-0">
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 md:grid-cols-4 items-end mb-4">
               <Field label="Fecha">
                 <input id="seg-fecha" type="date" className="inp" value={seg.fecha} onChange={e => setSeg({ ...seg, fecha: e.target.value })} />
               </Field>
@@ -3139,7 +3170,7 @@ function TabPlan() {
                     type="number"
                     min="0"
                     step="any"
-                    className="inp pr"
+                    className="inp pr num tabular-nums"
                     inputMode="decimal"
                     value={seg.peso}
                     onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
@@ -3151,10 +3182,31 @@ function TabPlan() {
               <Field label="Observaciones">
                 <input id="seg-nota" className="inp" value={seg.nota} onChange={e => setSeg({ ...seg, nota: e.target.value })} />
               </Field>
-              <button className="btn btn-primary" onClick={addSeg}>Registrar</button>
+              <button className="btn btn-primary w-full min-h-[42px]" onClick={addSeg}>Registrar</button>
             </div>
-            <div className="table-responsive">
-              <table className="tbl" style={{ minWidth: '26rem' }}>
+            {/* Vista móvil de controles de peso en tarjetas */}
+            <div className="sm:hidden grid gap-2.5">
+              {p.plan.seg.length ? p.plan.seg.map(s => {
+                const pw = num(s.peso);
+                return (
+                  <div key={s.id} className="p-3.5 rounded-xl bg-sunken border border-line grid gap-2">
+                    <div className="flex items-center justify-between gap-2 text-xs num tabular-nums">
+                      <span className="font-semibold text-ink">{s.fecha}</span>
+                      <span className="font-semibold text-brand">{f1(pw)} kg · IMC {pw && c.talla ? f1(pw / Math.pow(c.talla / 100, 2)) : '—'}</span>
+                    </div>
+                    {s.nota && <p className="text-xs text-muted">{s.nota}</p>}
+                    <div className="flex justify-end pt-1">
+                      <button className="btn btn-sm btn-danger" onClick={() => delSeg(s.id)} aria-label={'Quitar control del ' + s.fecha}>
+                        Quitar
+                      </button>
+                    </div>
+                  </div>
+                );
+              }) : <p className="text-xs text-muted">Sin controles registrados.</p>}
+            </div>
+            {/* Vista tablet/escritorio en tabla responsiva */}
+            <div className="hidden sm:block table-responsive">
+              <table className="tbl w-full">
                 <thead>
                   <tr>
                     <th>Fecha</th>
@@ -3169,9 +3221,9 @@ function TabPlan() {
                     const pw = num(s.peso);
                     return (
                       <tr key={s.id}>
-                        <td className="num whitespace-nowrap">{s.fecha}</td>
-                        <td className="r num">{f1(pw)} kg</td>
-                        <td className="r num">{pw && c.talla ? f1(pw / Math.pow(c.talla / 100, 2)) : '—'}</td>
+                        <td className="num tabular-nums whitespace-nowrap">{s.fecha}</td>
+                        <td className="r num tabular-nums">{f1(pw)} kg</td>
+                        <td className="r num tabular-nums">{pw && c.talla ? f1(pw / Math.pow(c.talla / 100, 2)) : '—'}</td>
                         <td>{s.nota}</td>
                         <td className="r">
                           <button className="btn btn-sm btn-danger" onClick={() => delSeg(s.id)} aria-label={'Quitar control del ' + s.fecha}>
@@ -3185,8 +3237,8 @@ function TabPlan() {
               </table>
             </div>
           </div>
-          <div>
-            <div className="eyebrow mb-1">Peso (kg) por control</div>
+          <div className="xl:col-span-4 min-w-0 p-4 rounded-xl bg-sunken border border-line">
+            <div className="eyebrow mb-2">Peso (kg) por control</div>
             <Spark pts={pts} />
           </div>
         </div>
@@ -3195,11 +3247,11 @@ function TabPlan() {
   );
 }
 
-function KV({ k, v }) {
+function KV({ k, v, mono = false }) {
   return (
     <div className="min-w-0">
       <div className="eyebrow" style={{ fontSize: '.64rem' }}>{k}</div>
-      <div className="text-sm break-words">{v || '—'}</div>
+      <div className={`text-sm break-words ${mono ? 'num tabular-nums' : 'tabular-nums'}`}>{v || '—'}</div>
     </div>
   );
 }
@@ -3339,38 +3391,54 @@ function TabReporte({ onOpenNoteModal }) {
         <section>
           <h4>B. Bioquímica</h4>
           <div className="grid gap-3 sm:grid-cols-2 mb-3">
-            <div className="border border-line rounded p-2.5">
+            <div className="border border-line rounded-xl p-3 bg-sunken">
               <div className="eyebrow" style={{ fontSize: '.64rem' }}>TFG Estimada (CKD-EPI 2021)</div>
-              <div className="text-sm font-medium">{c.egfr != null ? `${f1(c.egfr)} mL/min/1.73m² · ${c.egfrStage}` : 'Sin datos de creatinina/edad'}</div>
+              <div className="text-sm font-medium num tabular-nums">{c.egfr != null ? `${f1(c.egfr)} mL/min/1.73m² · ${c.egfrStage}` : 'Sin datos de creatinina/edad'}</div>
             </div>
-            <div className="border border-line rounded p-2.5">
+            <div className="border border-line rounded-xl p-3 bg-sunken">
               <div className="eyebrow" style={{ fontSize: '.64rem' }}>Calcio Corregido (Payne)</div>
-              <div className="text-sm font-medium">{c.caCorregido != null ? `${f1(c.caCorregido)} mg/dL · ${c.caCorregidoFlag.label}` : 'Sin datos de calcio/albúmina'}</div>
+              <div className="text-sm font-medium num tabular-nums">{c.caCorregido != null ? `${f1(c.caCorregido)} mg/dL · ${c.caCorregidoFlag.label}` : 'Sin datos de calcio/albúmina'}</div>
             </div>
           </div>
           {bs.length ? (
-            <div className="overflow-x-auto">
-              <table className="tbl" style={{ minWidth: '34rem' }}>
-                <thead>
-                  <tr>
-                    <th>Parámetro</th>
-                    <th className="r">Valor</th>
-                    <th>Referencia</th>
-                    <th>Interpretación</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bs.map(b => (
-                    <tr key={b.k}>
-                      <td>{b.n}</td>
-                      <td className="r num">{b.v} {b.u}</td>
-                      <td className="num text-muted">{b.ref}</td>
-                      <td><Pill f={b.flag} /></td>
+            <>
+              <div className="sm:hidden print:hidden grid gap-2">
+                {bs.map(b => (
+                  <div key={b.k} className="p-3 rounded-xl border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-ink">{b.n}</div>
+                      <div className="num tabular-nums text-muted">Ref: {b.ref}</div>
+                    </div>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span className="num tabular-nums font-semibold text-ink">{b.v} {b.u}</span>
+                      <Pill f={b.flag} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block print:block table-responsive">
+                <table className="tbl w-full">
+                  <thead>
+                    <tr>
+                      <th>Parámetro</th>
+                      <th className="r">Valor</th>
+                      <th>Referencia</th>
+                      <th>Interpretación</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {bs.map(b => (
+                      <tr key={b.k}>
+                        <td>{b.n}</td>
+                        <td className="r num tabular-nums">{b.v} {b.u}</td>
+                        <td className="num tabular-nums text-muted">{b.ref}</td>
+                        <td><Pill f={b.flag} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           ) : (
             <p className="text-sm text-muted">Sin datos de laboratorio.</p>
           )}
@@ -3442,8 +3510,11 @@ function TabReporte({ onOpenNoteModal }) {
             )}
           </div>
           {c.refeeding.isRisk && (
-            <div className="mt-3 p-3 bg-crit-soft border border-crit rounded text-xs text-crit">
-              <strong>Alerta Clínica:</strong> Paciente con riesgo de Síndrome de Realimentación ({c.refeeding.reasons.join('; ')}).
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="pill crit">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Riesgo de Síndrome de Realimentación
+              </span>
+              <span className="text-xs text-muted">{c.refeeding.reasons.join('; ')}.</span>
             </div>
           )}
         </section>
@@ -3501,13 +3572,13 @@ function TabReporte({ onOpenNoteModal }) {
                   </div>
                 )}
                 <div className="grid gap-3 sm:grid-cols-2 mt-1">
-                  <div className="p-3 bg-surface-alt rounded border border-line text-xs">
-                    <strong className="text-ok font-semibold block mb-1">Alimentos prioritarios permitidos:</strong>
-                    <span>{[primObj, ...secObjs].flatMap(d => d.allowed).slice(0, 3).join('; ')}</span>
+                  <div className="p-3.5 bg-sunken rounded-xl border border-line text-xs">
+                    <span className="pill ok mb-2">Alimentos prioritarios permitidos</span>
+                    <div className="text-ink leading-relaxed">{[primObj, ...secObjs].flatMap(d => d.allowed).slice(0, 3).join('; ')}</div>
                   </div>
-                  <div className="p-3 bg-surface-alt rounded border border-line text-xs">
-                    <strong className="text-crit font-semibold block mb-1">Restricciones y no permitidos:</strong>
-                    <span>{[primObj, ...secObjs].flatMap(d => d.forbidden).slice(0, 3).join('; ')}</span>
+                  <div className="p-3.5 bg-sunken rounded-xl border border-line text-xs">
+                    <span className="pill crit mb-2">Restricciones y no permitidos</span>
+                    <div className="text-ink leading-relaxed">{[primObj, ...secObjs].flatMap(d => d.forbidden).slice(0, 3).join('; ')}</div>
                   </div>
                 </div>
               </div>
@@ -3525,43 +3596,60 @@ function TabReporte({ onOpenNoteModal }) {
             />
             <div>
               <div className="eyebrow" style={{ fontSize: '.64rem' }}>VCT</div>
-              <div className="num text-xl">{f0(c.vct)}<span className="text-xs text-muted ml-1">kcal</span></div>
+              <div className="num tabular-nums text-xl">{f0(c.vct)}<span className="text-xs text-muted ml-1">kcal</span></div>
             </div>
           </div>
           {m && (
-            <div className="overflow-x-auto mt-4">
-              <table className="tbl" style={{ minWidth: '26rem' }}>
-                <thead>
-                  <tr>
-                    <th>Macronutriente</th>
-                    <th className="r">Gramos</th>
-                    <th className="r">kcal</th>
-                    <th className="r">% VCT</th>
-                    <th className="r">g/kg</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[['p', 'Proteínas'], ['c', 'Carbohidratos'], ['l', 'Lípidos']].map(([k, n]) => (
-                    <tr key={k}>
-                      <td>{n}</td>
-                      <td className="r num">{f0(m[k].g)}</td>
-                      <td className="r num">{f0(m[k].kcal)}</td>
-                      <td className="r num">{f1(m[k].pct)}</td>
-                      <td className="r num">{f2(m[k].gkg)}</td>
+            <>
+              <div className="sm:hidden print:hidden grid gap-2.5 mt-4">
+                {[['p', 'Proteínas'], ['c', 'Carbohidratos'], ['l', 'Lípidos']].map(([k, n]) => (
+                  <div key={k} className="p-3 rounded-xl border border-line bg-sunken text-xs grid gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">{n}</span>
+                      <span className="num tabular-nums font-semibold text-brand">{f1(m[k].pct)} % VCT</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-muted num tabular-nums">
+                      <span><strong className="text-ink">{f0(m[k].g)} g</strong> ({f2(m[k].gkg)} g/kg)</span>
+                      <span>{f0(m[k].kcal)} kcal</span>
+                    </div>
+                  </div>
+                ))}
+                <p className="hint px-1 num tabular-nums">Fibra sugerida {f0(c.fibra)} g/día{c.liquidos ? ` · Líquidos ${f0(c.liquidos)} mL/día` : ''}</p>
+              </div>
+              <div className="hidden sm:block print:block table-responsive mt-4">
+                <table className="tbl w-full">
+                  <thead>
+                    <tr>
+                      <th>Macronutriente</th>
+                      <th className="r">Gramos</th>
+                      <th className="r">kcal</th>
+                      <th className="r">% VCT</th>
+                      <th className="r">g/kg</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="hint">Fibra sugerida {f0(c.fibra)} g/día{c.liquidos ? ` · Líquidos ${f0(c.liquidos)} mL/día`: ''}</p>
-            </div>
+                  </thead>
+                  <tbody>
+                    {[['p', 'Proteínas'], ['c', 'Carbohidratos'], ['l', 'Lípidos']].map(([k, n]) => (
+                      <tr key={k}>
+                        <td>{n}</td>
+                        <td className="r num tabular-nums">{f0(m[k].g)}</td>
+                        <td className="r num tabular-nums">{f0(m[k].kcal)}</td>
+                        <td className="r num tabular-nums">{f1(m[k].pct)}</td>
+                        <td className="r num tabular-nums">{f2(m[k].gkg)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="hint px-3 py-2 num tabular-nums">Fibra sugerida {f0(c.fibra)} g/día{c.liquidos ? ` · Líquidos ${f0(c.liquidos)} mL/día` : ''}</p>
+              </div>
+            </>
           )}
         </section>
         <section>
           <h4>Plan nutricional</h4>
           {p.plan.objetivos && <div className="mb-4"><KV k="Objetivos" v={p.plan.objetivos} /></div>}
           {T.tot.eq > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="tbl" style={{ minWidth: '42rem' }}>
+            <div className="table-responsive">
+              <table className="tbl w-full">
                 <thead>
                   <tr>
                     <th>Grupo</th>
@@ -3573,20 +3661,20 @@ function TabReporte({ onOpenNoteModal }) {
                   {T.rows.filter(r => r.tot > 0).map(r => (
                     <tr key={r.g.k}>
                       <td>{r.g.n}</td>
-                      {r.eq.map((e, i) => <td key={i} style={{ textAlign: 'center' }} className="num">{e || '·'}</td>)}
-                      <td className="r num">{r.tot}</td>
+                      {r.eq.map((e, i) => <td key={i} style={{ textAlign: 'center' }} className="num tabular-nums">{e || '·'}</td>)}
+                      <td className="r num tabular-nums">{r.tot}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr>
                     <td>Aporte (kcal)</td>
-                    {T.meal.map((x, i) => <td key={i} style={{ textAlign: 'center' }} className="num">{f0(x.kcal)}</td>)}
-                    <td className="r num">{f0(T.tot.kcal)}</td>
+                    {T.meal.map((x, i) => <td key={i} style={{ textAlign: 'center' }} className="num tabular-nums">{f0(x.kcal)}</td>)}
+                    <td className="r num tabular-nums">{f0(T.tot.kcal)}</td>
                   </tr>
                 </tfoot>
               </table>
-              <p className="hint">Total del plan: {f0(T.tot.kcal)} kcal · P {f0(T.tot.P)} g · CHO {f0(T.tot.C)} g · L {f0(T.tot.L)} g</p>
+              <p className="hint px-3 py-2 num tabular-nums">Total del plan: {f0(T.tot.kcal)} kcal · P {f0(T.tot.P)} g · CHO {f0(T.tot.C)} g · L {f0(T.tot.L)} g</p>
             </div>
           ) : (
             <p className="text-sm text-muted">Sin distribución de equivalentes.</p>
@@ -4210,30 +4298,34 @@ export default function App() {
         isWideMode={isWideMode}
         toggleWideMode={toggleWideMode}
       />
-      <div className={`print-layout mx-auto ${isWideMode ? 'max-w-[1720px]' : 'max-w-[1440px]'} px-4 sm:px-6 py-5 grid gap-5 ${sidebarVisible ? 'lg:grid-cols-[16.5rem_minmax(0,1fr)]' : 'grid-cols-1'} transition-all duration-200`}>
-        {/* En móvil / tablet: Barra colapsable de paciente activo para no tapar la consulta */}
-        <div className="lg:hidden no-print col-span-full">
-          <div className="card p-3 flex items-center justify-between gap-3 shadow-2xs">
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-brand shrink-0 animate-pulse" />
+
+      {/* Barra fija superior con los 4 indicadores clínicos clave del paciente activo */}
+      <StickyPatientSummary p={p} c={c} isWideMode={isWideMode} />
+
+      <div className={`print-layout w-full mx-auto ${isWideMode ? 'max-w-screen-2xl' : 'max-w-7xl'} px-4 sm:px-6 py-6 grid gap-6 ${sidebarVisible ? 'xl:grid-cols-[16.5rem_minmax(0,1fr)]' : 'grid-cols-1'} transition-all duration-200`}>
+        {/* En móvil / tablet (< xl): Barra colapsable de paciente activo para no quitar ancho a tablas y formularios */}
+        <div className="xl:hidden no-print col-span-full min-w-0">
+          <div className="card p-4 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-brand shrink-0" />
               <div className="min-w-0">
-                <div className="text-[11px] text-muted">Paciente activo:</div>
-                <div className="font-bold text-ink text-sm truncate">{p.gen.nombre || 'Paciente sin nombre'}</div>
-                <div className="text-[11px] text-muted truncate">
+                <div className="text-[11px] text-muted">Paciente activo</div>
+                <div className="font-semibold text-ink text-sm truncate">{p.gen.nombre || 'Paciente sin nombre'}</div>
+                <div className="text-xs text-muted truncate tabular-nums">
                   {[p.gen.expediente && `Exp: ${p.gen.expediente}`, p.gen.edad && `${p.gen.edad} a`, p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : ''].filter(Boolean).join(' · ')}
                 </div>
               </div>
             </div>
             <button
               type="button"
-              className="btn btn-sm shrink-0 min-h-[44px] px-3 font-semibold text-brand border-brand"
+              className="btn btn-sm btn-secondary shrink-0 min-h-[42px] px-3.5 font-semibold"
               onClick={() => setMobileSidebarOpen(v => !v)}
             >
               {mobileSidebarOpen ? 'Ocultar lista ▲' : 'Cambiar paciente ▾'}
             </button>
           </div>
           {mobileSidebarOpen && (
-            <div className="mt-2.5">
+            <div className="mt-3">
               <Sidebar
                 state={state}
                 setActive={id => { setActive(id); setMobileSidebarOpen(false); }}
@@ -4247,9 +4339,9 @@ export default function App() {
           )}
         </div>
 
-        {/* En escritorio: Barra lateral fija adherente cuando está visible */}
+        {/* En escritorio amplio (>= xl): Barra lateral fija adherente cuando está visible */}
         {sidebarVisible && (
-          <div className="hidden lg:block sticky top-[4.5rem] self-start max-h-[calc(100vh-5.5rem)] overflow-y-auto pr-1">
+          <div className="hidden xl:block xl:sticky xl:top-24 self-start max-h-[calc(100vh-7rem)] overflow-y-auto pr-1 min-w-0">
             <Sidebar
               state={state}
               setActive={setActive}
@@ -4265,19 +4357,19 @@ export default function App() {
         <main className="min-w-0" key={p.id}>
           {/* Aviso discreto cuando la barra lateral está oculta en pantalla grande */}
           {!sidebarVisible && (
-            <div className="hidden lg:flex items-center justify-between gap-3 p-2.5 mb-4 bg-surface border border-line rounded-xl shadow-2xs">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="w-2 h-2 rounded-full bg-brand animate-pulse" />
-                <span className="font-semibold text-muted">Paciente en consulta:</span>
-                <span className="font-bold text-ink">{p.gen.nombre || 'Paciente sin nombre'}</span>
-                <span className="text-muted">({[p.gen.expediente && `Exp: ${p.gen.expediente}`, p.gen.edad && `${p.gen.edad} a`, p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : ''].filter(Boolean).join(' · ')})</span>
+            <div className="hidden xl:flex items-center justify-between gap-3 px-4 py-3 mb-5 bg-surface border border-line rounded-2xl shadow-sm">
+              <div className="flex items-center gap-2 text-xs min-w-0">
+                <span className="w-2 h-2 rounded-full bg-brand shrink-0" />
+                <span className="font-medium text-muted">Paciente en consulta:</span>
+                <span className="font-semibold text-ink truncate">{p.gen.nombre || 'Paciente sin nombre'}</span>
+                <span className="text-muted tabular-nums">({[p.gen.expediente && `Exp: ${p.gen.expediente}`, p.gen.edad && `${p.gen.edad} a`, p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : ''].filter(Boolean).join(' · ')})</span>
               </div>
               <button
                 type="button"
-                className="btn btn-sm text-xs text-brand border-brand hover:bg-brand-soft flex items-center gap-1.5 font-semibold"
+                className="btn btn-sm btn-secondary text-xs shrink-0 min-h-[42px]"
                 onClick={toggleSidebar}
               >
-                <PanelLeftOpen className="w-3.5 h-3.5" />
+                <PanelLeftOpen className="w-4 h-4" />
                 <span>Mostrar lista de pacientes</span>
               </button>
             </div>
@@ -4288,7 +4380,7 @@ export default function App() {
           {tab === 'pes' && <TabPES />}
           {tab === 'plan' && <TabPlan />}
           {tab === 'reporte' && <TabReporte onOpenNoteModal={() => setIsNoteModalOpen(true)} />}
-          <p className="hint mt-6 no-print">Herramienta de apoyo para profesionales de la nutrición clínica. Los cálculos son orientativos y no reemplazan el juicio clínico.</p>
+          <p className="hint mt-8 no-print">Herramienta de apoyo para profesionales de la nutrición clínica. Los cálculos son orientativos y no reemplazan el juicio clínico.</p>
         </main>
       </div>
 

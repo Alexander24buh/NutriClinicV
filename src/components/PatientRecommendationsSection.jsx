@@ -81,18 +81,14 @@ export default function PatientRecommendationsSection({ p, c, set, upd }) {
   };
 
   return (
-    <section className="card p-5 border-t-4 border-t-brand">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-line">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-brand-soft text-brand flex items-center justify-center font-bold">
+    <section className="card p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-line">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="eyebrow" style={{ fontSize: '.7rem', color: 'var(--brand)' }}>
-                GUÍAS CLÍNICAS Y EDUCACIÓN NUTRICIONAL
-              </span>
-            </div>
+          <div className="min-w-0">
+            <span className="eyebrow text-brand">Guías clínicas y educación nutricional</span>
             <h3 className="h3 mb-0">Recomendaciones Específicas por Paciente</h3>
           </div>
         </div>
@@ -104,7 +100,7 @@ export default function PatientRecommendationsSection({ p, c, set, upd }) {
               <button
                 type="button"
                 onClick={handleCopy}
-                className="btn btn-sm btn-outline flex items-center gap-1.5"
+                className="btn btn-sm min-h-[42px]"
                 title="Copiar recomendaciones"
               >
                 <Copy className="w-4 h-4" />
@@ -113,8 +109,9 @@ export default function PatientRecommendationsSection({ p, c, set, upd }) {
               <button
                 type="button"
                 onClick={() => set('plan.recs', '')}
-                className="btn btn-sm btn-ghost text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                className="btn btn-sm btn-danger min-h-[42px] min-w-[42px] px-2.5"
                 title="Limpiar recomendaciones"
+                aria-label="Limpiar recomendaciones"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -123,29 +120,29 @@ export default function PatientRecommendationsSection({ p, c, set, upd }) {
         </div>
       </div>
 
-      {/* BANNER DE DETECCIÓN AUTOMÁTICA SEGÚN PERFIL DEL PACIENTE */}
-      <div className="mb-5 p-4 rounded-xl border border-brand/20 bg-brand-soft/20">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-2.5">
+      {/* Detección automática según perfil del paciente */}
+      <div className="mb-5 p-4 sm:p-5 rounded-xl border border-line bg-sunken space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-brand animate-pulse" />
-            <h4 className="font-semibold text-sm text-text-primary">
-              Guías sugeridas según perfil clínico y diagnóstico:
+            <Sparkles className="w-4 h-4 text-brand shrink-0" />
+            <h4 className="font-semibold text-sm text-ink">
+              Guías sugeridas según perfil clínico y diagnóstico
             </h4>
           </div>
           {detectedSets.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleApplyDetected('append')}
-                className="btn btn-xs btn-primary flex items-center gap-1.5 shadow-sm"
+                className="btn btn-sm btn-primary min-h-[42px]"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Agregar sugeridas al plan</span>
+                <Plus className="w-4 h-4" />
+                <span>Agregar sugeridas</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleApplyDetected('replace')}
-                className="btn btn-xs btn-outline text-xs"
+                className="btn btn-sm min-h-[42px]"
                 title="Reemplaza el texto actual por las guías sugeridas"
               >
                 Reemplazar todo
@@ -157,65 +154,62 @@ export default function PatientRecommendationsSection({ p, c, set, upd }) {
         {detectedSets.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {detectedSets.map(s => (
-              <span
-                key={s.id}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-brand/10 text-brand border border-brand/30"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
+              <span key={s.id} className="pill ok">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <strong>{s.shortTitle}</strong>
               </span>
             ))}
           </div>
         ) : (
-          <p className="text-xs text-text-muted italic">
+          <p className="text-xs text-muted">
             No se detectaron condiciones patológicas específicas que requieran restricción estricta. Puedes seleccionar guías del catálogo inferior o redactar recomendaciones abiertas.
           </p>
         )}
       </div>
 
-      {/* ÁREA DE TEXTO EDITABLE DE RECOMENDACIONES (p.plan.recs) */}
-      <div className="mb-5">
-        <label className="block text-xs font-semibold text-text-muted uppercase tracking-wider mb-1.5">
-          Recomendaciones prescritas en el plan del paciente (editables):
+      {/* Área de texto editable */}
+      <div className="mb-6">
+        <label className="lbl mb-2">
+          Recomendaciones prescritas en el plan del paciente (editables)
         </label>
         <textarea
           value={currentRecsText}
           onChange={e => set('plan.recs', e.target.value)}
           rows={6}
-          className="w-full text-sm font-sans p-3 rounded-lg border border-line bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent transition"
+          className="inp w-full text-sm leading-relaxed"
           placeholder="Escribe o agrega recomendaciones desde las guías sugeridas o el catálogo..."
         />
-        <div className="flex justify-between items-center text-xs text-text-muted mt-1 px-1">
-          <span>{currentRecsText.split('\n').filter(Boolean).length} ítems registrados</span>
+        <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-muted mt-1.5 px-1">
+          <span className="num tabular-nums">{currentRecsText.split('\n').filter(Boolean).length} ítems registrados</span>
           <span>Se sincroniza automáticamente con la nota Word (.docx) y el reporte PDF</span>
         </div>
       </div>
 
-      {/* EXPLORADOR Y SELECTOR DE GUÍAS CLÍNICAS */}
-      <div className="border border-line rounded-xl overflow-hidden bg-surface-muted/40 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+      {/* Explorador de guías clínicas */}
+      <div className="border border-line rounded-2xl overflow-hidden bg-sunken p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-text-muted" />
-            <span className="font-semibold text-xs text-text-primary uppercase tracking-wider">
-              Explorar Catálogo de Recomendaciones Clínicas (17 Patologías / Grupos)
+            <Filter className="w-4 h-4 text-muted shrink-0" />
+            <span className="eyebrow text-ink">
+              Catálogo de Recomendaciones Clínicas (17 Patologías)
             </span>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
             <div className="relative flex-1 sm:w-56">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                placeholder="Buscar (ej. potasio, alfalfa, sal...)"
-                className="w-full text-xs pl-8 pr-2.5 py-1.5 rounded-md border border-line bg-surface text-text-primary"
+                placeholder="Buscar (ej. potasio, sal...)"
+                className="inp text-xs pl-9 min-h-[42px]"
               />
             </div>
             <select
               value={selectedCatId}
               onChange={e => setSelectedCatId(e.target.value)}
-              className="text-xs py-1.5 px-2.5 rounded-md border border-line bg-surface text-text-primary"
+              className="inp text-xs min-h-[42px] sm:w-52"
             >
               <option value="">Todas las patologías</option>
               {RECOMMENDATION_SETS.map(s => (
@@ -225,8 +219,8 @@ export default function PatientRecommendationsSection({ p, c, set, upd }) {
           </div>
         </div>
 
-        {/* LISTADO DE CONJUNTOS DE GUÍAS CON ACORDEÓN */}
-        <div className="grid gap-2.5 max-h-96 overflow-y-auto pr-1">
+        {/* Listado de conjuntos de guías con acordeón */}
+        <div className="grid gap-3 max-h-96 overflow-y-auto pr-1">
           {filteredSets.map(setObj => {
             const isExpanded = expandedSetId === setObj.id;
             const isDetected = detectedSets.some(d => d.id === setObj.id);
@@ -234,79 +228,73 @@ export default function PatientRecommendationsSection({ p, c, set, upd }) {
             return (
               <div
                 key={setObj.id}
-                className={`border rounded-lg transition overflow-hidden bg-surface ${
-                  isDetected ? 'border-brand/40 shadow-xs' : 'border-line'
+                className={`border rounded-xl transition-colors overflow-hidden bg-surface ${
+                  isDetected ? 'border-brand/50 shadow-sm' : 'border-line'
                 }`}
               >
                 <div
-                  className="p-3 flex items-center justify-between gap-2 cursor-pointer hover:bg-surface-muted/60 transition"
+                  className="p-3.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-sunken transition-colors"
                   onClick={() => setExpandedSetId(isExpanded ? null : setObj.id)}
                 >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                    <span className="text-xs font-semibold text-brand px-2 py-0.5 rounded bg-brand-soft/50">
-                      {setObj.badge}
-                    </span>
-                    <span className="font-medium text-sm text-text-primary truncate">
+                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                    <span className="pill na">{setObj.badge}</span>
+                    <span className="font-semibold text-sm text-ink truncate">
                       {setObj.title}
                     </span>
                     {isDetected && (
-                      <span className="text-2xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-                        Sugerida
-                      </span>
+                      <span className="pill ok">Sugerida</span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleAddEntireSet(setObj);
                       }}
-                      className="btn btn-2xs btn-outline text-brand border-brand/30 hover:bg-brand-soft flex items-center gap-1"
+                      className="btn btn-sm btn-secondary text-xs min-h-[42px]"
                       title="Agregar todas las recomendaciones de este grupo"
                     >
-                      <Plus className="w-3 h-3" />
+                      <Plus className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Agregar grupo</span>
                     </button>
-                    {isExpanded ? <ChevronUp className="w-4 h-4 text-text-muted" /> : <ChevronDown className="w-4 h-4 text-text-muted" />}
+                    {isExpanded ? <ChevronUp className="w-4 h-4 text-muted" /> : <ChevronDown className="w-4 h-4 text-muted" />}
                   </div>
                 </div>
 
                 {isExpanded && (
-                  <div className="p-3 pt-1 border-t border-line/60 bg-surface-muted/20">
-                    <p className="text-xs text-text-muted mb-2 italic">
+                  <div className="p-4 pt-3 border-t border-line bg-sunken/50">
+                    <p className="text-xs text-muted mb-3">
                       {setObj.description}
                     </p>
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       {setObj.items.map((item, idx) => {
                         const isAlreadyAdded = currentRecsText.includes(item);
                         return (
                           <div
                             key={idx}
-                            className="flex items-start justify-between gap-2 p-2 rounded-md hover:bg-surface border border-transparent hover:border-line text-xs transition"
+                            className="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-surface border border-line text-xs"
                           >
-                            <span className="text-text-primary leading-relaxed flex-1">
+                            <span className="text-ink leading-relaxed flex-1">
                               • {item}
                             </span>
                             <button
                               type="button"
                               onClick={() => handleAddSingleItem(item)}
                               disabled={isAlreadyAdded}
-                              className={`btn btn-2xs shrink-0 flex items-center gap-1 ${
-                                isAlreadyAdded
-                                  ? 'btn-ghost text-emerald-600 dark:text-emerald-400 cursor-default'
-                                  : 'btn-outline text-brand border-brand/30 hover:bg-brand-soft'
+                              className={`btn btn-sm shrink-0 min-h-[42px] text-xs ${
+                                isAlreadyAdded ? 'btn-secondary' : ''
                               }`}
                             >
                               {isAlreadyAdded ? (
                                 <>
-                                  <CheckCircle2 className="w-3 h-3" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-ok" />
                                   <span>Agregada</span>
                                 </>
                               ) : (
                                 <>
-                                  <Plus className="w-3 h-3" />
+                                  <Plus className="w-3.5 h-3.5" />
                                   <span>Agregar</span>
                                 </>
                               )}
