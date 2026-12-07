@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect, useCallback, useContext, createCon
 import {
   Plus, Trash2, Copy, Check as CheckIcon, Sun, Moon, Cloud, CloudOff,
   Download, Upload, Search, AlertTriangle, RefreshCw, X, ExternalLink, Activity,
-  FileDown, Printer, CheckCircle2, FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, User
+  FileDown, Printer, CheckCircle2, FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, User,
+  Camera, Loader2, RotateCcw
 } from 'lucide-react';
 import {
   isSupabaseEnvConfigured, getAuthSession, onAuthStateChange, signOutUser,
@@ -31,6 +32,7 @@ import MigrationModal from './components/MigrationModal.jsx';
 import StickyPatientSummary from './components/StickyPatientSummary.jsx';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
 import { calculateNRS2002, calculateGLIM, calculateMNA, MNA_DEFAULT_STATE, calculateDryWeight } from './utils/clinicalCalculations.js';
+import { scanClinicalDocument } from './utils/documentScanner.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
 
 // ==== LOGIC START ====
@@ -1688,17 +1690,233 @@ function SubA() {
   );
 }
 
-function SubB() {
-  const { p, c, set } = useCtx();
+const formatScannedDecimal = (rawVal) => {
+  const n = typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal ?? '').replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) return '';
+  const fixed = n.toFixed(3).replace(/\.?0+$/, '');
+  return sanitizeNumInput(fixed, false);
+};
+
+function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
+  const { p, c, set, upd } = useCtx();
   const [catFilter, setCatFilter] = useState('all');
   const [bioSearch, setBioSearch] = useState('');
   const [lastQuickSaved, setLastQuickSaved] = useState(null);
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [skippedUnits, setSkippedUnits] = useState([]);
+  const [scanUndoSnapshot, setScanUndoSnapshot] = useState(null);
   const searchInputRef = useRef(null);
+  const scanInputRef = useRef(null);
+  const scanAbortRef = useRef(null);
+  const bioRef = useRef(p.bio);
+  bioRef.current = p.bio;
 
   useEffect(() => {
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+      scanAbortRef.current = null;
+    }
     setLastQuickSaved(null);
     setBioSearch('');
+    setScanLoading(false);
+    setScanError('');
+    setSkippedUnits([]);
+    setScanUndoSnapshot(null);
+    setCatFilter('all');
   }, [p.id]);
+
+  useEffect(() => {
+    return () => {
+      if (scanAbortRef.current) {
+        scanAbortRef.current.abort();
+      }
+    };
+  }, []);
+
+  const unverifiedKeys = Object.keys(unverifiedBio);
+
+  // Si se confirmaron todos mientras el filtro "Por verificar" estaba activo, volver a "Todos"
+  useEffect(() => {
+    if (catFilter === 'unverified' && unverifiedKeys.length === 0) {
+      setCatFilter('all');
+    }
+  }, [catFilter, unverifiedKeys.length]);
+
+  const confirmBioField = (k) => {
+    setUnverifiedBio(prev => {
+      if (!prev[k]) return prev;
+      const next = { ...prev };
+      delete next[k];
+      return next;
+    });
+  };
+
+  const confirmAllBioFields = () => {
+    setUnverifiedBio({});
+    setScanUndoSnapshot(null);
+    setSkippedUnits([]);
+  };
+
+  const handleBioValueChange = (k, rawVal) => {
+    set('bio.' + k, sanitizeNumInput(rawVal, false));
+    if (unverifiedBio[k]) {
+      confirmBioField(k);
+    }
+  };
+
+  const handleCancelLabScan = () => {
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+      scanAbortRef.current = null;
+    }
+    setScanLoading(false);
+  };
+
+  const handleUndoLabScan = () => {
+    if (!scanUndoSnapshot) return;
+    const { prevValues, keys } = scanUndoSnapshot;
+    upd(prev => {
+      const nextBio = { ...(prev.bio || {}) };
+      keys.forEach(k => {
+        nextBio[k] = prevValues[k] ?? '';
+      });
+      return { ...prev, bio: nextBio };
+    });
+    setUnverifiedBio(prev => {
+      const next = { ...prev };
+      keys.forEach(k => delete next[k]);
+      return next;
+    });
+    setScanUndoSnapshot(null);
+    setSkippedUnits([]);
+    setScanError('');
+  };
+
+  const handleScanLabsFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || scanLoading) return;
+
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+    }
+    const ctrl = new AbortController();
+    scanAbortRef.current = ctrl;
+
+    setScanLoading(true);
+    setScanError('');
+    setSkippedUnits([]);
+
+    try {
+      const result = await scanClinicalDocument({
+        file,
+        tipo: 'laboratorios',
+        signal: ctrl.signal
+      });
+
+      if (ctrl.signal.aborted || scanAbortRef.current !== ctrl) return;
+
+      const omitted = Array.isArray(result.omitidosPorUnidad) ? result.omitidosPorUnidad : [];
+
+      if (!result.documentoValido || !result.valores || typeof result.valores !== 'object') {
+        setScanError(
+          result.motivoInvalido ||
+            'La imagen está borrosa o no contiene parámetros bioquímicos válidos. El formulario no fue modificado.'
+        );
+        return;
+      }
+
+      const validBioKeys = new Set(BIO.map(b => b.k));
+      const extractedEntries = [];
+      for (const [k, entry] of Object.entries(result.valores)) {
+        if (!validBioKeys.has(k)) continue;
+        if (!entry || entry.valor === null || entry.valor === undefined) continue;
+        const cleaned = formatScannedDecimal(entry.valor);
+        if (!cleaned) continue;
+        extractedEntries.push([k, cleaned, entry]);
+      }
+
+      if (extractedEntries.length === 0) {
+        if (omitted.length > 0) {
+          const detail = omitted
+            .map(o => `${o.label} (${o.unidadOriginal}; esperado ${o.unidadEsperada})`)
+            .join(', ');
+          setScanError(
+            `Se omitieron parámetros por unidad incompatible para evitar errores clínicos. Ingréselos manualmente tras convertir: ${detail}.`
+          );
+          return;
+        }
+        setScanError(
+          result.motivoInvalido ||
+            'No se encontraron valores numéricos compatibles con los paneles bioquímicos del formulario.'
+        );
+        return;
+      }
+
+      const appliedKeys = extractedEntries.map(([k]) => k);
+      const newUnverified = {};
+      const latestBio = bioRef.current || {};
+      const capturedPrevValues = {};
+      extractedEntries.forEach(([k, , entry]) => {
+        capturedPrevValues[k] = latestBio[k] ?? '';
+        newUnverified[k] = {
+          unidadOriginal: entry.unidadOriginal || null,
+          unidadConvertida: Boolean(entry.unidadConvertida)
+        };
+      });
+
+      // Rellenar únicamente los campos extraídos, preservando los datos previos en el resto
+      upd(prev => {
+        const nextBio = { ...(prev.bio || {}) };
+        extractedEntries.forEach(([k, cleaned]) => {
+          nextBio[k] = cleaned;
+        });
+        return { ...prev, bio: nextBio };
+      });
+
+      setUnverifiedBio(prev => ({ ...prev, ...newUnverified }));
+      setScanUndoSnapshot({ prevValues: capturedPrevValues, keys: appliedKeys });
+      setSkippedUnits(omitted);
+      setBioSearch('');
+      // Mostrar inmediatamente los campos recién escaneados sin quedar ocultos tras un filtro previo
+      setCatFilter('unverified');
+    } catch (err) {
+      if (err?.name === 'AbortError' || ctrl.signal.aborted || scanAbortRef.current !== ctrl) return;
+      setScanError(
+        err?.message || 'No se pudo analizar el documento en este momento. Intente nuevamente.'
+      );
+    } finally {
+      if (scanAbortRef.current === ctrl) {
+        scanAbortRef.current = null;
+        setScanLoading(false);
+      }
+    }
+  };
+
+  const renderVerifyControl = (b) => {
+    const meta = unverifiedBio[b.k];
+    if (!meta) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => confirmBioField(b.k)}
+          className="min-h-[44px] sm:min-h-[42px] px-3 py-1.5 rounded-full border border-warn-border bg-warn-soft text-warn text-xs font-semibold hover:brightness-95 transition inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          title="Valor autocompletado por escáner. Haga clic para confirmar tras verificar contra el informe."
+          aria-label={`Confirmar valor escaneado de ${b.n}`}
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>Verificar</span>
+        </button>
+        {meta.unidadConvertida && meta.unidadOriginal && (
+          <span className="text-[11px] text-warn font-medium leading-tight">
+            Convertido de {meta.unidadOriginal} → {b.u}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   const normalizeSearch = (str) =>
     String(str || '')
@@ -1724,12 +1942,13 @@ function SubB() {
   const quickMatches = normQuery ? c.bio.filter(matchesBioQuery).slice(0, 4) : [];
 
   const visibleCats = BIO_CATS
-    .filter(cat => effectiveFilter === 'all' || effectiveFilter === 'altered' || cat.id === effectiveFilter)
+    .filter(cat => effectiveFilter === 'all' || effectiveFilter === 'altered' || effectiveFilter === 'unverified' || cat.id === effectiveFilter)
     .map(cat => ({
       ...cat,
       items: c.bio.filter(b => {
         if (b.cat !== cat.id) return false;
         if (effectiveFilter === 'altered' && (!b.flag || b.flag.level === 'ok')) return false;
+        if (effectiveFilter === 'unverified' && !unverifiedBio[b.k]) return false;
         if (normQuery && !matchesBioQuery(b)) return false;
         return true;
       })
@@ -1806,6 +2025,40 @@ function SubB() {
                 ? `${filledCount} de ${c.bio.length} registrados${abnormalItems.length > 0 ? ` · ${abnormalItems.length} fuera de rango` : ''}`
                 : `${c.bio.length} parámetros disponibles en ${BIO_CATS.length} paneles clínicos`}
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <input
+                ref={scanInputRef}
+                type="file"
+                accept="image/*,application/pdf"
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={handleScanLabsFile}
+                disabled={scanLoading}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-2"
+                onClick={() => scanInputRef.current?.click()}
+                disabled={scanLoading}
+                aria-busy={scanLoading}
+              >
+                {scanLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-brand shrink-0" />
+                    <span>Analizando documento...</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-4 h-4 text-brand shrink-0" />
+                    <span>Escanear laboratorios</span>
+                  </>
+                )}
+              </button>
+              <span className="text-xs text-muted">
+                Foto con cámara, imagen o PDF (&lt; 3 MB)
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 w-full 2xl:w-auto shrink-0">
@@ -1814,7 +2067,7 @@ function SubB() {
               <input
                 id="f-bio-fecha"
                 type="date"
-                className="inp min-h-[42px]"
+                className="inp min-h-[44px] sm:min-h-[42px]"
                 value={p.bio.fecha ?? ''}
                 onChange={e => set('bio.fecha', e.target.value)}
                 aria-label="Fecha de los exámenes de laboratorio"
@@ -1829,7 +2082,7 @@ function SubB() {
                   ref={searchInputRef}
                   id="f-bio-search"
                   type="text"
-                  className="inp pl-9 pr-11 min-h-[42px]"
+                  className="inp pl-9 pr-11 min-h-[44px] sm:min-h-[42px]"
                   placeholder="Ej. glucosa, TGO, lipasa, cloro..."
                   value={bioSearch}
                   onChange={e => setBioSearch(e.target.value)}
@@ -1846,7 +2099,7 @@ function SubB() {
                   <button
                     type="button"
                     onClick={() => setBioSearch('')}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[42px] min-w-[42px] flex items-center justify-center text-muted hover:text-ink"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center text-muted hover:text-ink"
                     aria-label="Limpiar búsqueda"
                   >
                     <X className="w-4 h-4" />
@@ -1856,6 +2109,106 @@ function SubB() {
             </div>
           </div>
         </div>
+
+        {/* Estado de carga, errores de escáner o revisión clínica de campos autocompletados */}
+        {scanLoading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 p-3 rounded-xl bg-brand-soft/60 border border-brand/30 text-xs text-ink flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Loader2 className="w-4 h-4 animate-spin text-brand shrink-0" />
+              <span>
+                <strong>Analizando documento...</strong> Extrayendo únicamente valores bioquímicos numéricos (se omiten datos personales).
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelLabScan}
+              className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs shrink-0"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+
+        {scanError && (
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-xl bg-warn-soft border border-warn-border text-xs text-ink flex items-start justify-between gap-2.5"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
+              <span className="leading-snug">{scanError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScanError('')}
+              className="min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center text-muted hover:text-ink shrink-0 -my-2 -mr-2"
+              aria-label="Cerrar aviso del escáner"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {unverifiedKeys.length > 0 && !scanLoading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 p-3.5 rounded-xl bg-warn-soft/50 border border-warn-border grid gap-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="pill warn num tabular-nums">
+                  {unverifiedKeys.length} {unverifiedKeys.length === 1 ? 'campo escaneado' : 'campos escaneados'} por verificar
+                </span>
+                <span className="text-muted leading-snug">
+                  Revise los campos resaltados contra el informe original y verifique también la «Fecha de exámenes».
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+                {catFilter !== 'unverified' && (
+                  <button
+                    type="button"
+                    onClick={() => { setBioSearch(''); setCatFilter('unverified'); }}
+                    className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center"
+                  >
+                    Ver solo por verificar
+                  </button>
+                )}
+                {scanUndoSnapshot && (
+                  <button
+                    type="button"
+                    onClick={handleUndoLabScan}
+                    className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Deshacer escaneo</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={confirmAllBioFields}
+                  className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Confirmar todos</span>
+                </button>
+              </div>
+            </div>
+            {skippedUnits.length > 0 && (
+              <div className="pt-2 border-t border-warn-border/70 text-ink flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
+                <span className="leading-snug">
+                  <strong>Omitidos por unidad incompatible (ingreso manual requerido):</strong>{' '}
+                  {skippedUnits.map(o => `${o.label} (${o.unidadOriginal}; esperado ${o.unidadEsperada})`).join(', ')}.
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Confirmación breve en formato píldora tras guardar desde ingreso rápido */}
         {lastQuickSaved && !normQuery && (
@@ -1886,19 +2239,22 @@ function SubB() {
               <span className="text-xs text-muted">Escriba el valor y presione Enter o «Listo»</span>
             </div>
             <div className="grid gap-3">
-              {quickMatches.map(b => (
+              {quickMatches.map(b => {
+                const isUnverified = Boolean(unverifiedBio[b.k]);
+                return (
                 <div
                   key={'quick-' + b.k}
-                  className="p-3.5 rounded-xl bg-surface border border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0"
+                  className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0 ${isUnverified ? 'border-warn bg-warn-soft/25' : 'border-line bg-surface'}`}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 grid gap-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <label htmlFor={'f-bio-quick-' + b.k} className="text-sm font-semibold text-ink">
                         {b.n}
                       </label>
                       {b.flag && <Pill f={b.flag} />}
                     </div>
-                    <div className="text-xs text-muted mt-0.5">
+                    {renderVerifyControl(b)}
+                    <div className="text-xs text-muted">
                       Ref: <span className="num tabular-nums font-medium text-ink">{b.ref}</span> ({b.u})
                     </div>
                   </div>
@@ -1910,7 +2266,7 @@ function SubB() {
                         inputMode="decimal"
                         min="0"
                         step="any"
-                        className="inp min-h-[42px] num tabular-nums"
+                        className={`inp min-h-[44px] sm:min-h-[42px] num tabular-nums ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
                         placeholder="Valor"
                         value={p.bio[b.k] ?? ''}
                         onKeyDown={e => {
@@ -1920,20 +2276,21 @@ function SubB() {
                             handleQuickDone(b);
                           }
                         }}
-                        onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
+                        onChange={e => handleBioValueChange(b.k, e.target.value)}
                       />
                     </div>
                     <span className="text-xs text-muted shrink-0 max-w-20 truncate">{b.u}</span>
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm min-h-[42px] px-4 shrink-0"
+                      className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] px-4 shrink-0"
                       onClick={() => handleQuickDone(b)}
                     >
                       Listo
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -1980,6 +2337,16 @@ function SubB() {
             >
               Todos (<span className="num tabular-nums">{c.bio.length}</span>)
             </button>
+            {unverifiedKeys.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={effectiveFilter === 'unverified'}
+                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'unverified' ? 'btn-primary' : 'border-warn text-warn bg-warn-soft/50 hover:bg-warn-soft hover:border-warn hover:text-warn'}`}
+                onClick={() => { setBioSearch(''); setCatFilter('unverified'); }}
+              >
+                Por verificar (<span className="num tabular-nums">{unverifiedKeys.length}</span>)
+              </button>
+            )}
             {abnormalItems.length > 0 && (
               <button
                 type="button"
@@ -2037,44 +2404,48 @@ function SubB() {
                       <span className="text-xs text-muted num tabular-nums">{filledInCat}/{cat.items.length}</span>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {cat.items.map(b => (
-                        <div
-                          key={b.k}
-                          className="p-4 bg-surface border border-line rounded-xl grid gap-2.5 min-w-0"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label htmlFor={'f-bio-m-' + b.k} className="text-xs font-semibold text-ink leading-snug">
-                              {b.n}
-                            </label>
-                            <div>
-                              {b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="text-xs text-muted min-w-0 leading-snug">
-                              Ref: <span className="num tabular-nums font-medium text-ink">{b.ref}</span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="w-24">
-                                <input
-                                  id={'f-bio-m-' + b.k}
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  className="inp num tabular-nums min-h-[42px] text-center"
-                                  inputMode="decimal"
-                                  placeholder="—"
-                                  value={p.bio[b.k] ?? ''}
-                                  onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
-                                  onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
-                                  aria-label={b.n}
-                                />
+                      {cat.items.map(b => {
+                        const isUnverified = Boolean(unverifiedBio[b.k]);
+                        return (
+                          <div
+                            key={b.k}
+                            className={`p-4 border rounded-xl grid gap-2.5 min-w-0 ${isUnverified ? 'border-warn bg-warn-soft/25' : 'border-line bg-surface'}`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                              <label htmlFor={'f-bio-m-' + b.k} className="text-xs font-semibold text-ink leading-snug">
+                                {b.n}
+                              </label>
+                              <div>
+                                {b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}
                               </div>
-                              <span className="text-xs text-muted whitespace-nowrap shrink-0 w-12">{b.u}</span>
+                            </div>
+                            {isUnverified && renderVerifyControl(b)}
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-xs text-muted min-w-0 leading-snug">
+                                Ref: <span className="num tabular-nums font-medium text-ink">{b.ref}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <div className="w-24">
+                                  <input
+                                    id={'f-bio-m-' + b.k}
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    className={`inp num tabular-nums min-h-[44px] sm:min-h-[42px] text-center ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
+                                    inputMode="decimal"
+                                    placeholder="—"
+                                    value={p.bio[b.k] ?? ''}
+                                    onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                                    onChange={e => handleBioValueChange(b.k, e.target.value)}
+                                    aria-label={b.n}
+                                  />
+                                </div>
+                                <span className="text-xs text-muted whitespace-nowrap shrink-0 w-12">{b.u}</span>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -2105,35 +2476,41 @@ function SubB() {
                             </div>
                           </td>
                         </tr>
-                        {cat.items.map(b => (
-                          <tr key={b.k}>
-                            <td className="font-medium leading-snug text-ink">
-                              {b.n}
-                            </td>
-                            <td>
-                              <div className="flex items-center gap-2">
-                                <div className="w-24 shrink-0">
-                                  <input
-                                    id={'f-bio-' + b.k}
-                                    type="number"
-                                    min="0"
-                                    step="any"
-                                    className="inp num tabular-nums text-sm min-h-[42px] px-2.5"
-                                    inputMode="decimal"
-                                    value={p.bio[b.k] ?? ''}
-                                    onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
-                                    onChange={e => set('bio.' + b.k, sanitizeNumInput(e.target.value, false))}
-                                    autoComplete="off"
-                                    aria-label={b.n}
-                                  />
+                        {cat.items.map(b => {
+                          const isUnverified = Boolean(unverifiedBio[b.k]);
+                          return (
+                            <tr key={b.k} className={isUnverified ? '!bg-warn-soft/30 hover:!bg-warn-soft/50' : undefined}>
+                              <td className="font-medium leading-snug text-ink">
+                                <div className="grid gap-1.5">
+                                  <span>{b.n}</span>
+                                  {isUnverified && renderVerifyControl(b)}
                                 </div>
-                                <span className="text-xs text-muted whitespace-nowrap">{b.u}</span>
-                              </div>
-                            </td>
-                            <td className="num tabular-nums text-muted text-xs leading-snug whitespace-nowrap">{b.ref}</td>
-                            <td className="min-w-0">{b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}</td>
-                          </tr>
-                        ))}
+                              </td>
+                              <td>
+                                <div className="flex items-center gap-2">
+                                  <div className="w-24 shrink-0">
+                                    <input
+                                      id={'f-bio-' + b.k}
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      className={`inp num tabular-nums text-sm min-h-[44px] sm:min-h-[42px] px-2.5 ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
+                                      inputMode="decimal"
+                                      value={p.bio[b.k] ?? ''}
+                                      onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                                      onChange={e => handleBioValueChange(b.k, e.target.value)}
+                                      autoComplete="off"
+                                      aria-label={b.n}
+                                    />
+                                  </div>
+                                  <span className="text-xs text-muted whitespace-nowrap">{b.u}</span>
+                                </div>
+                              </td>
+                              <td className="num tabular-nums text-muted text-xs leading-snug whitespace-nowrap">{b.ref}</td>
+                              <td className="min-w-0">{b.flag ? <Pill f={b.flag} /> : <span className="text-muted text-xs">Sin dato</span>}</td>
+                            </tr>
+                          );
+                        })}
                       </React.Fragment>
                     );
                   })}
@@ -2406,6 +2783,25 @@ function SubD() {
 }
 
 function TabValoracion({ sub, setSub }) {
+  const { p } = useCtx();
+  const [unverifiedBioByPatient, setUnverifiedBioByPatient] = useState({});
+  const activePatientId = p?.id || 'default';
+  const unverifiedBio = unverifiedBioByPatient[activePatientId] || {};
+
+  const setUnverifiedBio = useCallback((updater) => {
+    setUnverifiedBioByPatient(prev => {
+      const current = prev[activePatientId] || {};
+      const nextVal = typeof updater === 'function' ? updater(current) : updater;
+      if (!nextVal || Object.keys(nextVal).length === 0) {
+        if (!prev[activePatientId]) return prev;
+        const copy = { ...prev };
+        delete copy[activePatientId];
+        return copy;
+      }
+      return { ...prev, [activePatientId]: nextVal };
+    });
+  }, [activePatientId]);
+
   const subs = [['A', 'Antropometría'], ['B', 'Bioquímica'], ['C', 'Clínica'], ['D', 'Dietética']];
   return (
     <div className="grid gap-6">
@@ -2419,7 +2815,7 @@ function TabValoracion({ sub, setSub }) {
         </div>
       </div>
       {sub === 'A' && <SubA />}
-      {sub === 'B' && <SubB />}
+      {sub === 'B' && <SubB unverifiedBio={unverifiedBio} setUnverifiedBio={setUnverifiedBio} />}
       {sub === 'C' && <SubC />}
       {sub === 'D' && <SubD />}
     </div>

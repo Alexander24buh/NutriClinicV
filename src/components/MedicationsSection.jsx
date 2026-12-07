@@ -1,12 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Pill as PillIcon, Plus, Edit2, Trash2, AlertTriangle, ShieldAlert,
-  Sparkles, Check, Clock, ChevronDown, ChevronUp, Info, HeartHandshake, AlertCircle
+  Sparkles, Check, Clock, ChevronDown, ChevronUp, Info, HeartHandshake,
+  Camera, Loader2, X, CheckCircle2, RotateCcw
 } from 'lucide-react';
 import {
   MED_CATEGORIES, MEAL_RELATIONS, COMMON_DRUGS_CATALOG,
   formatMedListToReadableText
 } from '../data/drugFoodInteractions.js';
+import {
+  scanClinicalDocument,
+  mapScannedMedicationToEntry,
+  buildMedicationDedupKey
+} from '../utils/documentScanner.js';
 
 const MEAL_OPTIONS = [
   { k: 'des', label: 'Desayuno', short: 'Des' },
@@ -25,6 +31,198 @@ export default function MedicationsSection({ p, c, set, upd }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [activeFilter, setActiveFilter] = useState('todos'); // 'todos' | 'coordinacion' | 'cruce' | 'sinergia'
   const [showNotes, setShowNotes] = useState(false);
+
+  // Estado del escáner de recetas / indicaciones
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [scanNotice, setScanNotice] = useState('');
+  const [unverifiedMedIds, setUnverifiedMedIds] = useState({});
+  const [lastScanAddedIds, setLastScanAddedIds] = useState([]);
+  const scanInputRef = useRef(null);
+  const scanAbortRef = useRef(null);
+  const medListRef = useRef(medList);
+  medListRef.current = medList;
+
+  useEffect(() => {
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+      scanAbortRef.current = null;
+    }
+    setScanLoading(false);
+    setScanError('');
+    setScanNotice('');
+    setUnverifiedMedIds({});
+    setLastScanAddedIds([]);
+  }, [p?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (scanAbortRef.current) {
+        scanAbortRef.current.abort();
+      }
+    };
+  }, []);
+
+  const unverifiedCount = medList.filter(m => unverifiedMedIds[m.id]).length;
+
+  const confirmMedItem = (id) => {
+    setUnverifiedMedIds(prev => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const confirmAllMeds = () => {
+    setUnverifiedMedIds({});
+    setLastScanAddedIds([]);
+    setScanNotice('');
+  };
+
+  const handleCancelRecipeScan = () => {
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+      scanAbortRef.current = null;
+    }
+    setScanLoading(false);
+  };
+
+  const handleUndoMedScan = () => {
+    if (!lastScanAddedIds.length) return;
+    const toRemove = new Set(lastScanAddedIds);
+    upd(prev => {
+      const current = Array.isArray(prev.gen?.medList) ? prev.gen.medList : [];
+      const updatedList = current.filter(m => !toRemove.has(m.id));
+      return {
+        ...prev,
+        gen: {
+          ...(prev.gen || {}),
+          medList: updatedList,
+          meds: formatMedListToReadableText(updatedList)
+        }
+      };
+    });
+    setUnverifiedMedIds(prev => {
+      const next = { ...prev };
+      lastScanAddedIds.forEach(id => delete next[id]);
+      return next;
+    });
+    setLastScanAddedIds([]);
+    setScanNotice('');
+    setScanError('');
+  };
+
+  const handleScanRecipeFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || scanLoading) return;
+
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+    }
+    const ctrl = new AbortController();
+    scanAbortRef.current = ctrl;
+
+    setScanLoading(true);
+    setScanError('');
+    setScanNotice('');
+
+    try {
+      const result = await scanClinicalDocument({
+        file,
+        tipo: 'receta',
+        signal: ctrl.signal
+      });
+
+      if (ctrl.signal.aborted || scanAbortRef.current !== ctrl) return;
+
+      if (!result.documentoValido || !Array.isArray(result.medicamentos) || result.medicamentos.length === 0) {
+        setScanError(
+          result.motivoInvalido ||
+            'La imagen está borrosa o no contiene medicamentos legibles. La lista actual no fue modificada.'
+        );
+        return;
+      }
+
+      const mappedCandidates = result.medicamentos
+        .map(mapScannedMedicationToEntry)
+        .filter(item => Boolean(item.nombre));
+
+      if (mappedCandidates.length === 0) {
+        setScanError('No se identificaron medicamentos con nombre legible en el documento.');
+        return;
+      }
+
+      // Deduplicar contra el estado más reciente vía ref (seguro en React 18 batching)
+      const latestKeys = new Set((medListRef.current || []).map(buildMedicationDedupKey));
+      const addedItems = [];
+      let skippedDuplicates = 0;
+
+      for (const candidate of mappedCandidates) {
+        const dedupKey = buildMedicationDedupKey(candidate);
+        if (latestKeys.has(dedupKey)) {
+          skippedDuplicates++;
+          continue;
+        }
+        latestKeys.add(dedupKey);
+        addedItems.push(candidate);
+      }
+
+      if (addedItems.length === 0) {
+        setLastScanAddedIds([]);
+        setScanNotice(
+          skippedDuplicates > 0
+            ? 'Los medicamentos detectados en el documento ya estaban registrados en la lista actual.'
+            : 'No se identificaron medicamentos nuevos en el documento.'
+        );
+        return;
+      }
+
+      // Guard defensivo adicional dentro del updater puro sin efectos secundarios
+      upd(prev => {
+        const currentList = Array.isArray(prev.gen?.medList) ? prev.gen.medList : [];
+        const prevKeys = new Set(currentList.map(buildMedicationDedupKey));
+        const toInsert = addedItems.filter(item => !prevKeys.has(buildMedicationDedupKey(item)));
+        if (toInsert.length === 0) return prev;
+
+        const updatedList = [...currentList, ...toInsert];
+        return {
+          ...prev,
+          gen: {
+            ...(prev.gen || {}),
+            medList: updatedList,
+            meds: formatMedListToReadableText(updatedList)
+          }
+        };
+      });
+
+      const addedIds = addedItems.map(item => item.id);
+      setUnverifiedMedIds(prev => {
+        const next = { ...prev };
+        addedIds.forEach(id => {
+          next[id] = true;
+        });
+        return next;
+      });
+      setLastScanAddedIds(addedIds);
+      setScanNotice(
+        `Se ${addedItems.length === 1 ? 'agregó 1 fármaco' : `agregaron ${addedItems.length} fármacos`} desde el documento${
+          skippedDuplicates > 0 ? ` (${skippedDuplicates} ya registrado${skippedDuplicates === 1 ? '' : 's'})` : ''
+        } y se actualizaron las alertas de interacción.`
+      );
+    } catch (err) {
+      if (err?.name === 'AbortError' || ctrl.signal.aborted || scanAbortRef.current !== ctrl) return;
+      setScanError(
+        err?.message || 'No se pudo analizar la receta en este momento. Intente nuevamente.'
+      );
+    } finally {
+      if (scanAbortRef.current === ctrl) {
+        scanAbortRef.current = null;
+        setScanLoading(false);
+      }
+    }
+  };
 
   // Form State
   const initialForm = {
@@ -89,6 +287,9 @@ export default function MedicationsSection({ p, c, set, upd }) {
       return next;
     });
 
+    if (editingId) {
+      confirmMedItem(editingId);
+    }
     setIsFormOpen(false);
     setEditingId(null);
     setForm(initialForm);
@@ -104,6 +305,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
       next.gen.meds = formatMedListToReadableText(updatedList);
       return next;
     });
+    confirmMedItem(id);
     setConfirmDeleteId(null);
   };
 
@@ -163,16 +365,141 @@ export default function MedicationsSection({ p, c, set, upd }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+          <input
+            ref={scanInputRef}
+            type="file"
+            accept="image/*,application/pdf"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={handleScanRecipeFile}
+            disabled={scanLoading}
+          />
           <button
             type="button"
-            className="btn btn-primary btn-sm min-h-[42px] flex items-center gap-1.5"
+            className="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-1.5"
+            onClick={() => scanInputRef.current?.click()}
+            disabled={scanLoading}
+            aria-busy={scanLoading}
+            title="Subir foto con cámara, imagen o PDF menor a 3 MB"
+          >
+            {scanLoading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-brand shrink-0" />
+                <span>Analizando documento...</span>
+              </>
+            ) : (
+              <>
+                <Camera className="w-4 h-4 text-brand shrink-0" />
+                <span>Escanear receta / indicaciones</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-1.5"
             onClick={handleOpenAdd}
           >
             <Plus className="w-4 h-4" /> Agregar medicamento
           </button>
         </div>
       </div>
+
+      {/* Estado de carga, errores o revisión clínica del escáner */}
+      {scanLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-4 p-3 rounded-xl bg-brand-soft/60 border border-brand/30 text-xs text-ink flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Loader2 className="w-4 h-4 animate-spin text-brand shrink-0" />
+            <span>
+              <strong>Analizando documento...</strong> Extrayendo medicamentos y suplementos indicados (sin datos personales).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleCancelRecipeScan}
+            className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs shrink-0"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
+
+      {scanError && (
+        <div
+          role="alert"
+          className="mb-4 p-3 rounded-xl bg-warn-soft border border-warn-border text-xs text-ink flex items-start justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
+            <span className="leading-snug">{scanError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScanError('')}
+            className="min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center text-muted hover:text-ink shrink-0 -my-2 -mr-2"
+            aria-label="Cerrar aviso del escáner"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {(unverifiedCount > 0 || scanNotice) && !scanLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`mb-4 p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+            unverifiedCount > 0 ? 'bg-warn-soft/50 border-warn-border' : 'bg-brand-soft/40 border-line'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {unverifiedCount > 0 && (
+              <span className="pill warn num tabular-nums">
+                {unverifiedCount} {unverifiedCount === 1 ? 'fármaco escaneado' : 'fármacos escaneados'} por verificar
+              </span>
+            )}
+            <span className="text-muted leading-snug">
+              {scanNotice || 'Revise dosis, horarios y relación con comidas contra la receta original.'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+            {lastScanAddedIds.length > 0 && unverifiedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleUndoMedScan}
+                className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Deshacer escaneo</span>
+              </button>
+            )}
+            {unverifiedCount > 0 ? (
+              <button
+                type="button"
+                onClick={confirmAllMeds}
+                className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Confirmar todos</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setScanNotice('')}
+                className="btn btn-sm min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] px-2.5 text-muted"
+                aria-label="Cerrar notificación"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Formulario Modal / Colapsible para Agregar o Editar */}
       {isFormOpen && (
@@ -325,13 +652,35 @@ export default function MedicationsSection({ p, c, set, upd }) {
             <p className="text-xs text-muted max-w-md mx-auto mt-1 mb-4">
               Agregue los medicamentos que toma el paciente para activar la verificación automática de sinergias, precauciones con la dieta RIISS y horarios con las comidas.
             </p>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary min-h-[42px] inline-flex items-center gap-1.5"
-              onClick={handleOpenAdd}
-            >
-              <Plus className="w-4 h-4" /> Agregar primer medicamento
-            </button>
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center justify-center gap-2.5 max-w-md mx-auto">
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center inline-flex items-center gap-1.5"
+                onClick={() => scanInputRef.current?.click()}
+                disabled={scanLoading}
+                aria-busy={scanLoading}
+              >
+                {scanLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-brand" /> Analizando documento...
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-4 h-4 text-brand" /> Escanear receta / indicaciones
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center inline-flex items-center gap-1.5"
+                onClick={handleOpenAdd}
+              >
+                <Plus className="w-4 h-4" /> Agregar primer medicamento
+              </button>
+            </div>
+            <p className="text-[11px] text-muted mt-3">
+              Acepta foto con cámara, imagen (JPG/PNG/WEBP) o PDF (&lt; 3 MB)
+            </p>
           </div>
         ) : (
           <div className="grid gap-3">
@@ -341,11 +690,16 @@ export default function MedicationsSection({ p, c, set, upd }) {
                 const opt = MEAL_OPTIONS.find(o => o.k === tk);
                 return opt ? opt.short : tk;
               });
+              const isUnverified = Boolean(unverifiedMedIds[m.id]);
 
               return (
                 <div
                   key={m.id}
-                  className="p-4 rounded-xl border border-line bg-surface hover:border-brand/50 transition-colors flex flex-wrap items-center justify-between gap-3"
+                  className={`p-4 rounded-xl border transition-colors flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                    isUnverified
+                      ? 'border-warn bg-warn-soft/20 hover:border-warn'
+                      : 'border-line bg-surface hover:border-brand/50'
+                  }`}
                 >
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -363,6 +717,21 @@ export default function MedicationsSection({ p, c, set, upd }) {
                         </span>
                       )}
                     </div>
+
+                    {isUnverified && (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => confirmMedItem(m.id)}
+                          className="min-h-[44px] sm:min-h-[42px] px-3 py-1.5 rounded-full border border-warn-border bg-warn-soft text-warn text-xs font-semibold hover:brightness-95 transition inline-flex items-center gap-1.5 cursor-pointer"
+                          title="Agregado por escáner. Haga clic para confirmar tras revisar dosis y vía."
+                          aria-label={`Confirmar medicamento escaneado ${m.nombre}`}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Verificar</span>
+                        </button>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted">
                       {m.dosisFrecuencia && (
@@ -383,7 +752,7 @@ export default function MedicationsSection({ p, c, set, upd }) {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
                     {confirmDeleteId === m.id ? (
                       <div className="flex items-center gap-2" role="group" aria-label={`Confirmar eliminación de ${m.nombre}`}>
                         <button

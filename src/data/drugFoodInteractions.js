@@ -8,6 +8,12 @@ const num = v => {
   return Number.isFinite(n) ? n : null;
 };
 
+const normStr = s =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
 export const MED_CATEGORIES = [
   'Antihipertensivo',
   'Quelante de fósforo',
@@ -261,7 +267,7 @@ export function evaluateMedicationAlerts(p, c) {
 
   // 1. REGLAS POR ÍTEM ESPECÍFICO
   items.forEach(med => {
-    const name = (med.nombre || '').toLowerCase();
+    const name = normStr(med.nombre);
     const cat = med.categoria || '';
     const rel = med.relacionComidas || '';
     const tiempos = Array.isArray(med.tiemposComida) ? med.tiemposComida : [];
@@ -361,7 +367,14 @@ export function evaluateMedicationAlerts(p, c) {
     }
 
     // --- D. ANTIHIPERTENSIVOS (IECA / ARA-II / Amlodipino / Espironolactona) ---
-    if (cat === 'Antihipertensivo' || name.includes('losartan') || name.includes('enalapril') || name.includes('amlodipino') || name.includes('espironolactona')) {
+    const isIecaAraK =
+      name.includes('losartan') || name.includes('valsartan') || name.includes('irbesartan') ||
+      name.includes('telmisartan') || name.includes('candesartan') ||
+      name.includes('enalapril') || name.includes('lisinopril') || name.includes('captopril') ||
+      name.includes('ramipril') || name.includes('perindopril') ||
+      name.includes('espironolactona');
+
+    if (cat === 'Antihipertensivo' || isIecaAraK || name.includes('amlodipino')) {
       // Sinergia general con dieta hiposódica
       sinergiaAlerts.push({
         id: `sinergia-hta-${med.id || name}`,
@@ -373,7 +386,7 @@ export function evaluateMedicationAlerts(p, c) {
       });
 
       // Cruce crítico de Potasio con IECA / ARA-II / Espironolactona
-      if (name.includes('losartan') || name.includes('enalapril') || name.includes('captopril') || name.includes('valsartan') || name.includes('espironolactona')) {
+      if (isIecaAraK) {
         const kHigh = kLab != null && kLab >= 5.0;
         if (hasERC || kHigh || allDiets.includes('baja_potasio')) {
           cruceAlerts.push({
@@ -400,16 +413,20 @@ export function evaluateMedicationAlerts(p, c) {
       }
     }
 
-    // --- E. HIPOLIPEMIANTES (Atorvastatina, Simvastatina) ---
-    if (cat === 'Hipolipemiante' || name.includes('estatina') || name.includes('atorvastatina') || name.includes('simvastatina')) {
-      coordinacionAlerts.push({
-        id: `coord-statin-grapefruit-${med.id || name}`,
-        med: med.nombre,
-        severidad: 'warn',
-        titulo: 'Contraindicación de Toronja con Estatinas',
-        mensaje: 'El consumo de toronja aumenta drásticamente la concentración de estatinas en sangre, elevando el riesgo de toxicidad hepática y rabdomiólisis.',
-        accion: 'No incluir toronja ni zumos cítricos amargos en el plan alimentario.'
-      });
+    // --- E. HIPOLIPEMIANTES (Atorvastatina, Simvastatina, etc.) ---
+    const isStatinCyp3a4 =
+      name.includes('atorvastatina') || name.includes('simvastatina') || name.includes('lovastatina');
+    if (cat === 'Hipolipemiante' || isStatinCyp3a4 || name.includes('estatina')) {
+      if (isStatinCyp3a4 || (name.includes('estatina') && !name.includes('rosuvastatina') && !name.includes('pravastatina'))) {
+        coordinacionAlerts.push({
+          id: `coord-statin-grapefruit-${med.id || name}`,
+          med: med.nombre,
+          severidad: 'warn',
+          titulo: 'Contraindicación de Toronja con Estatinas',
+          mensaje: 'El consumo de toronja aumenta drásticamente la concentración de estatinas metabolizadas por CYP3A4 en sangre, elevando el riesgo de toxicidad hepática y rabdomiólisis.',
+          accion: 'No incluir toronja ni zumos cítricos amargos en el plan alimentario.'
+        });
+      }
       sinergiaAlerts.push({
         id: `sinergia-statin-${med.id || name}`,
         med: med.nombre,
@@ -420,8 +437,11 @@ export function evaluateMedicationAlerts(p, c) {
       });
     }
 
-    // --- F. GASTROPROTECTORES (Omeprazol, Antiácidos) ---
-    if (cat === 'Gastroprotector / Digestivo' || name.includes('omeprazol') || name.includes('esomeprazol') || name.includes('pantoprazol')) {
+    // --- F. GASTROPROTECTORES (IBP: Omeprazol, Esomeprazol, Pantoprazol, Lansoprazol, Rabeprazol) ---
+    const isIbp =
+      name.includes('omeprazol') || name.includes('esomeprazol') || name.includes('pantoprazol') ||
+      name.includes('lansoprazol') || name.includes('rabeprazol') || name.includes('dexlansoprazol');
+    if (isIbp) {
       if (rel !== 'en_ayunas') {
         coordinacionAlerts.push({
           id: `coord-ibp-ayunas-${med.id || name}`,
@@ -469,7 +489,7 @@ export function evaluateMedicationAlerts(p, c) {
 
   // 2. ALERTAS CONTEXTUALES DE CONDICIONES ESPECIALES (Embarazo / Pediatría)
   if (isEmbarazada) {
-    const hasPrenatal = items.some(m => m.categoria === 'Suplemento vitamínico/mineral' || (m.nombre || '').toLowerCase().includes('folic') || (m.nombre || '').toLowerCase().includes('prenatal'));
+    const hasPrenatal = items.some(m => m.categoria === 'Suplemento vitamínico/mineral' || normStr(m.nombre).includes('folic') || normStr(m.nombre).includes('prenatal'));
     if (!hasPrenatal) {
       sinergiaAlerts.push({
         id: 'sinergia-emb-prenatal',
