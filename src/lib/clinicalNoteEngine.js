@@ -10,6 +10,10 @@ import {
   AlignmentType,
   BorderStyle
 } from 'docx';
+import {
+  formatHemogramaUnitAscii,
+  parseHemogramaNum
+} from '../data/hemogramaDatabase.js';
 
 const num = v => {
   if (v === null || v === undefined || v === '') return null;
@@ -247,7 +251,22 @@ export function generateClinicalNoteData(p, c) {
   const labEntries = [];
   const pushLab = (text, altered) => labEntries.push({ text, isAltered: Boolean(altered) });
 
-  if (num(b.hemoglobina) != null) pushLab(`Hemoglobina: ${b.hemoglobina} g/dL`, isBioAltered('hemoglobina'));
+  const hemoFilled = Array.isArray(c.hemograma?.filledItems) ? c.hemograma.filledItems : [];
+  const hasHemoHb = hemoFilled.some(it => it.k === 'hemoglobina');
+
+  const legacyHbVal = parseHemogramaNum(b.hemoglobina);
+  if (!hasHemoHb && legacyHbVal != null) {
+    pushLab(`Hemoglobina: ${legacyHbVal} g/dL`, legacyHbVal < 12 || legacyHbVal > 16);
+  }
+  hemoFilled.forEach(it => {
+    pushLab(`${it.n}: ${it.v} ${formatHemogramaUnitAscii(it.u)}`, Boolean(it.flag && it.flag.level !== 'ok'));
+  });
+  if (c.hemograma?.rtl) {
+    pushLab(
+      `RTL: ${f0(c.hemograma.rtl.value)} células/mm^3 (${c.hemograma.rtl.label})`,
+      Boolean(c.hemograma.rtl.isDepleted)
+    );
+  }
   if (num(b.glucosa) != null) pushLab(`Glucosa en ayunas: ${b.glucosa} mg/dL`, isBioAltered('glucosa'));
   if (num(b.glucosaAzar) != null) pushLab(`Glucosa general sin ayunas: ${b.glucosaAzar} mg/dL`, isBioAltered('glucosaAzar'));
   if (num(b.hba1c) != null) pushLab(`HbA1c: ${b.hba1c} %`, isBioAltered('hba1c'));
@@ -319,9 +338,41 @@ export function generateClinicalNoteData(p, c) {
 
   // Hallazgos clínicos agregados al diagnóstico
   const hallazgosDiag = [];
-  const hbVal = num(b.hemoglobina);
-  if (hbVal != null && hbVal < (isFem ? 12 : 13.5)) {
-    hallazgosDiag.push(hbVal < 8 ? 'anemia severa' : hbVal < 10 ? 'anemia moderada' : 'anemia leve');
+  const hbVal = parseHemogramaNum(
+    b.hemograma?.hemoglobina !== '' && b.hemograma?.hemoglobina != null ? b.hemograma.hemoglobina : b.hemoglobina
+  );
+
+  // Punto de corte OMS ajustado por contexto fisiológico, edad y sexo (evita falsos positivos)
+  const edadAnosNum = parseHemogramaNum(g.edad);
+  const edadMesesNum = parseHemogramaNum(g.edadMeses);
+  const edadTotalAnos = edadAnosNum != null
+    ? edadAnosNum + ((edadMesesNum || 0) / 12)
+    : (edadMesesNum != null ? edadMesesNum / 12 : null);
+
+  let anemiaCutoff = 12.0; // Mujer adulta / sexo no especificado / base SIS
+  if (isEmbarazada) {
+    anemiaCutoff = 11.0; // OMS gestación
+  } else if (isPediatrico && edadTotalAnos != null && edadTotalAnos < 15) {
+    anemiaCutoff = edadTotalAnos < 5 ? 11.0 : edadTotalAnos < 12 ? 11.5 : 12.0; // OMS pediatría
+  } else if (g.sexo === 'M') {
+    anemiaCutoff = 13.0; // OMS varón >= 15 años
+  }
+
+  if (hbVal != null && hbVal < anemiaCutoff) {
+    const morphSuffix = c.hemograma?.anemia && (c.hemograma.anemia.sizeClass || c.hemograma.anemia.chromiaClass)
+      ? ` ${[c.hemograma.anemia.sizeClass, c.hemograma.anemia.chromiaClass].filter(Boolean).join(' ')}`
+      : '';
+    const severeCutoff = isEmbarazada ? 7.0 : 8.0;
+    hallazgosDiag.push(
+      hbVal < severeCutoff
+        ? `anemia severa${morphSuffix}`
+        : hbVal < 10
+          ? `anemia moderada${morphSuffix}`
+          : `anemia leve${morphSuffix}`
+    );
+  }
+  if (c.hemograma?.rtl?.isDepleted) {
+    hallazgosDiag.push(`depleción inmunológica nutricional por RTL (${f0(c.hemograma.rtl.value)} células/mm^3, ${c.hemograma.rtl.label.toLowerCase()})`);
   }
   if (num(b.glucosa) != null && num(b.glucosa) < 70) hallazgosDiag.push('hipoglucemia en ayunas');
   else if (num(b.glucosa) != null && num(b.glucosa) >= 126) hallazgosDiag.push('descontrol glucémico en ayunas');

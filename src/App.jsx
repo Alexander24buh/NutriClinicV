@@ -30,6 +30,15 @@ import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
 import StickyPatientSummary from './components/StickyPatientSummary.jsx';
+import HemogramaSection from './components/HemogramaSection.jsx';
+import {
+  HEMOGRAMA_DEFAULT_STATE,
+  HEMOGRAMA_PARAM_KEYS,
+  HEMOGRAMA_PATHOLOGIC_RANGELESS_KEYS,
+  evaluateHemograma,
+  normalizeHemogramaData,
+  formatHemogramaUnitAscii
+} from './data/hemogramaDatabase.js';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
 import { calculateNRS2002, calculateGLIM, calculateMNA, MNA_DEFAULT_STATE, calculateDryWeight } from './utils/clinicalCalculations.js';
 import { scanClinicalDocument } from './utils/documentScanner.js';
@@ -92,7 +101,7 @@ const BIO_CATS = [
   { id: 'enzimas', label: 'Enzimas pancreáticas y musculares' },
   { id: 'electrolitos', label: 'Electrolitos y minerales' },
   { id: 'lipidico', label: 'Perfil lipídico' },
-  { id: 'proteico', label: 'Proteínas, inflamación y hematología' },
+  { id: 'proteico', label: 'Proteínas e inflamación' },
 ];
 
 const BIO = [
@@ -134,10 +143,9 @@ const BIO = [
   { k: 'hdl', cat: 'lipidico', n: 'Colesterol HDL', s: 'HDL', u: 'mg/dL', ref: s => s === 'M' ? '≥ 40' : s === 'F' ? '≥ 50' : '≥ 40 (H) / ≥ 50 (M)', f: (v, s) => { const lo = s === 'F' ? 50 : 40; return v < lo ? lv('warn', 'Bajo', '↓') : v >= 60 ? lv('ok', 'Alto (protector)', '✓') : lv('ok', 'Aceptable', '✓'); } },
   { k: 'tg', cat: 'lipidico', n: 'Triglicéridos', s: 'triglicéridos', u: 'mg/dL', ref: () => '< 150', f: v => v < 150 ? lv('ok', 'Normal', '✓') : v < 200 ? lv('warn', 'Limítrofe', '↑') : v < 500 ? lv('crit', 'Alto', '↑') : lv('crit', 'Muy alto', '↑') },
 
-  // Proteínas, inflamación y hematología
+  // Proteínas e inflamación
   { k: 'albumina', cat: 'proteico', n: 'Albúmina sérica', s: 'albúmina', u: 'g/dL', ref: () => '3.5 – 5.0', f: v => v > 5 ? lv('warn', 'Alta', '↑') : v >= 3.5 ? lv('ok', 'Normal', '✓') : v >= 2.8 ? lv('warn', 'Hipoalbuminemia leve', '↓') : v >= 2.1 ? lv('crit', 'Hipoalbuminemia moderada', '↓') : lv('crit', 'Hipoalbuminemia grave', '↓') },
   { k: 'pcr', cat: 'proteico', n: 'Proteína C Reactiva (PCR)', s: 'PCR', u: 'mg/L', ref: () => '< 5.0', f: v => v > 10 ? lv('crit', 'Inflamación aguda / severa', '↑') : v > 5 ? lv('warn', 'Elevada (inflamación leve)', '↑') : lv('ok', 'Normal', '✓') },
-  { k: 'hemoglobina', cat: 'proteico', n: 'Hemoglobina', s: 'hemoglobina', u: 'g/dL', ref: s => s === 'M' ? '13.5 – 17.5' : s === 'F' ? '12.0 – 15.5' : '12.0 – 17.5', f: (v, s) => s === 'M' ? rng(v, 13.5, 17.5) : s === 'F' ? rng(v, 12, 15.5) : rng(v, 12, 17.5) },
 ];
 
 const SINT = [['nauseas', 'Náuseas'], ['vomito', 'Vómito'], ['diarrea', 'Diarrea'], ['estrenimiento', 'Estreñimiento'], ['disfagia', 'Disfagia'], ['odinofagia', 'Odinofagia'], ['dolor', 'Dolor abdominal'], ['distension', 'Distensión / flatulencia'], ['pirosis', 'Pirosis / reflujo'], ['hiporexia', 'Anorexia / hiporexia'], ['saciedad', 'Saciedad temprana'], ['disgeusia', 'Disgeusia (alteración del gusto)'], ['mucositis', 'Mucositis / lesiones orales'], ['masticacion', 'Dificultad para masticar']];
@@ -408,14 +416,22 @@ function calc(p) {
   // peso de cálculo
   o.wCalc = r.pesoBase === 'seco' ? (pesoSeco || peso) : r.pesoBase === 'ideal' ? o.pi : r.pesoBase === 'ajustado' ? o.pAj : peso;
 
-  // bioquímica básica
+  // bioquímica básica (guardia defensiva ante p.bio nulo o corrupto)
+  const bio = p?.bio && typeof p.bio === 'object' && !Array.isArray(p.bio) ? p.bio : {};
   o.bio = BIO.map(b => {
-    const v = num(p.bio[b.k]);
+    const v = num(bio[b.k]);
     return { k: b.k, cat: b.cat, n: b.n, s: b.s, u: b.u, ref: b.ref(sexo), v, flag: v == null ? null : b.f(v, sexo) };
   });
 
+  // Hemograma completo (Biometría Hemática — formato SIS MINSAL)
+  o.hemograma = evaluateHemograma(bio.hemograma, {
+    legacyHemoglobina: bio.hemoglobina,
+    sexo,
+    edad
+  });
+
   // TFG estimada (CKD-EPI 2021)
-  const cr = num(p.bio.creatinina);
+  const cr = num(bio.creatinina);
   o.egfr = null;
   o.egfrStage = null;
   o.egfrFlag = null;
@@ -451,8 +467,8 @@ function calc(p) {
   }
 
   // Calcio Corregido por Albúmina
-  const ca = num(p.bio.calcio);
-  const alb = num(p.bio.albumina);
+  const ca = num(bio.calcio);
+  const alb = num(bio.albumina);
   o.caCorregido = null;
   o.caCorregidoFlag = null;
   if (ca != null) {
@@ -587,9 +603,9 @@ function calc(p) {
   o.mna = calculateMNA(cl.mna || {}, edad);
 
   // Alerta de Síndrome de Realimentación (Criterios NICE / ASPEN)
-  const pFos = num(p.bio.fosforo);
-  const pK = num(p.bio.potasio);
-  const pMg = num(p.bio.magnesio);
+  const pFos = num(bio.fosforo);
+  const pK = num(bio.potasio);
+  const pMg = num(bio.magnesio);
   const refeedingReasons = [];
   let majorCriteria = 0;
   let minorCriteria = 0;
@@ -636,6 +652,31 @@ function evidencias(p, o) {
   o.bio.forEach(b => {
     if (b.v != null && b.flag && b.flag.level !== 'ok') E.push(`${b.s} ${b.v} ${b.u} (${b.flag.label.toLowerCase()})`);
   });
+  if (o.hemograma) {
+    if (o.hemograma.anemia) {
+      const an = o.hemograma.anemia;
+      const idxParts = [`Hb ${an.hb} g/dL`];
+      if (an.mcv != null) idxParts.push(`MCV ${an.mcv} fL`);
+      if (an.mchc != null) idxParts.push(`MCHC ${an.mchc} g/dL`);
+      if (an.sizeClass || an.chromiaClass) {
+        const morphDesc = [an.sizeClass, an.chromiaClass].filter(Boolean).join(' ');
+        E.push(`anemia ${morphDesc} orientativa (${idxParts.join(', ')})`);
+      } else {
+        E.push(`hemoglobina baja (${an.hb} g/dL < 12 g/dL)`);
+      }
+    }
+    if (o.hemograma.rtl?.isDepleted) {
+      E.push(`RTL ${f0(o.hemograma.rtl.value)} células/mm³ (${o.hemograma.rtl.label.toLowerCase()})`);
+    }
+    o.hemograma.alteredItems.forEach(it => {
+      E.push(`${it.n} ${it.v} ${it.u} (${it.flag.label.toLowerCase()})`);
+    });
+    o.hemograma.filledItems.forEach(it => {
+      if (HEMOGRAMA_PATHOLOGIC_RANGELESS_KEYS.has(it.k) && it.v > 0) {
+        E.push(`${it.n} ${it.v} ${it.u}`);
+      }
+    });
+  }
   if (o.adecKcal != null) E.push(`ingesta energética estimada de ${f0(num(p.dieta.kcalEst))} kcal/día (${f0(o.adecKcal)} % del VCT)`);
   else if (p.dieta.ingesta && p.dieta.ingesta !== '>75') E.push(`ingesta ${p.dieta.ingesta === '<50' ? 'menor al 50 %' : 'entre 50 y 75 %'} de lo requerido`);
   const s = SINT.filter(x => p.clin.sint[x[0]]).map(x => x[1].toLowerCase());
@@ -771,7 +812,8 @@ const blankPatient = () => ({
     amilasa: '', lipasa: '', cpk: '',
     sodio: '', potasio: '', cloro: '', calcio: '', fosforo: '', magnesio: '',
     colesterol: '', ldl: '', hdl: '', tg: '',
-    albumina: '', pcr: '', hemoglobina: ''
+    albumina: '', pcr: '', hemoglobina: '',
+    hemograma: { ...HEMOGRAMA_DEFAULT_STATE }
   },
   clin: {
     sint: {}, pat: {}, musculo: 'normal', grasa: 'normal', edema: 'no', ascitis: 'no',
@@ -787,7 +829,7 @@ const blankPatient = () => ({
 });
 
 function seedPatients() {
-  const mk = o => merge(blankPatient(), o);
+  const mk = o => migrateLegacyPlan(merge(blankPatient(), o));
   const a = mk({
     ejemplo: true,
     gen: {
@@ -890,8 +932,40 @@ function seedPatients() {
 }
 
 function migrateLegacyPlan(pt) {
-  const eq = pt.plan && pt.plan.eq;
-  if (!eq) return pt;
+  if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
+    return blankPatient();
+  }
+  let out = pt;
+
+  // Guardia defensiva si out.bio es nulo, primitivo o arreglo corrupto
+  const hasValidBioObj = Boolean(out.bio && typeof out.bio === 'object' && !Array.isArray(out.bio));
+  const bio = hasValidBioObj ? out.bio : blankPatient().bio;
+  const normalizedHemo = normalizeHemogramaData(bio.hemograma, bio.hemoglobina);
+  const syncedHb = normalizedHemo.hemoglobina !== '' ? normalizedHemo.hemoglobina : '';
+
+  const rawHemo = bio.hemograma;
+  const rawHemoIsPlain = Boolean(rawHemo && typeof rawHemo === 'object' && !Array.isArray(rawHemo));
+  const rawHemoKeys = rawHemoIsPlain ? Object.keys(rawHemo) : [];
+  const hemoDiffers =
+    !rawHemoIsPlain ||
+    rawHemoKeys.length !== HEMOGRAMA_PARAM_KEYS.length ||
+    HEMOGRAMA_PARAM_KEYS.some(k => rawHemo[k] !== normalizedHemo[k]);
+
+  const needsBioSync = !hasValidBioObj || hemoDiffers || (bio.hemoglobina ?? '') !== syncedHb;
+
+  if (needsBioSync) {
+    out = {
+      ...out,
+      bio: {
+        ...bio,
+        hemoglobina: syncedHb,
+        hemograma: normalizedHemo
+      }
+    };
+  }
+
+  const eq = out.plan && out.plan.eq;
+  if (!eq) return out;
   const legacyMap = {
     cer: 'almidones',
     ver: 'veg_sa',
@@ -914,9 +988,9 @@ function migrateLegacyPlan(pt) {
     }
   }
   if (migrated) {
-    return { ...pt, plan: { ...pt.plan, eq: newEq } };
+    return { ...out, plan: { ...out.plan, eq: newEq } };
   }
-  return pt;
+  return out;
 }
 
 function loadState() {
@@ -958,8 +1032,22 @@ function reportText(p, o) {
   if (o.egfr != null) L.push(`Tasa de Filtración Glomerular (CKD-EPI 2021): ${f1(o.egfr)} mL/min/1.73m² (${o.egfrStage})`);
   if (o.caCorregido != null) L.push(`Calcio corregido por albúmina: ${f1(o.caCorregido)} mg/dL (${o.caCorregidoFlag.label})`);
   const bs = o.bio.filter(b => b.v != null);
-  if (!bs.length) L.push('Sin datos de laboratorio.');
+  const hemoFilled = o.hemograma?.filledItems || [];
+  if (!bs.length && !hemoFilled.length) L.push('Sin datos de laboratorio.');
   bs.forEach(b => L.push(`${b.n}: ${b.v} ${b.u} (ref. ${b.ref}) ${b.flag.dir} ${b.flag.label}`));
+  if (hemoFilled.length > 0) {
+    L.push('Hemograma (Biometría Hemática — SIS MINSAL):');
+    if (o.hemograma.rtl) {
+      L.push(`Recuento Total de Linfocitos (RTL): ${f0(o.hemograma.rtl.value)} células/mm³ (${o.hemograma.rtl.label})`);
+    }
+    if (o.hemograma.anemia) {
+      L.push(`Interpretación morfológica orientativa: ${o.hemograma.anemia.title}`);
+    }
+    hemoFilled.forEach(it => {
+      const statusTxt = it.flag ? ` ${it.flag.dir} ${it.flag.label}` : '';
+      L.push(`${it.n}: ${it.v} ${formatHemogramaUnitAscii(it.u)} (ref. ${it.ref})${statusTxt}`);
+    });
+  }
   L.push('');
   L.push('C. CLÍNICA');
   L.push(`Síntomas digestivos: ${lab(p.clin.sint, SINT).join(', ') || 'ninguno referido'}`);
@@ -1765,6 +1853,42 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
     }
   };
 
+  const handleHemogramaChange = (k, rawVal) => {
+    const cleaned = sanitizeNumInput(rawVal, false);
+    upd(prev => {
+      const prevBio = prev.bio || {};
+      const prevHemo = normalizeHemogramaData(prevBio.hemograma, prevBio.hemoglobina);
+      const nextBio = {
+        ...prevBio,
+        hemograma: {
+          ...prevHemo,
+          [k]: cleaned
+        }
+      };
+      if (k === 'hemoglobina') {
+        nextBio.hemoglobina = cleaned;
+      }
+      return { ...prev, bio: nextBio };
+    });
+    if (k === 'hemoglobina' && unverifiedBio.hemoglobina) {
+      confirmBioField('hemoglobina');
+    }
+  };
+
+  const handleClearHemograma = () => {
+    upd(prev => ({
+      ...prev,
+      bio: {
+        ...(prev.bio || {}),
+        hemoglobina: '',
+        hemograma: { ...HEMOGRAMA_DEFAULT_STATE }
+      }
+    }));
+    if (unverifiedBio.hemoglobina) {
+      confirmBioField('hemoglobina');
+    }
+  };
+
   const handleCancelLabScan = () => {
     if (scanAbortRef.current) {
       scanAbortRef.current.abort();
@@ -1778,9 +1902,19 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
     const { prevValues, keys } = scanUndoSnapshot;
     upd(prev => {
       const nextBio = { ...(prev.bio || {}) };
+      const nextHemo = normalizeHemogramaData(nextBio.hemograma, nextBio.hemoglobina);
+      let touchedHemo = false;
       keys.forEach(k => {
-        nextBio[k] = prevValues[k] ?? '';
+        const restored = prevValues[k] ?? '';
+        nextBio[k] = restored;
+        if (k === 'hemoglobina') {
+          nextHemo.hemoglobina = restored;
+          touchedHemo = true;
+        }
       });
+      if (touchedHemo) {
+        nextBio.hemograma = nextHemo;
+      }
       return { ...prev, bio: nextBio };
     });
     setUnverifiedBio(prev => {
@@ -1827,7 +1961,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
         return;
       }
 
-      const validBioKeys = new Set(BIO.map(b => b.k));
+      const validBioKeys = new Set([...BIO.map(b => b.k), 'hemoglobina']);
       const extractedEntries = [];
       for (const [k, entry] of Object.entries(result.valores)) {
         if (!validBioKeys.has(k)) continue;
@@ -1859,7 +1993,9 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
       const latestBio = bioRef.current || {};
       const capturedPrevValues = {};
       extractedEntries.forEach(([k, , entry]) => {
-        capturedPrevValues[k] = latestBio[k] ?? '';
+        capturedPrevValues[k] = k === 'hemoglobina'
+          ? (latestBio.hemograma?.hemoglobina ?? latestBio.hemoglobina ?? '')
+          : (latestBio[k] ?? '');
         newUnverified[k] = {
           unidadOriginal: entry.unidadOriginal || null,
           unidadConvertida: Boolean(entry.unidadConvertida)
@@ -1869,9 +2005,18 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
       // Rellenar únicamente los campos extraídos, preservando los datos previos en el resto
       upd(prev => {
         const nextBio = { ...(prev.bio || {}) };
+        const nextHemo = normalizeHemogramaData(nextBio.hemograma, nextBio.hemoglobina);
+        let touchedHemo = false;
         extractedEntries.forEach(([k, cleaned]) => {
           nextBio[k] = cleaned;
+          if (k === 'hemoglobina') {
+            nextHemo.hemoglobina = cleaned;
+            touchedHemo = true;
+          }
         });
+        if (touchedHemo) {
+          nextBio.hemograma = nextHemo;
+        }
         return { ...prev, bio: nextBio };
       });
 
@@ -1925,8 +2070,13 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
       .toLowerCase();
 
   const normQuery = normalizeSearch(bioSearch.trim());
-  const abnormalItems = c.bio.filter(b => b.v != null && b.flag && b.flag.level !== 'ok');
-  const filledCount = c.bio.filter(b => b.v != null).length;
+  const chemAbnormalItems = c.bio.filter(b => b.v != null && b.flag && b.flag.level !== 'ok');
+  const hemoAlteredItems = c.hemograma?.alteredItems || [];
+  const abnormalItems = [...chemAbnormalItems, ...hemoAlteredItems];
+  const chemFilledCount = c.bio.filter(b => b.v != null).length;
+  const hemoFilledCount = c.hemograma?.filledCount || 0;
+  const filledCount = chemFilledCount + hemoFilledCount;
+  const totalBioParamCount = c.bio.length + (c.hemograma?.items?.length || 0);
 
   const btVal = num(p.bio.bilirrubinaTotal);
   const bdVal = num(p.bio.bilirrubinaDirecta);
@@ -1939,26 +2089,57 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
     return normalizeSearch(b.n).includes(normQuery) || normalizeSearch(b.s).includes(normQuery);
   };
 
-  const quickMatches = normQuery ? c.bio.filter(matchesBioQuery).slice(0, 4) : [];
+  const hemoWholeModuleMatch = Boolean(normQuery && normalizeSearch('hemograma biometria hematica').includes(normQuery));
+  const hemoSecLabelMap = {};
+  (c.hemograma?.bySection || []).forEach(sec => {
+    hemoSecLabelMap[sec.id] = normalizeSearch(sec.label);
+  });
+  const matchesHemoQuery = (b) => {
+    if (!normQuery) return true;
+    if (hemoWholeModuleMatch) return true;
+    return (
+      matchesBioQuery(b) ||
+      (hemoSecLabelMap[b.section] && hemoSecLabelMap[b.section].includes(normQuery))
+    );
+  };
 
-  const visibleCats = BIO_CATS
-    .filter(cat => effectiveFilter === 'all' || effectiveFilter === 'altered' || effectiveFilter === 'unverified' || cat.id === effectiveFilter)
-    .map(cat => ({
-      ...cat,
-      items: c.bio.filter(b => {
-        if (b.cat !== cat.id) return false;
-        if (effectiveFilter === 'altered' && (!b.flag || b.flag.level === 'ok')) return false;
-        if (effectiveFilter === 'unverified' && !unverifiedBio[b.k]) return false;
-        if (normQuery && !matchesBioQuery(b)) return false;
-        return true;
-      })
-    }))
-    .filter(cat => cat.items.length > 0);
+  const hemoQueryMatches = normQuery ? (c.hemograma?.items || []).filter(matchesHemoQuery) : [];
+  const quickMatches = normQuery
+    ? [...c.bio.filter(matchesBioQuery), ...hemoQueryMatches].slice(0, 4)
+    : [];
+
+  const visibleCats = effectiveFilter === 'hemograma'
+    ? []
+    : BIO_CATS
+        .filter(cat => effectiveFilter === 'all' || effectiveFilter === 'altered' || effectiveFilter === 'unverified' || cat.id === effectiveFilter)
+        .map(cat => ({
+          ...cat,
+          items: c.bio.filter(b => {
+            if (b.cat !== cat.id) return false;
+            if (effectiveFilter === 'altered' && (!b.flag || b.flag.level === 'ok')) return false;
+            if (effectiveFilter === 'unverified' && !unverifiedBio[b.k]) return false;
+            if (normQuery && !matchesBioQuery(b)) return false;
+            return true;
+          })
+        }))
+        .filter(cat => cat.items.length > 0);
+
+  const showHemogramaSection =
+    effectiveFilter === 'all' ||
+    effectiveFilter === 'hemograma' ||
+    (effectiveFilter === 'altered' && hemoAlteredItems.length > 0) ||
+    (effectiveFilter === 'unverified' && Boolean(unverifiedBio.hemoglobina));
+
+  const showHemogramaBlock = normQuery
+    ? hemoQueryMatches.length > 0
+    : showHemogramaSection;
 
   const handleQuickDone = (b) => {
-    const valStr = p.bio[b.k] ?? '';
+    const valStr = b.isHemograma
+      ? (c.hemograma?.values?.[b.k] ?? '')
+      : (p.bio[b.k] ?? '');
     if (String(valStr).trim() !== '') {
-      setLastQuickSaved({ label: b.s, val: valStr, unit: b.u, flag: b.flag });
+      setLastQuickSaved({ label: b.isHemograma ? b.n : b.s, val: valStr, unit: b.u, flag: b.flag });
     }
     setBioSearch('');
     requestAnimationFrame(() => {
@@ -1974,13 +2155,16 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
       ? 'Gestación'
       : 'Pediatría';
 
-  const focusBioField = (k) => {
+  const focusBioField = (k, isHemograma = false) => {
     setBioSearch('');
-    setCatFilter('all');
+    setCatFilter(isHemograma ? 'hemograma' : 'all');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
-        const el = document.getElementById((isDesktop ? 'f-bio-' : 'f-bio-m-') + k);
+        const prefix = isHemograma
+          ? (isDesktop ? 'f-hemo-' : 'f-hemo-m-')
+          : (isDesktop ? 'f-bio-' : 'f-bio-m-');
+        const el = document.getElementById(prefix + k);
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           el.focus();
@@ -1991,8 +2175,9 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
 
   return (
     <div className="grid gap-6 xl:grid-cols-12 items-start">
-      {/* Columna principal: Franja rápida móvil/tablet + Buscador, paneles y parámetros bioquímicos */}
-      <section className="card p-5 sm:p-6 min-w-0 xl:col-span-8">
+      {/* Columna principal: Química sanguínea + Hemograma completo SIS (MINSAL) */}
+      <div className="grid gap-6 min-w-0 xl:col-span-8">
+      <section className="card p-5 sm:p-6 min-w-0">
         {/* Franja compacta en vivo para móvil/tablet (< xl) */}
         <div className="xl:hidden flex flex-wrap items-center gap-2 mb-4">
           <span className="pill na">
@@ -2001,6 +2186,16 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
           <span className="pill na">
             Ca corr. <strong className="num tabular-nums text-ink">{c.caCorregido != null ? `${f1(c.caCorregido)} mg/dL` : '—'}</strong>
           </span>
+          {c.hemograma?.rtl && (
+            <span className={`pill ${c.hemograma.rtl.level}`}>
+              RTL <strong className="num tabular-nums">{f0(c.hemograma.rtl.value)}</strong>
+            </span>
+          )}
+          {c.hemograma?.anemia && (
+            <span className={`pill ${c.hemograma.anemia.level}`}>
+              Anemia · <strong className="num tabular-nums">Hb {c.hemograma.anemia.hb}</strong>
+            </span>
+          )}
           <span className={`pill ${abnormalItems.length > 0 ? 'warn' : 'ok'}`}>
             Alterados <strong className="num tabular-nums">{abnormalItems.length}</strong>
           </span>
@@ -2022,8 +2217,8 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             </div>
             <p className="text-xs text-muted tabular-nums">
               {filledCount > 0
-                ? `${filledCount} de ${c.bio.length} registrados${abnormalItems.length > 0 ? ` · ${abnormalItems.length} fuera de rango` : ''}`
-                : `${c.bio.length} parámetros disponibles en ${BIO_CATS.length} paneles clínicos`}
+                ? `${filledCount} de ${totalBioParamCount} registrados${abnormalItems.length > 0 ? ` · ${abnormalItems.length} fuera de rango` : ''}`
+                : `${totalBioParamCount} parámetros disponibles (Química Sanguínea + Hemograma SIS)`}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <input
@@ -2083,7 +2278,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                   id="f-bio-search"
                   type="text"
                   className="inp pl-9 pr-11 min-h-[44px] sm:min-h-[42px]"
-                  placeholder="Ej. glucosa, TGO, lipasa, cloro..."
+                  placeholder="Ej. glucosa, Hb, MCV, plaquetas, TGO..."
                   value={bioSearch}
                   onChange={e => setBioSearch(e.target.value)}
                   onKeyDown={e => {
@@ -2093,7 +2288,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                       if (firstInput) firstInput.focus();
                     }
                   }}
-                  aria-label="Buscar parámetro bioquímico para ingreso rápido"
+                  aria-label="Buscar parámetro bioquímico o de hemograma para ingreso rápido"
                 />
                 {bioSearch && (
                   <button
@@ -2241,9 +2436,12 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             <div className="grid gap-3">
               {quickMatches.map(b => {
                 const isUnverified = Boolean(unverifiedBio[b.k]);
+                const quickVal = b.isHemograma
+                  ? (c.hemograma?.values?.[b.k] ?? '')
+                  : (p.bio[b.k] ?? '');
                 return (
                 <div
-                  key={'quick-' + b.k}
+                  key={'quick-' + (b.isHemograma ? 'h-' : '') + b.k}
                   className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0 ${isUnverified ? 'border-warn bg-warn-soft/25' : 'border-line bg-surface'}`}
                 >
                   <div className="min-w-0 grid gap-1.5">
@@ -2251,6 +2449,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                       <label htmlFor={'f-bio-quick-' + b.k} className="text-sm font-semibold text-ink">
                         {b.n}
                       </label>
+                      {b.isHemograma && <span className="pill na text-[11px]">Hemograma</span>}
                       {b.flag && <Pill f={b.flag} />}
                     </div>
                     {renderVerifyControl(b)}
@@ -2268,7 +2467,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                         step="any"
                         className={`inp min-h-[44px] sm:min-h-[42px] num tabular-nums ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
                         placeholder="Valor"
-                        value={p.bio[b.k] ?? ''}
+                        value={quickVal}
                         onKeyDown={e => {
                           if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
                           if (e.key === 'Enter') {
@@ -2276,7 +2475,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                             handleQuickDone(b);
                           }
                         }}
-                        onChange={e => handleBioValueChange(b.k, e.target.value)}
+                        onChange={e => b.isHemograma ? handleHemogramaChange(b.k, e.target.value) : handleBioValueChange(b.k, e.target.value)}
                       />
                     </div>
                     <span className="text-xs text-muted shrink-0 max-w-20 truncate">{b.u}</span>
@@ -2323,7 +2522,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
         )}
 
         {/* Filtros rápidos por panel clínico */}
-        <div className="relative mb-5">
+        <div className={`relative ${visibleCats.length > 0 ? 'mb-5' : ''}`}>
           <div
             className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-1.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
             role="group"
@@ -2332,10 +2531,19 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             <button
               type="button"
               aria-pressed={effectiveFilter === 'all'}
-              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[42px] ${effectiveFilter === 'all' ? 'btn-primary' : ''}`}
+              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'all' ? 'btn-primary' : ''}`}
               onClick={() => { setBioSearch(''); setCatFilter('all'); }}
             >
-              Todos (<span className="num tabular-nums">{c.bio.length}</span>)
+              Todos (<span className="num tabular-nums">{totalBioParamCount}</span>)
+            </button>
+            <button
+              type="button"
+              aria-pressed={effectiveFilter === 'hemograma'}
+              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'hemograma' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => { setBioSearch(''); setCatFilter('hemograma'); }}
+            >
+              Hemograma (SIS)
+              {hemoFilledCount > 0 && <span className="ml-0.5 opacity-80 num tabular-nums">({hemoFilledCount})</span>}
             </button>
             {unverifiedKeys.length > 0 && (
               <button
@@ -2351,7 +2559,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
               <button
                 type="button"
                 aria-pressed={effectiveFilter === 'altered'}
-                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[42px] ${effectiveFilter === 'altered' ? 'btn-primary' : ''}`}
+                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'altered' ? 'btn-primary' : ''}`}
                 onClick={() => { setBioSearch(''); setCatFilter('altered'); }}
               >
                 Alterados (<span className="num tabular-nums">{abnormalItems.length}</span>)
@@ -2365,7 +2573,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                   key={cat.id}
                   type="button"
                   aria-pressed={effectiveFilter === cat.id}
-                  className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[42px] ${effectiveFilter === cat.id ? 'btn-primary' : ''}`}
+                  className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === cat.id ? 'btn-primary' : ''}`}
                   onClick={() => { setBioSearch(''); setCatFilter(cat.id); }}
                 >
                   {cat.label}
@@ -2377,20 +2585,22 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
         </div>
 
         {visibleCats.length === 0 ? (
-          <div className="p-6 text-center text-sm text-muted border border-dashed border-line rounded-2xl grid gap-3 justify-items-center">
-            <div>
-              {bioSearch
-                ? `No se encontraron parámetros que coincidan con «${bioSearch}».`
-                : 'No hay parámetros alterados registrados en este momento.'}
+          !showHemogramaBlock && (
+            <div className="p-6 text-center text-sm text-muted border border-dashed border-line rounded-2xl grid gap-3 justify-items-center">
+              <div>
+                {bioSearch
+                  ? `No se encontraron parámetros que coincidan con «${bioSearch}».`
+                  : 'No hay parámetros alterados registrados en este momento.'}
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm min-h-[42px]"
+                onClick={() => { setBioSearch(''); setCatFilter('all'); }}
+              >
+                Ver todos los paneles
+              </button>
             </div>
-            <button
-              type="button"
-              className="btn btn-sm min-h-[42px]"
-              onClick={() => { setBioSearch(''); setCatFilter('all'); }}
-            >
-              Ver todos los paneles
-            </button>
-          </div>
+          )
         ) : (
           <>
             {/* Vista Móvil (1 col) y Tablet Vertical (2 cols): Tarjetas táctiles sin desbordamiento */}
@@ -2519,10 +2729,29 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             </div>
           </>
         )}
-        <p className="hint mt-4">
-          Rangos de referencia clínicos estándar para adultos (IFCC / ADA / KDOQI; ajustados automáticamente por sexo en creatinina, ácido úrico, perfil hepático, CPK, HDL y hemoglobina). Incluye perfil hepático, enzimas pancreáticas y musculares, electrolitos (sodio, potasio, cloro, calcio, fósforo, magnesio) y PCR.
-        </p>
+        {visibleCats.length > 0 && (
+          <p className="hint mt-4">
+            Rangos de referencia clínicos estándar para adultos (IFCC / ADA / KDOQI; ajustados automáticamente por sexo en creatinina, ácido úrico, perfil hepático, CPK y HDL). Incluye perfil hepático, enzimas pancreáticas y musculares, electrolitos (sodio, potasio, cloro, calcio, fósforo, magnesio) y PCR.
+          </p>
+        )}
       </section>
+
+      {/* Perfil completo de Hemograma (Biometría Hemática — formato SIS MINSAL) */}
+      {showHemogramaBlock && (
+        <HemogramaSection
+          hemograma={c.hemograma}
+          patientId={p.id}
+          onChange={handleHemogramaChange}
+          onClear={handleClearHemograma}
+          onlyAltered={!normQuery && effectiveFilter === 'altered'}
+          onlyUnverified={!normQuery && effectiveFilter === 'unverified'}
+          searchQuery={bioSearch}
+          unverifiedHb={unverifiedBio.hemoglobina || null}
+          onConfirmHb={() => confirmBioField('hemoglobina')}
+          Pill={Pill}
+        />
+      )}
+      </div>
 
       {/* Panel lateral en vivo */}
       <aside className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:col-span-4 xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto min-w-0">
@@ -2550,6 +2779,33 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
           </div>
         </section>
 
+        <section className="card p-5 grid gap-2">
+          <div className="eyebrow">Recuento Total de Linfocitos (RTL)</div>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <span className="num tabular-nums text-2xl font-semibold text-ink">
+              {c.hemograma?.rtl ? f0(c.hemograma.rtl.value) : '—'}
+            </span>
+            <span className="text-xs text-muted">células/mm³</span>
+          </div>
+          {c.hemograma?.rtl && <div><Pill f={c.hemograma.rtl.flag} /></div>}
+          <div className="text-xs text-muted">
+            {c.hemograma?.rtl
+              ? `${c.hemograma.rtl.sourceLabel} (${c.hemograma.rtl.range}).`
+              : 'Requiere Linfocitos # o Glóbulos Blancos + Linfocitos % en Hemograma.'}
+          </div>
+          {c.hemograma?.anemia && (
+            <div className="pt-2 mt-1 border-t border-line grid gap-1.5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="eyebrow">Anemia (orientativa)</div>
+                <Pill f={{ level: c.hemograma.anemia.level, label: c.hemograma.anemia.shortLabel, dir: '↓' }} />
+              </div>
+              <div className="text-xs font-semibold text-ink leading-snug break-words">
+                {c.hemograma.anemia.title}
+              </div>
+            </div>
+          )}
+        </section>
+
         {/* Resumen en vivo de valores fuera de rango */}
         <section className="card p-5 sm:col-span-2 xl:col-span-1">
           <div className="flex items-center justify-between gap-2 mb-3">
@@ -2565,14 +2821,16 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
           ) : (
             <ul className="grid gap-2 max-h-64 overflow-y-auto pr-0.5">
               {abnormalItems.map(b => (
-                <li key={b.k}>
+                <li key={(b.isHemograma ? 'h-' : '') + b.k}>
                   <button
                     type="button"
-                    onClick={() => focusBioField(b.k)}
+                    onClick={() => focusBioField(b.k, Boolean(b.isHemograma))}
                     className="w-full text-left text-xs p-3 rounded-xl bg-sunken border border-line hover:border-brand transition-colors grid gap-1.5 min-h-[44px]"
                   >
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-semibold text-ink leading-snug">{b.s.charAt(0).toUpperCase() + b.s.slice(1)}</span>
+                      <span className="font-semibold text-ink leading-snug">
+                        {b.isHemograma ? b.n : (b.s.charAt(0).toUpperCase() + b.s.slice(1))}
+                      </span>
                       <span className="num tabular-nums text-xs font-semibold text-ink shrink-0">{b.v} {b.u}</span>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -3708,6 +3966,7 @@ function TabReporte({ onOpenNoteModal }) {
   const m = c.macros;
   const F = FORMULAS.find(x => x.k === p.req.formula);
   const bs = c.bio.filter(b => b.v != null);
+  const hemoFilled = c.hemograma?.filledItems || [];
 
   return (
     <div className="grid gap-4">
@@ -3835,8 +4094,76 @@ function TabReporte({ onOpenNoteModal }) {
                 </table>
               </div>
             </>
-          ) : (
+          ) : !hemoFilled.length ? (
             <p className="text-sm text-muted">Sin datos de laboratorio.</p>
+          ) : null}
+
+          {hemoFilled.length > 0 && (
+            <div className="mt-4 grid gap-3">
+              <div className="eyebrow text-brand">Hemograma (Biometría Hemática — SIS MINSAL)</div>
+              {(c.hemograma?.rtl || c.hemograma?.anemia) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {c.hemograma.rtl && (
+                    <div className="border border-line rounded-xl p-3 bg-sunken">
+                      <div className="eyebrow" style={{ fontSize: '.64rem' }}>Recuento Total de Linfocitos (RTL)</div>
+                      <div className="text-sm font-medium num tabular-nums flex flex-wrap items-center gap-2 mt-0.5">
+                        <span>{f0(c.hemograma.rtl.value)} células/mm³</span>
+                        <Pill f={c.hemograma.rtl.flag} />
+                      </div>
+                    </div>
+                  )}
+                  {c.hemograma.anemia && (
+                    <div className={`border rounded-xl p-3 ${c.hemograma.anemia.level === 'crit' ? 'border-crit-border bg-crit-soft/60' : 'border-warn-border bg-warn-soft/50'}`}>
+                      <div className="eyebrow" style={{ fontSize: '.64rem' }}>Anemia (Clasificación morfológica orientativa)</div>
+                      <div className="text-sm font-semibold text-ink mt-0.5">{c.hemograma.anemia.title}</div>
+                      <div className="text-xs text-muted num tabular-nums mt-0.5">
+                        Hb {c.hemograma.anemia.hb} g/dL
+                        {c.hemograma.anemia.mcv != null ? ` · MCV ${c.hemograma.anemia.mcv} fL` : ''}
+                        {c.hemograma.anemia.mchc != null ? ` · MCHC ${c.hemograma.anemia.mchc} g/dL` : ''}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="sm:hidden print:hidden grid gap-2">
+                {hemoFilled.map(it => (
+                  <div key={it.k} className="p-3 rounded-xl border border-line bg-sunken flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-ink">{it.n}</div>
+                      <div className="num tabular-nums text-muted">Ref: {it.ref}</div>
+                    </div>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span className="num tabular-nums font-semibold text-ink">{it.v} {it.u}</span>
+                      {it.flag && <Pill f={it.flag} />}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block print:block table-responsive">
+                <table className="tbl w-full">
+                  <thead>
+                    <tr>
+                      <th>Parámetro</th>
+                      <th className="r">Resultado</th>
+                      <th>Unidad</th>
+                      <th>Referencia</th>
+                      <th>Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {hemoFilled.map(it => (
+                      <tr key={it.k}>
+                        <td className={it.flag && it.flag.level !== 'ok' ? 'font-semibold text-ink' : undefined}>{it.n}</td>
+                        <td className="r num tabular-nums">{it.v}</td>
+                        <td className="num tabular-nums text-muted">{it.u}</td>
+                        <td className="num tabular-nums text-muted">{it.ref}</td>
+                        <td>{it.flag ? <Pill f={it.flag} /> : <span className="text-xs text-muted">—</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
         </section>
         <section>
@@ -4382,13 +4709,20 @@ export default function App() {
     }
 
     // No subir automáticamente un paciente recién creado completamente vacío ni de ejemplo
+    const hasBioData = Boolean(
+      p?.bio && typeof p.bio === 'object' && (
+        Object.entries(p.bio).some(([k, v]) => k !== 'hemograma' && k !== 'fecha' && v !== '' && v != null) ||
+        (p.bio.hemograma && typeof p.bio.hemograma === 'object' && Object.values(p.bio.hemograma).some(v => v !== '' && v != null))
+      )
+    );
     const hasMeaningfulData = Boolean(
       p && !p.ejemplo && (
         (p.gen?.nombre && p.gen.nombre.trim()) ||
         (p.gen?.expediente && p.gen.expediente.trim()) ||
         p.antro?.peso ||
         p.antro?.talla ||
-        p.gen?.dx
+        p.gen?.dx ||
+        hasBioData
       )
     );
     if (!hasMeaningfulData) {

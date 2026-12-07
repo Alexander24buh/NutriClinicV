@@ -354,7 +354,10 @@ export function detectPatientRecommendations(p, c = {}) {
   const gluAzar = num(bio.glucosaAzar);
   const hba1c = num(bio.hba1c);
   const acidoUrico = num(bio.acidoUrico || bio.ac_urico);
-  const hb = num(bio.hemoglobina);
+  const hbRaw = bio.hemograma?.hemoglobina !== '' && bio.hemograma?.hemoglobina != null
+    ? bio.hemograma.hemoglobina
+    : bio.hemoglobina;
+  const hb = num(hbRaw);
 
   const dxText = [
     g.dx || '',

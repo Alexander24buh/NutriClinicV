@@ -22,6 +22,8 @@ const cleanStr = (s) => {
     .replace(/≤/g, '<=')
     .replace(/[−–—]/g, '-')
     .replace(/·/g, '|')
+    .replace(/⁶/g, '^6')
+    .replace(/³/g, '^3')
     .replace(/✓/g, '[OK]')
     .replace(/↑/g, '[Alto]')
     .replace(/↓/g, '[Bajo]')
@@ -257,38 +259,114 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
     y = doc.lastAutoTable.finalY + 3;
   }
 
-  // ==== 3. BIOQUÍMICA ====
+  // ==== 3. BIOQUÍMICA Y HEMOGRAMA ====
   const bs = (c.bio || []).filter(b => b.v != null);
-  if (bs.length > 0 || c.egfr != null || c.caCorregido != null) {
-    addSectionHeader('3. B. Parámetros Bioquímicos y Función Renal');
+  const hemoFilled = c.hemograma?.filledItems || [];
+  if (bs.length > 0 || c.egfr != null || c.caCorregido != null || hemoFilled.length > 0) {
+    addSectionHeader('3. B. Parámetros Bioquímicos, Función Renal y Hemograma');
 
     const extraBioRows = [];
     if (c.egfr != null) {
-      extraBioRows.push(['TFG Estimada (CKD-EPI 2021)', f1(c.egfr), 'mL/min/1.73m²', '≥ 90', cleanStr(c.egfrStage)]);
+      extraBioRows.push(['TFG Estimada (CKD-EPI 2021)', f1(c.egfr), 'mL/min/1.73m²', '>= 90', cleanStr(c.egfrStage)]);
     }
     if (c.caCorregido != null) {
-      extraBioRows.push(['Calcio corregido por albúmina', f1(c.caCorregido), 'mg/dL', '8.5 – 10.2', cleanStr(c.caCorregidoFlag?.label)]);
+      extraBioRows.push(['Calcio corregido por albúmina', f1(c.caCorregido), 'mg/dL', '8.5 - 10.2', cleanStr(c.caCorregidoFlag?.label)]);
     }
 
-    autoTable(doc, {
-      startY: y,
-      margin: { left: margin, right: margin },
-      theme: 'striped',
-      styles: { fontSize: 8, cellPadding: 2, textColor: inkColor },
-      headStyles: { fillColor: brandColor, textColor: [255, 255, 255], fontStyle: 'bold' },
-      head: [['Parámetro de Laboratorio', 'Resultado', 'Unidad', 'Referencia', 'Interpretación Clínica']],
-      body: [
-        ...extraBioRows,
-        ...bs.map(b => [
-          b.n,
-          String(b.v),
-          b.u,
-          cleanStr(b.ref),
-          cleanStr(`${b.flag?.dir || ''} ${b.flag?.label || ''}`)
-        ])
-      ]
-    });
-    y = doc.lastAutoTable.finalY + 4;
+    if (bs.length > 0 || extraBioRows.length > 0) {
+      autoTable(doc, {
+        startY: y,
+        margin: { left: margin, right: margin },
+        theme: 'striped',
+        styles: { fontSize: 8, cellPadding: 2, textColor: inkColor },
+        headStyles: { fillColor: brandColor, textColor: [255, 255, 255], fontStyle: 'bold' },
+        head: [['Parámetro de Laboratorio', 'Resultado', 'Unidad', 'Referencia', 'Interpretación Clínica']],
+        body: [
+          ...extraBioRows,
+          ...bs.map(b => [
+            b.n,
+            String(b.v),
+            cleanStr(b.u),
+            cleanStr(b.ref),
+            cleanStr(`${b.flag?.dir || ''} ${b.flag?.label || ''}`)
+          ])
+        ]
+      });
+      y = doc.lastAutoTable.finalY + 3;
+    }
+
+    // Subtabla de Hemograma (solo parámetros ingresados, destacando los alterados)
+    if (hemoFilled.length > 0) {
+      const hemoRows = hemoFilled.map(it => {
+        const isAltered = Boolean(it.flag && it.flag.level !== 'ok');
+        const statusColor = !isAltered
+          ? inkColor
+          : it.flag.level === 'low'
+            ? [29, 78, 216]
+            : it.flag.level === 'crit'
+              ? [172, 46, 40]
+              : [168, 100, 12];
+        const statusTxt = it.flag ? cleanStr(it.flag.label) : '-';
+        return [
+          { content: cleanStr(it.n), styles: isAltered ? { fontStyle: 'bold', textColor: statusColor } : {} },
+          { content: String(it.v), styles: isAltered ? { fontStyle: 'bold', textColor: statusColor } : {} },
+          cleanStr(it.u),
+          cleanStr(it.ref),
+          { content: statusTxt, styles: isAltered ? { fontStyle: 'bold', textColor: statusColor } : {} }
+        ];
+      });
+
+      if (c.hemograma?.rtl) {
+        const rtl = c.hemograma.rtl;
+        const rtlColor = rtl.level === 'crit' ? [172, 46, 40] : rtl.level === 'warn' ? [168, 100, 12] : [21, 128, 61];
+        hemoRows.push([
+          { content: 'Recuento Total de Linfocitos (RTL)', styles: { fontStyle: 'bold', fillColor: [243, 247, 248] } },
+          { content: f0(rtl.value), styles: { fontStyle: 'bold', fillColor: [243, 247, 248], textColor: rtlColor } },
+          { content: 'células/mm^3', styles: { fillColor: [243, 247, 248] } },
+          { content: '>= 1,500', styles: { fillColor: [243, 247, 248] } },
+          { content: cleanStr(rtl.label), styles: { fontStyle: 'bold', fillColor: [243, 247, 248], textColor: rtlColor } }
+        ]);
+      }
+
+      autoTable(doc, {
+        startY: y,
+        margin: { left: margin, right: margin },
+        theme: 'striped',
+        styles: { fontSize: 8, cellPadding: 1.9, textColor: inkColor },
+        headStyles: { fillColor: brandColor, textColor: [255, 255, 255], fontStyle: 'bold' },
+        head: [['Hemograma (SIS MINSAL)', 'Resultado', 'Unidad', 'Referencia', 'Estado']],
+        body: hemoRows
+      });
+      y = doc.lastAutoTable.finalY + 3;
+
+      if (c.hemograma?.anemia) {
+        const an = c.hemograma.anemia;
+        const anParts = [`Hb: ${an.hb} g/dL`];
+        if (an.mcv != null) anParts.push(`MCV: ${an.mcv} fL`);
+        if (an.mchc != null) anParts.push(`MCHC: ${an.mchc} g/dL`);
+        autoTable(doc, {
+          startY: y,
+          margin: { left: margin, right: margin },
+          theme: 'plain',
+          styles: { fontSize: 7.8, cellPadding: 2, textColor: inkColor },
+          body: [
+            [
+              {
+                content: cleanStr(
+                  `CLASIFICACIÓN MORFOLÓGICA ORIENTATIVA DE ANEMIA: ${an.title} (${anParts.join(' | ')}).\n${an.nutritionalHint}`
+                ),
+                styles: {
+                  fillColor: an.level === 'crit' ? [255, 241, 242] : [254, 249, 195],
+                  textColor: an.level === 'crit' ? [153, 27, 27] : [113, 63, 18]
+                }
+              }
+            ]
+          ]
+        });
+        y = doc.lastAutoTable.finalY + 3;
+      }
+    }
+    y += 1;
   }
 
   // ==== 4. CLÍNICA Y DIETÉTICA ====
