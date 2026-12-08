@@ -1,4 +1,5 @@
 import { COMMON_DRUGS_CATALOG } from '../data/drugFoodInteractions.js';
+import { getAuthSession } from '../lib/supabase.js';
 
 export const MAX_IMAGE_WIDTH = 1600;
 export const MAX_IMAGE_HEIGHT = 3200;
@@ -203,13 +204,21 @@ export async function prepareDocumentForScan(file) {
  * Comprime/valida el archivo en el cliente y consulta POST /api/escanear-documento.
  */
 export async function scanClinicalDocument({ file, tipo, signal }) {
+  const session = await getAuthSession();
+  if (!session?.access_token) {
+    throw new Error('Tu sesión ha expirado o no está activa. Inicia sesión para utilizar el escáner clínico.');
+  }
+
   const prepared = await prepareDocumentForScan(file);
 
   let res;
   try {
     res = await fetch('/api/escanear-documento', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${session.access_token}`
+      },
       body: JSON.stringify({
         archivoBase64: prepared.archivoBase64,
         mimeType: prepared.mimeType,

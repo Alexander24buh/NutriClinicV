@@ -115,6 +115,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
   const [aiCustomNotes, setAiCustomNotes] = useState('');
 
   // Formulario de autenticación en Supabase
+  const [authFullName, setAuthFullName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authMode, setAuthMode] = useState('signin'); // 'signin' | 'signup'
@@ -177,7 +178,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
     setAuthLoading(true);
     try {
       if (authMode === 'signup') {
-        const res = await signUpWithEmail(authEmail, authPassword);
+        if (authFullName.trim().length < 2) {
+          throw new Error('Por favor ingresa tu nombre profesional completo.');
+        }
+        const res = await signUpWithEmail(authEmail, authPassword, authFullName);
         if (!res.success) throw new Error(res.error);
         setAuthSuccess('¡Cuenta creada exitosamente! Revisa tu correo o inicia sesión.');
         setAuthMode('signin');
@@ -228,6 +232,43 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         ? ''
         : MEAL_TIMES.find(m => m.k === aiMealTimeTarget)?.n || aiMealTimeTarget;
 
+      const mealIdx = aiMealTimeTarget === 'all'
+        ? -1
+        : MEAL_TIMES.findIndex(m => m.k === aiMealTimeTarget);
+      const sumGroup = (key) => {
+        const arr = p?.plan?.eq?.[key];
+        if (!Array.isArray(arr)) return Number(arr) || 0;
+        if (mealIdx >= 0) return Number(arr[mealIdx]) || 0;
+        return arr.reduce((acc, v) => acc + (Number(v) || 0), 0);
+      };
+
+      // Privacidad: enviar únicamente perfil clínico anonimizado (sin nombre ni expediente del paciente)
+      const anonymizedPatient = {
+        age: p?.gen?.edad || 'Adulto',
+        sex: p?.gen?.sexo || '',
+        diagnoses: p?.gen?.dx || '',
+        allergies: p?.dieta?.alergias || '',
+        medications: Array.isArray(p?.gen?.medList)
+          ? p.gen.medList.map(m => ({ nombre: m?.nombre || '' })).filter(m => m.nombre)
+          : [],
+      };
+      const normalizedComputed = {
+        vct: c?.get || c?.vct || 2000,
+        choG: c?.cG || c?.choG || 250,
+        chonG: c?.pG || c?.chonG || 75,
+        coohG: c?.lG || c?.coohG || 55,
+      };
+      const normalizedExchanges = {
+        almidones: sumGroup('cer'),
+        leguminosas: sumGroup('leg'),
+        carnes: sumGroup('car'),
+        vegetales: sumGroup('ver'),
+        frutas: sumGroup('fru'),
+        lacteos: sumGroup('lac'),
+        grasas: sumGroup('gra'),
+        azucares: sumGroup('azu'),
+      };
+
       const response = await fetch('/api/personalizar-menu', {
         method: 'POST',
         headers: {
@@ -235,11 +276,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           'Authorization': `Bearer ${session.access_token}`
         },
         body: JSON.stringify({
-          patient: p,
-          computed: c,
-          exchanges: p.plan.eq,
+          patient: anonymizedPatient,
+          computed: normalizedComputed,
+          exchanges: normalizedExchanges,
           mealTime: mealName,
-          rissData,
+          rissData: rissData ? { nombre: rissData.nombre || rissData.name || '' } : null,
           customInstructions: aiCustomNotes
         })
       });
@@ -2876,6 +2917,21 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 {authSuccess && (
                   <div className="flex" role="status">
                     <span className="alert-pill ok">{authSuccess}</span>
+                  </div>
+                )}
+
+                {authMode === 'signup' && (
+                  <div>
+                    <label htmlFor="plan-auth-name" className="block text-xs font-semibold text-ink mb-1">Nombre profesional completo</label>
+                    <input
+                      id="plan-auth-name"
+                      type="text"
+                      className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[38px] w-full"
+                      placeholder="Ej. Lic. María González"
+                      value={authFullName}
+                      onChange={e => setAuthFullName(e.target.value)}
+                      required
+                    />
                   </div>
                 )}
 

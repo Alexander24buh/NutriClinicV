@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, RotateCcw, Loader2, AlertTriangle, X } from 'lucide-react';
+import { getAuthSession } from '../lib/supabase.js';
 
 export default function ClinicalTextRewriteField({
   id,
@@ -51,9 +52,17 @@ export default function ClinicalTextRewriteField({
     const snapshotOriginal = currentVal;
 
     try {
+      const session = await getAuthSession();
+      if (!session?.access_token) {
+        throw new Error('Tu sesión ha expirado o no está activa. Inicia sesión para usar la redacción clínica.');
+      }
+
       const res = await fetch('/api/formatear-nota', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`
+        },
         // Privacidad: enviar únicamente el contenido de este campo, sin datos identificativos
         body: JSON.stringify({ texto: trimmed }),
         signal: ctrl.signal

@@ -3,10 +3,10 @@ import {
   Plus, Trash2, Copy, Check as CheckIcon, Sun, Moon, Cloud, CloudOff,
   Download, Upload, Search, AlertTriangle, RefreshCw, X, ExternalLink, Activity,
   FileDown, Printer, CheckCircle2, FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, User,
-  Camera, Loader2, RotateCcw
+  Camera, Loader2, RotateCcw, LogOut
 } from 'lucide-react';
 import {
-  isSupabaseEnvConfigured, getAuthSession, onAuthStateChange, signOutUser,
+  isSupabaseEnvConfigured, getVerifiedSession, onAuthStateChange, signOutUser,
   fetchUserProfile, savePatientToCloud, syncAllPatientsToCloud, fetchAllPatientsFromCloud,
   softDeletePatientInCloud
 } from './lib/supabase.js';
@@ -20,6 +20,7 @@ import GrowthChartsView from './components/GrowthChartsView.jsx';
 import MedicationsSection from './components/MedicationsSection.jsx';
 import ExchangePlanSection from './components/ExchangePlanSection.jsx';
 import ClinicalNoteModal from './components/ClinicalNoteModal.jsx';
+import { getClinicalNotePrefsKey, LEGACY_NOTE_PREFS_KEY } from './lib/clinicalNoteEngine.js';
 import PatientRecommendationsSection from './components/PatientRecommendationsSection.jsx';
 import Nrs2002Card from './components/Nrs2002Card.jsx';
 import GlimCard from './components/GlimCard.jsx';
@@ -29,6 +30,7 @@ import ClinicalTextRewriteField from './components/ClinicalTextRewriteField.jsx'
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
+import PatientFilesSection from './components/PatientFilesSection.jsx';
 import StickyPatientSummary from './components/StickyPatientSummary.jsx';
 import HemogramaSection from './components/HemogramaSection.jsx';
 import {
@@ -786,7 +788,7 @@ function suggestPlan(o) {
 const blankPatient = () => ({
   id: uid(),
   ejemplo: false,
-  gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', responsable: '', orientacion: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
+  gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', titularNota: '', responsable: '', orientacion: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
   antro: {
     peso: '',
     pesoSeco: '',
@@ -802,7 +804,8 @@ const blankPatient = () => ({
     psub: '',
     psup: '',
     pc: '',
-    longitudTipo: 'de_pie'
+    longitudTipo: 'de_pie',
+    metodoEstimacion: ''
   },
   bio: {
     fecha: '',
@@ -1302,7 +1305,7 @@ function SaveStatusBadge({ saveStatus, lastSavedAt, isCloudActive }) {
   if (saveStatus === 'saved_cloud' && isCloudActive) {
     return (
       <span className="pill ok" role="status" title="Sincronizado en este dispositivo y en tu cuenta en la nube">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Nube{lastSavedAt ? ` · ${lastSavedAt}` : ''}
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Nube{lastSavedAt ? <span className="hidden sm:inline"> · {lastSavedAt}</span> : null}
       </span>
     );
   }
@@ -1319,8 +1322,10 @@ function Header({
   theme,
   toggleTheme,
   onOpenAccount,
+  onSignOut,
   isCloudActive,
   accountLabel,
+  accountEmail,
   saveStatus,
   lastSavedAt,
   onOpenNoteModal,
@@ -1385,26 +1390,50 @@ function Header({
             </button>
 
             <button
-              className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[42px] px-3.5 touch-manipulation"
+              className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[44px] xl:min-h-[40px] px-3.5 touch-manipulation"
               onClick={onOpenNoteModal}
               title="Generar nota de atención nutricional hospitalaria editable en Word (.docx)"
+              aria-label="Generar nota nutricional"
             >
               <FileText className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Generar nota</span>
             </button>
 
             <button
-              className={`btn btn-sm min-h-[42px] min-w-[42px] flex items-center justify-center px-3 touch-manipulation ${isCloudActive ? 'border-brand/40 text-brand' : ''}`}
+              className={`btn btn-sm min-h-[44px] min-w-[44px] xl:min-h-[40px] xl:min-w-[40px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 touch-manipulation ${isCloudActive ? 'border-brand/40 text-brand' : ''}`}
               onClick={onOpenAccount}
-              title={isCloudActive ? 'Mi cuenta profesional y sincronización en la nube' : 'Modo local temporal'}
+              title={isCloudActive ? `Mi cuenta profesional (${accountEmail || accountLabel || 'sesión activa'})` : 'Modo local temporal'}
               aria-label="Mi cuenta profesional"
             >
-              {isCloudActive ? <User className="w-4 h-4 text-brand shrink-0" /> : <CloudOff className="w-4 h-4 text-muted shrink-0" />}
+              {isCloudActive ? (
+                accountLabel ? (
+                  <span className="w-6 h-6 rounded-full bg-brand-soft text-brand-dark text-[11px] font-bold flex items-center justify-center shrink-0">
+                    {accountLabel.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || 'NC'}
+                  </span>
+                ) : (
+                  <User className="w-4 h-4 text-brand shrink-0" />
+                )
+              ) : (
+                <CloudOff className="w-4 h-4 text-muted shrink-0" />
+              )}
               <span className="hidden md:inline max-w-36 truncate">{accountLabel || (isCloudActive ? 'Mi cuenta' : 'Modo local')}</span>
             </button>
 
+            {isCloudActive && onSignOut && (
+              <button
+                type="button"
+                className="btn btn-sm hidden sm:inline-flex min-h-[44px] min-w-[44px] xl:min-h-[40px] xl:min-w-[40px] items-center justify-center px-2.5 text-crit hover:bg-crit-soft touch-manipulation"
+                onClick={onSignOut}
+                title="Cerrar sesión"
+                aria-label="Cerrar sesión"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="hidden xl:inline text-xs">Salir</span>
+              </button>
+            )}
+
             <button
-              className="btn btn-sm min-h-[42px] min-w-[42px] flex items-center justify-center px-2.5 touch-manipulation"
+              className="btn btn-sm min-h-[44px] min-w-[44px] xl:min-h-[40px] xl:min-w-[40px] flex items-center justify-center px-2.5 touch-manipulation"
               onClick={toggleTheme}
               title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
               aria-label="Cambiar tema claro / oscuro"
@@ -1432,7 +1461,7 @@ function Header({
   );
 }
 
-function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAccount, isCloudActive }) {
+function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAccount, onSignOut, isCloudActive, accountLabel, accountEmail }) {
   const [search, setSearch] = useState('');
   const fileInputRef = useRef(null);
 
@@ -1460,7 +1489,7 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
           <input
             type="text"
-            className="inp text-sm pl-9 min-h-[42px]"
+            className="inp text-base lg:text-sm pl-9 min-h-[44px] xl:min-h-[40px]"
             placeholder="Buscar por nombre o exp..."
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -1503,10 +1532,10 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
         <div className="pt-4 border-t border-line grid gap-2.5">
           <div className="eyebrow">Copia de seguridad</div>
           <div className="grid grid-cols-2 gap-2">
-            <button className="btn btn-sm text-xs justify-center min-h-[42px]" onClick={onExportJson} title="Descargar todos los pacientes en un archivo JSON">
+            <button className="btn btn-sm text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={onExportJson} title="Descargar todos los pacientes en un archivo JSON">
               <Download className="w-3.5 h-3.5 shrink-0" /> Exportar
             </button>
-            <button className="btn btn-sm text-xs justify-center min-h-[42px]" onClick={() => fileInputRef.current?.click()} title="Importar pacientes desde un archivo JSON">
+            <button className="btn btn-sm text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={() => fileInputRef.current?.click()} title="Importar pacientes desde un archivo JSON">
               <Upload className="w-3.5 h-3.5 shrink-0" /> Importar
             </button>
             <input
@@ -1518,17 +1547,32 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
             />
           </div>
 
-          <button className="btn btn-sm btn-secondary text-xs justify-center min-h-[42px]" onClick={onOpenAccount}>
+          {isCloudActive && (accountLabel || accountEmail) && (
+            <div className="p-2.5 rounded-xl border border-line bg-sunken/70 grid gap-0.5 min-w-0">
+              <div className="text-[11px] text-muted">Sesión activa</div>
+              <div className="text-xs font-semibold text-ink truncate">{accountLabel || 'Profesional'}</div>
+              {accountEmail && <div className="text-[11px] text-muted truncate">{accountEmail}</div>}
+            </div>
+          )}
+
+          <button className="btn btn-sm btn-secondary text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={onOpenAccount}>
             {isCloudActive ? <User className="w-3.5 h-3.5 text-brand shrink-0" /> : <CloudOff className="w-3.5 h-3.5 text-muted shrink-0" />}
             <span>{isCloudActive ? 'Mi cuenta y nube' : 'Modo local'}</span>
           </button>
+
+          {isCloudActive && onSignOut && (
+            <button type="button" className="btn btn-sm btn-danger text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={onSignOut}>
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Cerrar sesión</span>
+            </button>
+          )}
         </div>
       </div>
     </aside>
   );
 }
 
-function TabPaciente({ removeP }) {
+function TabPaciente({ removeP, userId, isCloudActive }) {
   const { p, c, set, upd } = useCtx();
   const [conf, setConf] = useState(false);
   const isFem = p.gen.sexo === 'F';
@@ -1644,18 +1688,21 @@ function TabPaciente({ removeP }) {
             <p className="hint" style={{ marginTop: 0 }}>Se necesita para el peso ideal, las curvas de crecimiento y las ecuaciones de gasto energético.</p>
           </div>
         )}
+        {/* Documentos clínicos privados (Supabase Storage + URLs firmadas) */}
+        <PatientFilesSection patient={p} userId={userId} isCloudActive={isCloudActive} />
+
         <div className="card p-5 grid gap-3">
           <div className="eyebrow">Gestión del expediente</div>
           {!conf ? (
-            <button className="btn btn-danger w-full min-h-[42px]" onClick={() => setConf(true)}>
+            <button className="btn btn-danger w-full min-h-[44px] xl:min-h-[40px]" onClick={() => setConf(true)}>
               <Trash2 className="w-4 h-4 shrink-0" /> Eliminar paciente
             </button>
           ) : (
             <div className="grid gap-3">
               <p className="text-sm text-ink">Se borrarán todos los datos de este paciente. Esta acción no se puede deshacer.</p>
-              <div className="flex flex-wrap gap-2">
-                <button className="btn btn-danger flex-1 min-h-[42px]" onClick={() => { setConf(false); removeP(); }}>Sí, eliminar</button>
-                <button className="btn flex-1 min-h-[42px]" onClick={() => setConf(false)}>Cancelar</button>
+              <div className="flex flex-wrap gap-2.5">
+                <button className="btn flex-1 min-h-[44px] xl:min-h-[40px]" onClick={() => setConf(false)}>Cancelar</button>
+                <button className="btn btn-danger flex-1 min-h-[44px] xl:min-h-[40px]" onClick={() => { setConf(false); removeP(); }}>Sí, eliminar</button>
               </div>
             </div>
           )}
@@ -4480,14 +4527,74 @@ const formatTimeHHMM = () => {
   return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 };
 
+const AUTH_ROUTES = new Set(['/login', '/register', '/forgot-password', '/reset-password']);
+
+function normalizeRoutePath(pathname) {
+  const clean = String(pathname || '/').replace(/\/+$/, '') || '/';
+  return clean;
+}
+
+function readUrlAuthNotice() {
+  if (typeof window === 'undefined') return { isRecoveryUrl: false, urlError: '' };
+  const hashStr = (window.location.hash || '').replace(/^#/, '');
+  const searchStr = (window.location.search || '').replace(/^\?/, '');
+  const hashParams = new URLSearchParams(hashStr);
+  const searchParams = new URLSearchParams(searchStr);
+  const type = hashParams.get('type') || searchParams.get('type') || '';
+  const errCode = hashParams.get('error_code') || searchParams.get('error_code') || '';
+  const errDesc = hashParams.get('error_description') || searchParams.get('error_description') || '';
+  let urlError = '';
+  if (errCode || errDesc) {
+    if (/otp_expired|expired/i.test(`${errCode} ${errDesc}`)) {
+      urlError = 'El enlace de verificación o recuperación ha expirado. Solicita uno nuevo.';
+    } else {
+      urlError = 'El enlace de autenticación no es válido o ya fue utilizado.';
+    }
+  }
+  return {
+    isRecoveryUrl: type === 'recovery' || normalizeRoutePath(window.location.pathname) === '/reset-password',
+    urlError,
+  };
+}
+
 export default function App() {
   const envConfigured = isSupabaseEnvConfigured();
+  const [routePath, setRoutePath] = useState(() =>
+    typeof window !== 'undefined' ? normalizeRoutePath(window.location.pathname) : '/'
+  );
   const [authLoading, setAuthLoading] = useState(envConfigured);
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [recoveryMode, setRecoveryMode] = useState(false);
+  const [authNoticeError, setAuthNoticeError] = useState(() => readUrlAuthNotice().urlError);
+  const [authNoticeInfo, setAuthNoticeInfo] = useState('');
   const [localFallbackMode, setLocalFallbackMode] = useState(!envConfigured);
   const [cloudHydrated, setCloudHydrated] = useState(false);
+
+  const navigateRoute = useCallback((nextPath, { replace = false } = {}) => {
+    const normalized = normalizeRoutePath(nextPath);
+    if (typeof window !== 'undefined') {
+      const current = normalizeRoutePath(window.location.pathname);
+      const hasExtraUrlState = Boolean(window.location.hash || window.location.search);
+      if (current !== normalized || hasExtraUrlState) {
+        if (replace || current === normalized) {
+          window.history.replaceState({}, '', normalized);
+        } else {
+          window.history.pushState({}, '', normalized);
+        }
+      }
+    }
+    setRoutePath(normalized);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      setRoutePath(normalizeRoutePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const [state, setState] = useState(() => (envConfigured ? (() => { const b = blankPatient(); return { patients: [b], activeId: b.id }; })() : loadState()));
   const [tab, setTab] = useState('paciente');
@@ -4513,6 +4620,8 @@ export default function App() {
     return localStorage.getItem(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   });
   const [isAccountOpen, setIsAccountOpen] = useState(false);
+  const [isSignOutConfirmOpen, setIsSignOutConfirmOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
   const [migrationPatients, setMigrationPatients] = useState([]);
   const [isMigrationOpen, setIsMigrationOpen] = useState(false);
@@ -4601,19 +4710,32 @@ export default function App() {
     setCloudHydrated(true);
   }, []);
 
-  // Ciclo de vida de autenticación Supabase (sesión persistente, OAuth Google, Password Recovery y limpieza PHI al salir)
+  // Ciclo de vida de autenticación Supabase (sesión verificada en servidor, OAuth, Password Recovery y Auth Guard)
   useEffect(() => {
     if (!envConfigured) {
       setAuthLoading(false);
       return;
     }
     let mounted = true;
-    getAuthSession().then(initialSession => {
+    const { isRecoveryUrl, urlError } = readUrlAuthNotice();
+    if (urlError) {
+      setAuthNoticeError(urlError);
+    }
+
+    getVerifiedSession().then(({ session: verifiedSession, expired, error: sessError }) => {
       if (!mounted) return;
-      setSession(initialSession);
+      if (expired) {
+        setAuthNoticeError(sessError || 'Tu sesión ha expirado. Por favor inicia sesión nuevamente.');
+      }
+      setSession(verifiedSession);
       setAuthLoading(false);
-      if (initialSession?.user?.id) {
-        hydrateUserAccount(initialSession);
+      if (verifiedSession?.user?.id) {
+        if (isRecoveryUrl) {
+          setRecoveryMode(true);
+          navigateRoute('/reset-password', { replace: true });
+        } else {
+          hydrateUserAccount(verifiedSession);
+        }
       }
     });
 
@@ -4622,6 +4744,8 @@ export default function App() {
       if (event === 'PASSWORD_RECOVERY') {
         setSession(nextSession);
         setRecoveryMode(true);
+        setAuthNoticeError('');
+        navigateRoute('/reset-password', { replace: true });
         return;
       }
       if (event === 'SIGNED_OUT') {
@@ -4629,23 +4753,33 @@ export default function App() {
         hydrationSeqRef.current += 1;
         activeUserIdRef.current = null;
         pendingSyncRef.current = null;
-        // Limpiar caché local de PHI de la cuenta cerrada en equipos compartidos
+        // Limpiar caché local de PHI y preferencias de nota de la cuenta cerrada en equipos compartidos
         if (prevUid) {
           try { localStorage.removeItem(getUserStorageKey(prevUid)); } catch {}
+          try { localStorage.removeItem(getClinicalNotePrefsKey(prevUid)); } catch {}
         }
+        try { localStorage.removeItem(LEGACY_NOTE_PREFS_KEY); } catch {}
         setSession(null);
         setProfile(null);
+        setRecoveryMode(false);
         setCloudHydrated(false);
         setIsAccountOpen(false);
+        setIsNoteModalOpen(false);
         setIsMigrationOpen(false);
         setMigrationPatients([]);
         const empty = blankPatient();
         setState({ patients: [empty], activeId: empty.id });
+        navigateRoute('/login', { replace: true });
         return;
       }
       if (event === 'SIGNED_IN' && nextSession?.user?.id) {
         const changedUser = activeUserIdRef.current !== nextSession.user.id;
         setSession(nextSession);
+        setAuthNoticeError('');
+        if (normalizeRoutePath(window.location.pathname) === '/reset-password') {
+          setRecoveryMode(true);
+          return;
+        }
         if (changedUser) {
           hydrateUserAccount(nextSession);
         }
@@ -4658,7 +4792,27 @@ export default function App() {
       mounted = false;
       subAuth?.unsubscribe?.();
     };
-  }, [envConfigured, hydrateUserAccount]);
+  }, [envConfigured, hydrateUserAccount, navigateRoute]);
+
+  // Auth Guard: protege todas las rutas de la app y redirige a /login si no hay sesión activa
+  useEffect(() => {
+    if (!envConfigured || authLoading || localFallbackMode) return;
+    if (recoveryMode) {
+      if (routePath !== '/reset-password') {
+        navigateRoute('/reset-password', { replace: true });
+      }
+      return;
+    }
+    if (!session) {
+      if (!AUTH_ROUTES.has(routePath)) {
+        navigateRoute('/login', { replace: true });
+      }
+      return;
+    }
+    if (AUTH_ROUTES.has(routePath)) {
+      navigateRoute('/', { replace: true });
+    }
+  }, [envConfigured, authLoading, localFallbackMode, recoveryMode, session, routePath, navigateRoute]);
 
   const toggleSidebar = () => {
     setSidebarVisible(prev => {
@@ -4903,9 +5057,21 @@ export default function App() {
     }
   };
 
+  const requestSignOut = () => {
+    if (signingOut) return;
+    setIsSignOutConfirmOpen(true);
+  };
+
   const handleSignOut = async () => {
-    await flushPendingSync();
-    await signOutUser();
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await flushPendingSync();
+      await signOutUser();
+    } finally {
+      setSigningOut(false);
+      setIsSignOutConfirmOpen(false);
+    }
   };
 
   // Importar respaldo JSON (y sincronizar a la cuenta si hay sesión activa)
@@ -4929,7 +5095,12 @@ export default function App() {
             };
           });
           if (isCloudActive && userId) {
-            await syncAllPatientsToCloud(validPatients, userId);
+            const syncRes = await syncAllPatientsToCloud(validPatients, userId);
+            if (!syncRes.success) {
+              setSaveStatus('error');
+              alert(`Se cargaron ${validPatients.length} paciente(s) localmente, pero falló la sincronización en la nube: ${syncRes.error || 'intenta sincronizar desde Mi cuenta.'}`);
+              return;
+            }
           }
           alert(`¡Respaldo importado exitosamente con ${validPatients.length} pacientes!`);
         } else {
@@ -4950,6 +5121,8 @@ export default function App() {
       ? session.user.user_metadata.full_name.split(' ').slice(0, 2).join(' ')
       : session?.user?.email?.split('@')[0] || '';
 
+  const accountEmail = session?.user?.email || profile?.email || '';
+
   // Pantalla de carga inicial de sesión
   if (authLoading) {
     return (
@@ -4965,16 +5138,29 @@ export default function App() {
     );
   }
 
-  // Modo recuperación de contraseña tras hacer clic en el enlace del correo
-  if (envConfigured && recoveryMode) {
+  // Modo recuperación de contraseña (/reset-password)
+  if (envConfigured && (recoveryMode || routePath === '/reset-password')) {
     return (
       <AuthScreen
         initialMode="recovery"
+        routePath="/reset-password"
+        onNavigate={path => {
+          setRecoveryMode(false);
+          setAuthNoticeError('');
+          setAuthNoticeInfo('');
+          navigateRoute(path);
+        }}
+        initialError={authNoticeError}
+        initialInfo={authNoticeInfo}
+        hasRecoverySession={Boolean(session?.user?.id)}
         isEnvConfigured={true}
         theme={theme}
         toggleTheme={toggleTheme}
         onPasswordUpdated={() => {
           setRecoveryMode(false);
+          setAuthNoticeError('');
+          setAuthNoticeInfo('');
+          navigateRoute('/', { replace: true });
           if (session?.user?.id) {
             hydrateUserAccount(session);
           }
@@ -4983,11 +5169,20 @@ export default function App() {
     );
   }
 
-  // Pantalla de autenticación obligatoria en modo SaaS (cuando Supabase está configurado en el entorno)
+  // Auth Guard: cualquier usuario no autenticado ve /login, /register o /forgot-password
   if (envConfigured && !session && !localFallbackMode) {
+    const safeAuthPath = AUTH_ROUTES.has(routePath) ? routePath : '/login';
     return (
       <AuthScreen
         initialMode="login"
+        routePath={safeAuthPath}
+        onNavigate={path => {
+          setAuthNoticeError('');
+          setAuthNoticeInfo('');
+          navigateRoute(path);
+        }}
+        initialError={authNoticeError}
+        initialInfo={authNoticeInfo}
         isEnvConfigured={true}
         theme={theme}
         toggleTheme={toggleTheme}
@@ -5018,8 +5213,10 @@ export default function App() {
         theme={theme}
         toggleTheme={toggleTheme}
         onOpenAccount={() => isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false)}
+        onSignOut={isCloudActive ? requestSignOut : null}
         isCloudActive={isCloudActive}
         accountLabel={accountLabel}
+        accountEmail={accountEmail}
         saveStatus={saveStatus}
         lastSavedAt={lastSavedAt}
         onOpenNoteModal={() => setIsNoteModalOpen(true)}
@@ -5048,7 +5245,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              className="btn btn-sm btn-secondary shrink-0 min-h-[42px] px-3.5 font-semibold"
+              className="btn btn-sm btn-secondary shrink-0 min-h-[44px] px-3.5 font-semibold"
               onClick={() => setMobileSidebarOpen(v => !v)}
             >
               {mobileSidebarOpen ? 'Ocultar lista ▲' : 'Cambiar paciente ▾'}
@@ -5063,7 +5260,10 @@ export default function App() {
                 onExportJson={handleExportJson}
                 onImportJson={handleImportJson}
                 onOpenAccount={() => { setMobileSidebarOpen(false); isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false); }}
+                onSignOut={isCloudActive ? () => { setMobileSidebarOpen(false); requestSignOut(); } : null}
                 isCloudActive={isCloudActive}
+                accountLabel={accountLabel}
+                accountEmail={accountEmail}
               />
             </div>
           )}
@@ -5079,7 +5279,10 @@ export default function App() {
               onExportJson={handleExportJson}
               onImportJson={handleImportJson}
               onOpenAccount={() => isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false)}
+              onSignOut={isCloudActive ? requestSignOut : null}
               isCloudActive={isCloudActive}
+              accountLabel={accountLabel}
+              accountEmail={accountEmail}
             />
           </div>
         )}
@@ -5104,7 +5307,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {tab === 'paciente' && <TabPaciente removeP={removeP} />}
+          {tab === 'paciente' && <TabPaciente removeP={removeP} userId={userId} isCloudActive={isCloudActive} />}
           {tab === 'valoracion' && <TabValoracion sub={sub} setSub={setSub} />}
           {tab === 'req' && <TabReq />}
           {tab === 'pes' && <TabPES />}
@@ -5143,7 +5346,57 @@ export default function App() {
         c={c}
         set={set}
         upd={upd}
+        userId={session?.user?.id || null}
       />
+
+      {isSignOutConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="signout-dialog-title"
+          onClick={e => { if (e.target === e.currentTarget && !signingOut) setIsSignOutConfirmOpen(false); }}
+        >
+          <div className="card max-w-sm w-full p-5 sm:p-6 shadow-2xl grid gap-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 id="signout-dialog-title" className="h3 mb-1">¿Cerrar sesión?</h3>
+                <p className="text-xs text-muted leading-relaxed">
+                  Se sincronizarán tus cambios pendientes y se limpiará la caché local de este navegador por privacidad.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm min-h-[44px] min-w-[44px] xl:min-h-[36px] xl:min-w-[36px] shrink-0"
+                disabled={signingOut}
+                onClick={() => setIsSignOutConfirmOpen(false)}
+                aria-label="Cancelar cierre de sesión"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                className="btn flex-1 min-h-[44px] xl:min-h-[40px]"
+                disabled={signingOut}
+                onClick={() => setIsSignOutConfirmOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger flex-1 min-h-[44px] xl:min-h-[40px]"
+                disabled={signingOut}
+                onClick={handleSignOut}
+              >
+                {signingOut ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <LogOut className="w-4 h-4 shrink-0" />}
+                <span>{signingOut ? 'Cerrando...' : 'Sí, cerrar sesión'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Ctx.Provider>
   );
 }

@@ -1,9 +1,4 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { getServerEnv as getEnv, isSameOriginAllowed, requireAuthenticatedUser } from './_auth.js';
 
 // Configuración de función serverless en Vercel (compatible con techo de 4.5 MB de request body)
 export const config = {
@@ -84,17 +79,17 @@ function getClientIp(req) {
   return req.socket?.remoteAddress || 'unknown';
 }
 
-function checkRateLimit(req) {
-  const ip = getClientIp(req);
+function checkRateLimit(req, userId = '') {
+  const key = userId ? `u:${userId}` : `ip:${getClientIp(req)}`;
   const now = Date.now();
-  const prev = rateBuckets.get(ip) || [];
+  const prev = rateBuckets.get(key) || [];
   const recent = prev.filter(ts => now - ts < RATE_LIMIT_WINDOW_MS);
   if (recent.length >= RATE_LIMIT_MAX_REQ) {
-    rateBuckets.set(ip, recent);
+    rateBuckets.set(key, recent);
     return false;
   }
   recent.push(now);
-  rateBuckets.set(ip, recent);
+  rateBuckets.set(key, recent);
   if (rateBuckets.size > 500) {
     for (const [k, v] of rateBuckets) {
       if (v.length === 0 || now - v[v.length - 1] >= RATE_LIMIT_WINDOW_MS) {
@@ -103,71 +98,6 @@ function checkRateLimit(req) {
     }
   }
   return true;
-}
-
-function isSameOriginAllowed(req) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'];
-  const origin = req.headers['origin'];
-  const referer = req.headers['referer'];
-  const isProdVercel = process.env.VERCEL === '1';
-
-  const checkUrlMatchesHost = (urlStr) => {
-    if (!urlStr || !host) return false;
-    try {
-      return new URL(urlStr).host.toLowerCase() === String(host).toLowerCase();
-    } catch {
-      return false;
-    }
-  };
-
-  if (origin) {
-    return checkUrlMatchesHost(origin);
-  }
-  if (referer) {
-    return checkUrlMatchesHost(referer);
-  }
-  // En producción Vercel, exigir Origin o Referer del mismo dominio en POST
-  if (isProdVercel) {
-    return false;
-  }
-  return true;
-}
-
-function getEnv(key, fallback = '') {
-  if (process.env[key] && String(process.env[key]).trim()) {
-    return String(process.env[key]).trim();
-  }
-  for (const [envKey, envVal] of Object.entries(process.env)) {
-    if (envKey.trim() === key && envVal && String(envVal).trim()) {
-      return String(envVal).trim();
-    }
-  }
-  const candidatePaths = [
-    path.resolve(process.cwd(), '.env.local'),
-    path.resolve(__dirname, '..', '.env.local')
-  ];
-  for (const envPath of candidatePaths) {
-    try {
-      if (fs.existsSync(envPath)) {
-        const content = fs.readFileSync(envPath, 'utf8').replace(/^\uFEFF/, '');
-        const lines = content.split(/\r?\n/);
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith('#')) continue;
-          const eqIdx = trimmed.indexOf('=');
-          if (eqIdx === -1) continue;
-          const k = trimmed.slice(0, eqIdx).trim();
-          if (k === key) {
-            const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '').trim();
-            if (val) return val;
-          }
-        }
-      }
-    } catch {
-      // ignorar error de lectura local
-    }
-  }
-  return fallback;
 }
 
 function sendJson(res, statusCode, data) {
@@ -577,7 +507,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     return res.end();
   }
 
@@ -590,7 +520,13 @@ export default async function handler(req, res) {
     return sendJson(res, 403, { error: 'Origen no permitido para este servicio.' });
   }
 
-  if (!checkRateLimit(req)) {
+  // Validación estricta del JWT de Supabase en el servidor (nunca confiar en user_id del body)
+  const auth = await requireAuthenticatedUser(req);
+  if (!auth.ok) {
+    return sendJson(res, auth.status, { error: auth.error });
+  }
+
+  if (!checkRateLimit(req, auth.user.id)) {
     return sendJson(res, 429, {
       error: 'Demasiados escaneos seguidos. Espere un momento antes de intentar de nuevo.'
     });
