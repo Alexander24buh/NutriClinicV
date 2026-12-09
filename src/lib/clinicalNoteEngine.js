@@ -1,5 +1,6 @@
 // Motor de Redacción y Generación de Notas de Atención Nutricional Hospitalaria
-// Estructura clínica hospitalaria con población dinámica desde los datos registrados del paciente.
+// Población 100 % dinámica desde el estado actual del paciente, con renderizado condicional estricto
+// y limpieza de prefijos duplicados.
 
 import {
   Document,
@@ -9,20 +10,149 @@ import {
 } from 'docx';
 import {
   HEMOGRAMA_PATHOLOGIC_RANGELESS_KEYS,
+  evaluateHemograma,
   formatHemogramaUnitAscii,
   parseHemogramaNum
 } from '../data/hemogramaDatabase.js';
 import { RISS_DIETS } from '../data/rissDatabase.js';
+import { classifyIMC } from '../utils/clinicalCalculations.js';
 
-const num = v => {
-  if (v === null || v === undefined || v === '') return null;
-  const n = parseFloat(String(v).replace(',', '.'));
+export const DEFAULT_TITULAR_NOTA = 'Licda. Diana Cortez';
+export const DEFAULT_AUTHOR_NAME = 'Victor Rosales';
+
+export function getDefaultOrientacion(sexo) {
+  return sexo === 'F' ? 'orientada, colaboradora' : 'orientado, colaborador';
+}
+
+export function getOrientacionPresets(sexo, { isInfantUnder2 = false } = {}) {
+  const isFem = sexo === 'F';
+  if (isInfantUnder2) {
+    return isFem
+      ? [
+          { label: 'Activa, reactiva (indirecta)', value: 'activa, reactiva, anamnesis indirecta con madre/cuidador' },
+          { label: 'Irritable (indirecta)', value: 'irritable, anamnesis indirecta con madre/cuidador' },
+          { label: 'Somnolienta (indirecta)', value: 'somnolienta, anamnesis indirecta con madre/cuidador' },
+          { label: 'Decaída / hipoactiva', value: 'decaída, hipoactiva, anamnesis indirecta con madre/cuidador' }
+        ]
+      : [
+          { label: 'Activo, reactivo (indirecta)', value: 'activo, reactivo, anamnesis indirecta con madre/cuidador' },
+          { label: 'Irritable (indirecta)', value: 'irritable, anamnesis indirecta con madre/cuidador' },
+          { label: 'Somnoliento (indirecta)', value: 'somnoliento, anamnesis indirecta con madre/cuidador' },
+          { label: 'Decaído / hipoactivo', value: 'decaído, hipoactivo, anamnesis indirecta con madre/cuidador' }
+        ];
+  }
+  return isFem
+    ? [
+        { label: 'Orientada, colaboradora', value: 'orientada, colaboradora' },
+        { label: 'Poco colaboradora (ind.)', value: 'poco colaboradora, anamnesis indirecta' },
+        { label: 'Somnolienta (indirecta)', value: 'somnolienta, anamnesis indirecta' },
+        { label: 'No verbal (indirecta)', value: 'no verbal, anamnesis indirecta' }
+      ]
+    : [
+        { label: 'Orientado, colaborador', value: 'orientado, colaborador' },
+        { label: 'Poco colaborador (ind.)', value: 'poco colaborador, anamnesis indirecta' },
+        { label: 'Somnoliento (indirecta)', value: 'somnoliento, anamnesis indirecta' },
+        { label: 'No verbal (indirecta)', value: 'no verbal, anamnesis indirecta' }
+      ];
+}
+
+const INCOMPATIBLE_OBS_RE = /\b(sedad[oa]|sedoanalgesi[aá]|intubad[oa]|ventilaci[oó]n\s+mec[aá]nica|vmi?\b|comatos[oa]|coma|estuporos[oa]|inconsciente|somnolient[oa]|let[aá]rgic[oa]|obnubilad[oa]|desorientad[oa]|confus[oa]|delirium|agitad[oa]|no\s+colabora(?:dor[a]?)?|poco\s+colabora(?:dor[a]?)?|no\s+verbal|af[aá]sic[oa]|mutismo|anamnesis\s+indirecta|no\s+responde)\b/i;
+const CRITICAL_DX_RE = /\b(coma|comatos[oa]|estado\s+vegetativo|sedaci[oó]n|sedoanalgesi[aá]|ventilaci[oó]n\s+mec[aá]nica|intubaci[oó]n\s+orotraqueal|encefalopat[ií]a\s+(?:hep[aá]tica\s+grado\s+(?:iii|iv|3|4)|hip[oó]xic[oa]|severa))\b/i;
+const ICU_SERVICE_RE = /\b(uci[anp]?|cuidados\s+intensivos|terapia\s+intensiva|unidad\s+de\s+cuidados\s+cr[ií]ticos)\b/i;
+const GENERIC_NORMAL_CLIN_RE = /^(?:normal(?:es)?|ningun[oa]?|ning[uú]n|sin\s+(?:alteraciones|hallazgos|particularidades)|s\/p|n\/a|no\s+aplica)$/i;
+
+export function hasContraindicatedDefaultOrientacion({ observacionEntrevista = '', dx = '', servicio = '' } = {}) {
+  const obs = typeof observacionEntrevista === 'string' ? observacionEntrevista : '';
+  const dxStr = typeof dx === 'string' ? dx : '';
+  const servStr = typeof servicio === 'string' ? servicio : '';
+  return Boolean(
+    INCOMPATIBLE_OBS_RE.test(obs) ||
+    CRITICAL_DX_RE.test(dxStr) ||
+    ICU_SERVICE_RE.test(servStr)
+  );
+}
+
+const ownGet = (map, key) => (
+  map && typeof key === 'string' && Object.hasOwn(map, key) ? map[key] : undefined
+);
+
+const isPlainObject = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
+
+const PATOL_NOTE_LABELS = {
+  dm2: 'diabetes mellitus tipo 2',
+  dm1: 'diabetes mellitus tipo 1',
+  hta: 'hipertensión arterial',
+  dislipidemia: 'dislipidemia',
+  obesidad: 'obesidad',
+  erc: 'enfermedad renal crónica',
+  hepato: 'hepatopatía',
+  icc: 'insuficiencia cardíaca',
+  epoc: 'EPOC',
+  cancer: 'cáncer',
+  gastro: 'gastritis / enfermedad ácido-péptica',
+  celiaca: 'enfermedad celíaca',
+  tiroides: 'enfermedad tiroidea',
+  vih: 'VIH / inmunosupresión',
+  ecv: 'enfermedad cardiovascular'
+};
+
+const EDEMA_NOTE_LABELS = {
+  '+': 'edema leve (+)',
+  '++': 'edema moderado (++)',
+  '+++': 'edema severo (+++)',
+  leve: 'edema leve',
+  moderado: 'edema moderado',
+  severo: 'edema severo'
+};
+
+const safeText = (v) => (typeof v === 'string' ? v.trim() : '');
+const safeTextOrNum = (v) => {
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  return '';
+};
+
+const DECIMAL_NUM_RE = /^[+-]?\d+(?:\.\d+)?$/;
+const UNSIGNED_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
+const num = (v) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const cleaned = v.trim().replace(',', '.');
+  if (!cleaned || !DECIMAL_NUM_RE.test(cleaned)) return null;
+  const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
 };
-const f0 = n => n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString('en-US');
-const f1 = n => n == null || !Number.isFinite(n) ? '—' : n.toFixed(1);
-const f2 = n => n == null || !Number.isFinite(n) ? '—' : n.toFixed(2);
-const fs = n => n == null || !Number.isFinite(n) ? '—' : (n > 0.049 ? '+' : n < -0.049 ? '-' : '') + Math.abs(n).toFixed(1);
+
+const parseValidLabValue = (v) => {
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || v < 0) return null;
+    return { numeric: v, display: String(v) };
+  }
+  if (typeof v !== 'string') return null;
+  const raw = v.trim();
+  if (!raw) return null;
+  const normalized = raw.replace(',', '.');
+  if (!UNSIGNED_DECIMAL_RE.test(normalized)) return null;
+  const n = Number(normalized);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return { numeric: n, display: normalized };
+};
+
+const cleanPositiveDisplay = (v) => {
+  const n = num(v);
+  if (n == null || n <= 0) return null;
+  if (typeof v === 'string') {
+    const normalized = v.trim().replace(',', '.');
+    if (UNSIGNED_DECIMAL_RE.test(normalized)) return normalized;
+  }
+  return String(n);
+};
+
+const finiteNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const f0 = (n) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n).toLocaleString('en-US') : null);
+const f1 = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(1) : null);
+const f2 = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(2) : null);
 
 // Clave de preferencias de nota aislada por cuenta de usuario (segura en equipos compartidos)
 export const LEGACY_NOTE_PREFS_KEY = 'nutriclinica_note_prefs_v1';
@@ -31,9 +161,27 @@ export function getClinicalNotePrefsKey(userId) {
   return `nutriclinica_note_prefs_v1_${safeId}`;
 }
 
-// Elimina caracteres de control ASCII inválidos en XML 1.0 antes de insertar texto en .docx
+// Elimina caracteres de control, no-caracteres (\uFFFE/\uFFFF) y surrogates UTF-16 huérfanos
+// inválidos en XML 1.0 antes de insertar texto en .docx (conservando pares válidos como emojis)
 export function sanitizeXmlText(str) {
-  return String(str ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+  const raw = String(str ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]/g, '');
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDBFF) {
+      const next = i + 1 < raw.length ? raw.charCodeAt(i + 1) : 0;
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        out += raw[i] + raw[i + 1];
+        i++;
+      }
+      // Surrogate alto huérfano: omitir
+    } else if (code >= 0xDC00 && code <= 0xDFFF) {
+      // Surrogate bajo huérfano: omitir
+    } else {
+      out += raw[i];
+    }
+  }
+  return out;
 }
 
 // Fecha local YYYY-MM-DD sin desfase UTC
@@ -76,10 +224,11 @@ const ANTRO_PRESET_MAP = Object.fromEntries(
 
 const RISS_DIET_MAP = Object.fromEntries(RISS_DIETS.map(d => [d.id, d.name]));
 
-// Formatea YYYY-MM-DD a DD/MM/YY (formato clínico hospitalario) sin desfase de zona horaria
+// Formatea YYYY-MM-DD o DD/MM/YYYY a DD/MM/AA sin desfase de zona horaria
 export function formatDateShortES(isoDate) {
   if (!isoDate || typeof isoDate !== 'string') return '';
   const trimmed = isoDate.trim();
+  if (!trimmed) return '';
   const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoMatch) {
     return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1].slice(-2)}`;
@@ -87,6 +236,10 @@ export function formatDateShortES(isoDate) {
   const dmyMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (dmyMatch) {
     return `${dmyMatch[1]}/${dmyMatch[2]}/${dmyMatch[3].slice(-2)}`;
+  }
+  const shortMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{2})$/);
+  if (shortMatch) {
+    return trimmed;
   }
   return trimmed;
 }
@@ -99,68 +252,6 @@ function formatDateES(isoDate) {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
-// Acrónimos médicos que deben preservarse en formato clínico oficial al normalizar diagnósticos
-const MEDICAL_ACRONYMS = {
-  dm: 'DM', dm1: 'DM1', dm2: 'DM2', hta: 'HTA', erc: 'ERC', epoc: 'EPOC',
-  vih: 'VIH', sida: 'SIDA', acv: 'ACV', evc: 'EVC', iam: 'IAM', icc: 'ICC',
-  tce: 'TCE', imc: 'IMC', tfg: 'TFG', ira: 'IRA', irc: 'IRC', itu: 'ITU',
-  ivu: 'IVU', uci: 'UCI', ucia: 'UCIA', ucin: 'UCIN', les: 'LES', tb: 'TB',
-  tbc: 'TBC', erge: 'ERGE', sii: 'SII', eii: 'EII', tea: 'TEA', sop: 'SOP',
-  tvp: 'TVP', tep: 'TEP', sca: 'SCA', fa: 'FA', bav: 'BAV', saos: 'SAOS',
-  pcr: 'PCR', tgo: 'TGO', tgp: 'TGP', ggt: 'GGT', cpk: 'CPK', ldh: 'LDH',
-  ldl: 'LDL', hdl: 'HDL', vldl: 'VLDL', tsh: 'TSH', t3: 'T3', t4: 'T4',
-  vhb: 'VHB', vhc: 'VHC', 'covid-19': 'COVID-19', 'sars-cov-2': 'SARS-CoV-2',
-  glim: 'GLIM', 'nrs-2002': 'NRS-2002', mna: 'MNA', 'mna-sf': 'MNA-SF', riiss: 'RIISS', oms: 'OMS', ops: 'OPS',
-  minsal: 'MINSAL', ada: 'ADA', kdoqi: 'KDOQI', aspen: 'ASPEN', espen: 'ESPEN',
-  deih: 'DEIH', hba1c: 'HbA1c', nac: 'NAC', g1: 'G1', g2: 'G2', g3a: 'G3a',
-  g3b: 'G3b', g4: 'G4', g5: 'G5'
-};
-
-const ROMAN_NUMERALS = new Set(['i', 'ii', 'iii', 'iv', 'v', 'vi']);
-const ROMAN_CONTEXT = new Set(['grado', 'estadio', 'tipo', 'clase', 'etapa', 'nivel', 'estadio:', 'grado:', 'tipo:']);
-
-function normalizeDiagnosisItem(raw) {
-  const cleaned = String(raw || '')
-    .replace(/^[\s\-•*·]+/, '')
-    .replace(/^(?:p\s*)?\d+(?:[\)\-:]|\.(?!\d))\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .replace(/[.;,\s]+$/, '')
-    .trim();
-  if (!cleaned) return '';
-
-  // Detectar si el texto viene en MAYÚSCULAS o con mayúsculas desordenadas
-  const letters = cleaned.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g, '');
-  const upperCount = (letters.match(/[A-ZÁÉÍÓÚÜÑ]/g) || []).length;
-  const isAllOrMostlyCaps = letters.length >= 3 && (upperCount / letters.length) >= 0.65;
-  const hasWeirdMixedCaps = /[a-záéíóúüñ][A-ZÁÉÍÓÚÜÑ]/.test(cleaned) && !/HbA1c|pH|mEq|dL/i.test(cleaned);
-
-  if (!isAllOrMostlyCaps && !hasWeirdMixedCaps) {
-    return cleaned;
-  }
-
-  const formatSubToken = (sub, prevWord) => {
-    const match = sub.match(/^([^a-záéíóúüñ0-9]*)([a-záéíóúüñ0-9-]+)([^a-záéíóúüñ0-9]*)$/i);
-    if (!match) return sub;
-    const [, pre, core, post] = match;
-    if (MEDICAL_ACRONYMS[core]) {
-      return `${pre}${MEDICAL_ACRONYMS[core]}${post}`;
-    }
-    if (ROMAN_NUMERALS.has(core) && ROMAN_CONTEXT.has(prevWord)) {
-      return `${pre}${core.toUpperCase()}${post}`;
-    }
-    return `${pre}${core}${post}`;
-  };
-
-  const tokens = cleaned.toLowerCase().split(' ');
-  return tokens.map((tok, idx) => {
-    const prevWord = idx > 0 ? tokens[idx - 1].replace(/[^a-záéíóúüñ:]/g, '') : '';
-    if (tok.includes('/')) {
-      return tok.split('/').map((part, pIdx) => formatSubToken(part, pIdx === 0 ? prevWord : '')).join('/');
-    }
-    return formatSubToken(tok, prevWord);
-  }).join(' ');
-}
-
 function joinSpanishList(items) {
   if (items.length === 0) return '';
   if (items.length === 1) return items[0];
@@ -169,46 +260,37 @@ function joinSpanishList(items) {
   return items.slice(0, -1).join(', ') + conj + last;
 }
 
-// Normaliza y enumera los diagnósticos médicos en formato hospitalario: p1. ..., p2. ..., p3. ...
-// Preserva el orden clínico prioritario introducido por el profesional (p1 = diagnóstico principal).
-export function formatMedicalDiagnosis(rawDx, options = {}) {
-  const { isEmbarazada = false, semGestacional = '' } = options || {};
+// Limpia el texto de diagnóstico médico ingresado (p1., p2., etc.) tal cual sin alterar su contenido
+// ni mezclar estado mental o motivo de ingreso.
+export function formatMedicalDiagnosis(rawDx) {
+  let cleaned = String(rawDx ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.trim().replace(/^[•*·\-]+\s*/, ''))
+    .filter(Boolean)
+    .join(', ');
 
-  const preSplit = String(rawDx || '')
-    .replace(/\s+(?=[pP]\s*\d+\s*[\.\):\-])/g, '\n');
+  // Evitar duplicación del prefijo "diagnóstico médico de ..."
+  let prev;
+  do {
+    prev = cleaned;
+    cleaned = cleaned.replace(/^(?:con\s+)?diagn[oó]sticos?\s*(?:m[eé]dicos?\s*)?(?:de\s+|:\s*)/i, '').trim();
+  } while (cleaned !== prev);
 
-  const parts = preSplit
-    .split(/[\n;+|•]+|,(?!\d)/)
-    .map(normalizeDiagnosisItem)
-    .filter(Boolean);
+  cleaned = cleaned
+    .replace(/\s+/g, ' ')
+    .replace(/,\s*,+/g, ', ')
+    .replace(/[.;,\s]+$/, '')
+    .trim();
 
-  // Deduplicar preservando el orden clínico original
-  const seen = new Set();
-  const unique = [];
-  for (const item of parts) {
-    const key = item.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      unique.push(item);
-    }
-  }
-
-  if (isEmbarazada && semGestacional) {
-    const hasEmbarazo = unique.some(item => /embaraz|gestaci/i.test(item));
-    if (!hasEmbarazo) {
-      unique.unshift(`Embarazo de ${String(semGestacional).trim()} semanas`);
-    }
-  }
-
-  if (unique.length === 0) return '';
-
-  return unique.map((item, idx) => `p${idx + 1}. ${item}`).join(', ');
+  return cleaned;
 }
 
 function buildNotaTitularPrefix(rawTitular) {
-  const titular = String(rawTitular || '').trim() || 'Licda. Diana Cortez';
-  if (/^nota\s+de\b/i.test(titular)) {
-    return titular;
+  let titular = String(rawTitular || '').trim() || DEFAULT_TITULAR_NOTA;
+  titular = titular.replace(/^(?:nota\s+de(?:\s+(?:la|el))?\s+){2,}/i, 'Nota de ');
+  if (/^nota\s+de(?:l)?\b/i.test(titular)) {
+    return titular.replace(/\s+/g, ' ').trim();
   }
   if (/^(licda\.?|dra\.?|ing\.?\s+f|nut\.?\s+f|enf\.?)/i.test(titular)) {
     return `Nota de la ${titular}`;
@@ -219,6 +301,137 @@ function buildNotaTitularPrefix(rawTitular) {
   return `Nota de ${titular}`;
 }
 
+function cleanAuthorName(rawAuthor) {
+  let text = String(rawAuthor ?? '').trim();
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(/^hecho\s+por\s*:?\s*/i, '').trim();
+  } while (text !== prev);
+  return text;
+}
+
+function buildBedOrIdentifier({ servicio, cama, expediente }) {
+  const cleanServicio = String(servicio ?? '').trim().replace(/\s+/g, ' ');
+
+  let cleanCama = String(cama ?? '').trim();
+  cleanCama = cleanCama.replace(/^(?:no\.?\s*|n[uú]mero\s*(?:de\s*)?)?cama\s*[:#\-]?\s*/i, '').replace(/^#+\s*/, '').trim();
+
+  let cleanExp = String(expediente ?? '').trim();
+  cleanExp = cleanExp.replace(/^(?:exp(?:ediente)?\.?|reg(?:istro)?\.?|no\.?)\s*[:#\-]?\s*/i, '').replace(/^#+\s*/, '').trim();
+
+  const parts = [];
+  if (cleanServicio) parts.push(cleanServicio);
+  if (cleanCama) parts.push(`Cama ${cleanCama}`);
+  if (cleanExp) parts.push(`#${cleanExp}`);
+
+  return parts.length > 0 ? parts.join(' · ') : '–';
+}
+
+// Limpia prefijos repetidos como "Paciente", "El paciente", "La paciente" al inicio de un fragmento
+export function stripLeadingPaciente(raw) {
+  let text = String(raw ?? '').trim();
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(/^(?:(?:el|la)\s+)?pacientes?\b[\s,.:;\-]*/i, '').trim();
+  } while (text !== prev);
+  return text;
+}
+
+// Limpia prefijos repetidos al concatenar notas de anamnesis alimentaria
+function stripLeadingAnamnesisPrefix(raw) {
+  let text = String(raw ?? '').trim();
+  let prev;
+  do {
+    prev = text;
+    text = stripLeadingPaciente(text);
+    text = text.replace(
+      /^(?:en\s+la\s+anamnesis(?:\s+alimentaria)?\s*[,;:]?\s*)?(?:se\s+)?(?:refiere|reporta|manifiesta|indica)\b[\s,:;\-]*/i,
+      ''
+    ).trim();
+  } while (text !== prev);
+  return text;
+}
+
+// Limpia prefijos repetidos al concatenar observaciones de la entrevista clínica
+function stripLeadingObservacionPrefix(raw) {
+  let text = String(raw ?? '').replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(/^durante\s+la\s+entrevista\b[\s,:;\-]*/i, '').trim();
+    text = stripLeadingPaciente(text);
+    text = text.replace(/^se\s+observa(?:n)?\b[\s,:;\-]*/i, '').trim();
+  } while (text !== prev);
+  return text;
+}
+
+function normalizeSentenceSpacing(paragraph) {
+  let clean = String(paragraph ?? '')
+    .replace(/\r?\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .replace(/,\s*\./g, '.')
+    .replace(/\.{2,}/g, '.')
+    .trim();
+  if (!clean) return '';
+  return /[.!?]$/.test(clean) ? clean : `${clean}.`;
+}
+
+function lowerFirstIfNotAcronym(str) {
+  if (!str) return '';
+  if (/^[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ]/.test(str)) {
+    return str.charAt(0).toLowerCase() + str.slice(1);
+  }
+  return str;
+}
+
+function capitalizeFirst(str) {
+  if (!str) return '';
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+// Garantiza que la palabra "Paciente" aparezca únicamente una vez al inicio del párrafo narrativo
+// sin dejar preposiciones huérfanas ("hija del paciente" -> "hija").
+function ensureSingleLeadingPaciente(paragraph) {
+  let clean = String(paragraph ?? '')
+    .replace(/\r?\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+
+  let body = stripLeadingPaciente(clean);
+  if (!body) return '';
+
+  // Después de punto y seguido: ". Paciente niega..." -> ". Niega..."
+  body = body.replace(
+    /([.;]\s+)(?:(?:el|la)\s+)?pacientes?\b[\s,:-]*([a-záéíóúüñA-ZÁÉÍÓÚÜÑ])/gi,
+    (_, sep, nextChar) => `${sep}${nextChar.toUpperCase()}`
+  );
+  // Después de coma o conector: ", paciente refiere..." -> ", refiere..."
+  body = body.replace(
+    /(,\s+|;\s+)(?:(?:el|la)\s+)?pacientes?\b[\s,:-]*/gi,
+    '$1'
+  );
+  // Cualquier repetición residual de "paciente" (incluyendo "del paciente", "de la paciente", "al paciente")
+  body = body.replace(/(?:\b(?:del|de\s+la|al|el|la)\s+)?\bpacientes?\b[\s,]*/gi, '');
+
+  body = body
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .replace(/,\s*\./g, '.')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[,.;:\s]+/, '')
+    .trim();
+
+  if (!body) return '';
+
+  const firstNormalized = lowerFirstIfNotAcronym(body);
+  const combined = `Paciente ${firstNormalized}`;
+  return /[.!?]$/.test(combined) ? combined : `${combined}.`;
+}
+
 function normalizeDietWord(str) {
   return String(str || '')
     .replace(/hiperprotéica/gi, 'hiperproteica')
@@ -226,34 +439,98 @@ function normalizeDietWord(str) {
     .trim();
 }
 
+const SECONDARY_DIET_FALLBACK_NAMES = {
+  hipocalorica: 'hipocalórica',
+  hipercalorica: 'hipercalórica',
+  baja_cho: 'baja en carbohidratos simples',
+  alta_cho: 'alta en carbohidratos',
+  hipoproteica: 'hipoproteica',
+  hiperproteica: 'hiperproteica',
+  hiposodica_leve: 'hiposódica leve',
+  hiposodica_moderada: 'hiposódica moderada',
+  hiposodica_estricta: 'hiposódica estricta',
+  baja_grasa: 'baja en grasa',
+  baja_potasio: 'baja en potasio',
+  baja_fosforo: 'baja en fósforo',
+  alta_fibra: 'alta en fibra',
+  baja_fibra: 'baja en fibra',
+  sin_gluten: 'libre de gluten'
+};
+
 function formatSecondaryDietAdjective(id) {
-  const fallbackNames = {
-    hipocalorica: 'hipocalórica',
-    hipercalorica: 'hipercalórica',
-    baja_cho: 'baja en carbohidratos simples',
-    alta_cho: 'alta en carbohidratos',
-    hipoproteica: 'hipoproteica',
-    hiperproteica: 'hiperproteica',
-    hiposodica_leve: 'hiposódica leve',
-    hiposodica_moderada: 'hiposódica moderada',
-    hiposodica_estricta: 'hiposódica estricta',
-    baja_grasa: 'baja en grasa',
-    baja_potasio: 'baja en potasio',
-    baja_fosforo: 'baja en fósforo',
-    alta_fibra: 'alta en fibra',
-    baja_fibra: 'baja en fibra',
-    sin_gluten: 'libre de gluten'
-  };
-  if (fallbackNames[id]) return fallbackNames[id];
-  const rawName = RISS_DIET_MAP[id] || id;
-  return normalizeDietWord(rawName.replace(/^dieta\s+/i, '')).toLowerCase();
+  if (typeof id !== 'string') return '';
+  const cleanId = id.trim();
+  if (!cleanId) return '';
+  const fallback = ownGet(SECONDARY_DIET_FALLBACK_NAMES, cleanId);
+  if (fallback) return fallback;
+  const mapped = ownGet(RISS_DIET_MAP, cleanId);
+  const rawName = mapped || cleanId;
+  return normalizeDietWord(rawName.replace(/^(?:dieta\s+)+/i, '')).toLowerCase();
 }
 
-function resolveAntroEstimationText(rawMethod) {
-  const clean = String(rawMethod || '').trim();
-  if (!clean) return '';
-  if (ANTRO_PRESET_MAP[clean]) return ANTRO_PRESET_MAP[clean];
-  return clean.replace(/^\(+/, '').replace(/[\).]+$/, '').trim();
+// Limpia el nombre de la dieta sin duplicar jamás el prefijo "Dieta"
+export function formatCleanDietPrescription(rawPrimary, secondaryIds = []) {
+  const primaryTrim = typeof rawPrimary === 'string'
+    ? rawPrimary.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim()
+    : '';
+  const mappedPrimary = primaryTrim ? (ownGet(RISS_DIET_MAP, primaryTrim) || primaryTrim) : '';
+  const cleanSecondary = (Array.isArray(secondaryIds) ? secondaryIds : [])
+    .map(formatSecondaryDietAdjective)
+    .filter(Boolean);
+
+  if (!mappedPrimary && cleanSecondary.length === 0) {
+    return '';
+  }
+
+  let baseDiet = '';
+  if (mappedPrimary) {
+    const normalized = normalizeDietWord(mappedPrimary).replace(/[.;,\s]+$/, '');
+    const isNonDietOrder = /^(?:npo\b|nada\s+por\s+(?:boca|v[ií]a\s+oral)|ayuno\b|nutrici[oó]n\s+(?:enteral|parenteral)|f[oó]rmula\s+|alimentaci[oó]n\s+)/i.test(normalized);
+    if (isNonDietOrder) {
+      baseDiet = normalized;
+    } else {
+      const withoutDieta = normalized.replace(/^(?:dieta\s+)+/i, '').trim();
+      baseDiet = withoutDieta ? `Dieta ${lowerFirstIfNotAcronym(withoutDieta)}` : '';
+    }
+  }
+
+  const baseLower = baseDiet.toLowerCase();
+  const dedupedSecondary = [];
+  const seenSec = new Set();
+  for (const adj of cleanSecondary) {
+    const key = adj.toLowerCase();
+    if (!seenSec.has(key) && !baseLower.includes(key)) {
+      seenSec.add(key);
+      dedupedSecondary.push(adj);
+    }
+  }
+
+  let result = '';
+  if (baseDiet && dedupedSecondary.length > 0) {
+    result = `${baseDiet}, ${joinSpanishList(dedupedSecondary)}`;
+  } else if (baseDiet) {
+    result = baseDiet;
+  } else if (dedupedSecondary.length > 0) {
+    result = `Dieta ${joinSpanishList(dedupedSecondary)}`;
+  }
+
+  if (!result) return '';
+  result = result.replace(/\s+/g, ' ').replace(/[.;,\s]+$/, '').trim();
+  return `${result}.`;
+}
+
+function resolveAntroEstimationText(a = {}) {
+  const rawMethod = safeText(a.metodoEstimacion);
+  if (rawMethod) {
+    if (rawMethod.toLowerCase() === 'directa') return '';
+    const preset = ownGet(ANTRO_PRESET_MAP, rawMethod);
+    if (preset) return preset;
+    return rawMethod.replace(/^\(+/, '').replace(/[\).]+$/, '').trim();
+  }
+  if (a.esEstimado === true) {
+    return ownGet(ANTRO_PRESET_MAP, 'altura_rodilla_cmb') || '';
+  }
+  return '';
 }
 
 const HEMO_NOTE_LABELS = {
@@ -267,144 +544,216 @@ const HEMO_NOTE_LABELS = {
 
 // Genera la redacción clínica estructurada en texto plano y secciones
 export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
-  const safeP = p || {};
-  const safeC = c || {};
-  const opts = options || {};
+  const safeP = isPlainObject(p) ? p : {};
+  const safeC = isPlainObject(c) ? c : {};
+  const opts = isPlainObject(options) ? options : {};
 
-  const g = safeP.gen || {};
-  const a = safeP.antro || {};
-  const b = safeP.bio || {};
-  const cl = safeP.clin || {};
-  const d = safeP.dieta || {};
-  const r = safeP.req || {};
-  const pl = safeP.plan || {};
+  const g = isPlainObject(safeP.gen) ? safeP.gen : {};
+  const a = isPlainObject(safeP.antro) ? safeP.antro : {};
+  const b = isPlainObject(safeP.bio) ? safeP.bio : {};
+  const cl = isPlainObject(safeP.clin) ? safeP.clin : {};
+  const d = isPlainObject(safeP.dieta) ? safeP.dieta : {};
+  const r = isPlainObject(safeP.req) ? safeP.req : {};
+  const pl = isPlainObject(safeP.plan) ? safeP.plan : {};
 
-  const includeDetailedMacros = Boolean(opts.includeDetailedMacros);
-  const includeEducation = Boolean(opts.includeEducation);
+  const includeEducationAndDetailedMacros = Boolean(opts.includeEducationAndDetailedMacros);
+  const includeDetailedMacros = includeEducationAndDetailedMacros || Boolean(opts.includeDetailedMacros);
+  const includeEducation = includeEducationAndDetailedMacros || Boolean(opts.includeEducation);
 
-  const sexoStr = g.sexo === 'M' ? 'masculino' : g.sexo === 'F' ? 'femenino' : 'no especificado';
   const isFem = g.sexo === 'F';
+  const isMasc = g.sexo === 'M';
+  const sexoStr = isMasc ? 'masculino' : isFem ? 'femenino' : '';
   const isEmbarazada = isFem && Boolean(safeC.isEmbarazada || g.embarazada === true || g.embarazada === 'true');
-  const isPediatrico = Boolean(safeC.isPediatrico);
 
-  // Edad total y umbrales OMS calculados antes de laboratorio y diagnóstico para coherencia total
+  // Edad total y clasificación de grupo etario antes de laboratorio y diagnóstico
   const edadAnosNum = parseHemogramaNum(g.edad);
   const edadMesesNum = parseHemogramaNum(g.edadMeses);
   const edadTotalAnos = edadAnosNum != null
     ? edadAnosNum + ((edadMesesNum || 0) / 12)
     : (edadMesesNum != null ? edadMesesNum / 12 : null);
-  const isAdultoMayor = edadTotalAnos != null && edadTotalAnos >= 60;
+
+  const isPediatrico = Boolean(
+    safeC.isPediatrico || (!isEmbarazada && edadTotalAnos != null && edadTotalAnos < 19)
+  );
+  const isAdultoMayor = !isEmbarazada && !isPediatrico && edadTotalAnos != null && edadTotalAnos >= 60;
+  const isInfantUnder6Months = !isEmbarazada && edadTotalAnos != null && edadTotalAnos < 0.5;
   const isChildUnder5 = !isEmbarazada && edadTotalAnos != null && edadTotalAnos < 5;
 
-  // Puntos de corte OMS (WHO 2011/2024) para anemia y severidad según edad, sexo y gestación
-  let anemiaCutoff = 12.0; // Mujer adulta / sexo no especificado
+  // Puntos de corte OMS (WHO 2011/2024) para anemia y severidad (>= 6 meses)
+  let anemiaCutoff = 12.0;
   if (isEmbarazada) {
-    anemiaCutoff = 11.0; // OMS gestación
+    anemiaCutoff = 11.0;
   } else if (edadTotalAnos != null && edadTotalAnos < 15) {
-    anemiaCutoff = edadTotalAnos < 5 ? 11.0 : edadTotalAnos < 12 ? 11.5 : 12.0; // OMS pediatría
-  } else if (g.sexo === 'M') {
-    anemiaCutoff = 13.0; // OMS varón >= 15 años
+    anemiaCutoff = edadTotalAnos < 5 ? 11.0 : edadTotalAnos < 12 ? 11.5 : 12.0;
+  } else if (isMasc) {
+    anemiaCutoff = 13.0;
   }
   const severeAnemiaCutoff = (isEmbarazada || isChildUnder5) ? 7.0 : 8.0;
   const moderateAnemiaCutoff = (isEmbarazada || isChildUnder5) ? 10.0 : 11.0;
 
-  // A. Encabezado hospitalario (3 líneas)
-  const titularNota = String(g.titularNota || '').trim() || 'Licda. Diana Cortez';
-  const servicio = String(g.servicio || '').trim();
-  const cama = String(g.cama || '').trim();
-  const expediente = String(g.expediente || '').trim();
-  const nombre = String(g.nombre || '').trim();
-  const responsable = String(g.responsable || '').trim();
+  // A. Encabezado hospitalario (3 líneas exactas)
+  const titularNota = safeText(g.titularNota) || DEFAULT_TITULAR_NOTA;
+  const servicio = safeText(g.servicio);
+  const cama = safeTextOrNum(g.cama);
+  const expediente = safeTextOrNum(g.expediente);
+  const nombre = safeText(g.nombre);
+  const responsable = cleanAuthorName(safeText(g.responsable))
+    || cleanAuthorName(safeText(opts.defaultAuthor))
+    || DEFAULT_AUTHOR_NAME;
 
   const notaPrefix = buildNotaTitularPrefix(titularNota);
-  let hashToken = '';
-  const detailParts = [];
-  if (expediente) {
-    hashToken = `#${expediente}`;
-    if (nombre) detailParts.push(nombre);
-    if (servicio && cama) detailParts.push(`${servicio} Cama ${cama}`);
-    else if (servicio) detailParts.push(servicio);
-    else if (cama) detailParts.push(`Cama ${cama}`);
-  } else if (cama) {
-    hashToken = `#${cama}`;
-    if (servicio) detailParts.push(servicio);
-    if (nombre) detailParts.push(nombre);
-  } else {
-    if (servicio) detailParts.push(servicio);
-    if (nombre) detailParts.push(nombre);
-  }
+  const camaOIdentificador = buildBedOrIdentifier({ servicio, cama, expediente });
 
-  const detailStr = detailParts.join(' · ');
-  let headerLine1 = `${notaPrefix} - # –`;
-  if (hashToken && detailStr) {
-    headerLine1 = `${notaPrefix} - ${hashToken} – ${detailStr}`;
-  } else if (hashToken) {
-    headerLine1 = `${notaPrefix} - ${hashToken}`;
-  } else if (detailStr) {
-    headerLine1 = `${notaPrefix} – ${detailStr}`;
-  }
-
-  const headerLine2 = responsable ? `Hecho por: ${responsable}` : 'Hecho por:';
+  const headerLine1 = `${notaPrefix} - ${camaOIdentificador}`;
+  const headerLine2 = `Hecho por: ${responsable}`;
   const headerLine3 = 'NUTRICIÓN';
 
-  // B. Párrafo 1: Identificación clínica, estancia (DEIH) y diagnósticos médicos (p1, p2, ...)
-  let edadTexto = 'edad no especificada';
+  // B. Párrafo 1: Datos del paciente (nombre, sexo, edad, estancia) con sus diagnósticos médicos
   const hasPosYears = edadAnosNum != null && edadAnosNum > 0;
   const hasPosMonths = edadMesesNum != null && edadMesesNum > 0;
   const yrWord = edadAnosNum === 1 ? 'año' : 'años';
   const moWord = edadMesesNum === 1 ? 'mes' : 'meses';
 
+  let edadSegment = '';
   if (hasPosYears && hasPosMonths) {
-    edadTexto = `${g.edad} ${yrWord} y ${g.edadMeses} ${moWord} de edad`;
+    edadSegment = `de ${String(g.edad).trim()} ${yrWord} y ${String(g.edadMeses).trim()} ${moWord} de edad`;
   } else if (hasPosYears) {
-    edadTexto = `${g.edad} ${yrWord} de edad`;
+    edadSegment = `de ${String(g.edad).trim()} ${yrWord} de edad`;
   } else if (hasPosMonths) {
-    edadTexto = `${g.edadMeses} ${moWord} de edad`;
+    edadSegment = `de ${String(g.edadMeses).trim()} ${moWord} de edad`;
   } else if (edadAnosNum === 0 && edadMesesNum === 0) {
-    edadTexto = 'recién nacido';
+    edadSegment = isFem ? 'recién nacida' : 'recién nacido';
   }
 
-  const cleanDeih = String(g.deih || '').replace(/\s*deih\s*/gi, '').trim();
-  const deihSegment = cleanDeih ? ` en su ${cleanDeih} DEIH` : '';
+  const nombreClean = stripLeadingPaciente(nombre.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ')).replace(/[.;,\s]+$/, '');
+  const demoSegment = [sexoStr ? `del sexo ${sexoStr}` : '', edadSegment].filter(Boolean).join(' ');
 
-  const cleanDiaEvol = String(g.diaEvolucion || '').replace(/\s*d[ií]a\s*de\s*evoluci[oó]n\s*/gi, '').trim();
-  const diaEvolSegment = cleanDiaEvol ? `, en su ${cleanDiaEvol} día de evolución` : '';
+  const cleanDeih = safeTextOrNum(g.deih).replace(/\s*deih\s*/gi, '').trim();
+  const deihSegment = cleanDeih ? `en su ${cleanDeih} DEIH` : '';
 
-  const cleanMotivo = String(g.motivo || '').trim().replace(/[.;\s]+$/, '');
-  const motivoSegment = cleanMotivo ? `, con ingreso por ${cleanMotivo}` : '';
+  const cleanDiaEvol = safeTextOrNum(g.diaEvolucion).replace(/\s*d[ií]as?\s*(?:de\s*)?evoluci[oó]n\s*/gi, '').trim();
+  const diaEvolSegment = cleanDiaEvol ? `en su ${cleanDiaEvol} día de evolución` : '';
+  const staySegment = [deihSegment, diaEvolSegment].filter(Boolean).join(', ');
 
-  const dxFormatted = formatMedicalDiagnosis(g.dx, {
-    isEmbarazada,
-    semGestacional: g.semGestacional
-  });
-  const dxSegment = dxFormatted
-    ? ` con diagnóstico médico de ${dxFormatted}.`
-    : ' con diagnóstico médico en estudio clínico.';
+  const dxFormatted = formatMedicalDiagnosis(typeof g.dx === 'string' ? g.dx : '');
+  const patObj = isPlainObject(cl.pat) ? cl.pat : {};
+  const patActivas = Object.entries(patObj)
+    .filter(([_, v]) => Boolean(v))
+    .map(([k]) => ownGet(PATOL_NOTE_LABELS, k) || '')
+    .filter(Boolean);
+  const resolvedDx = dxFormatted || (patActivas.length > 0 ? joinSpanishList(patActivas) : '');
 
-  const parrafoIntro1 = `Paciente del sexo ${sexoStr} de ${edadTexto}${deihSegment}${diaEvolSegment}${motivoSegment}${dxSegment}`;
+  const rawSemGest = isEmbarazada
+    ? safeTextOrNum(g.semGestacional).replace(/\s*semanas?\s*/gi, '').trim()
+    : '';
+  const semGestNum = num(rawSemGest);
+  const semGestClean = semGestNum != null && semGestNum > 0 ? rawSemGest : '';
+  const dxMentionsPreg = /embaraz|gestaci/i.test(resolvedDx);
+  const needsGestInDx = Boolean(isEmbarazada && !dxMentionsPreg);
+  const gestPhrase = semGestClean ? `embarazo de ${semGestClean} semanas` : 'embarazo en curso';
 
-  // C. Párrafo 2: Orientación, colaboración y anamnesis alimentaria dinámica
-  const orientacionTexto = String(g.orientacion || '').trim().replace(/[.;\s]+$/, '') ||
-    (isFem ? 'orientada y colaboradora durante el interrogatorio' : 'orientado y colaborador durante el interrogatorio');
+  let dxFullSegment = '';
+  if (needsGestInDx && resolvedDx) {
+    dxFullSegment = `con ${gestPhrase} y diagnóstico médico de ${resolvedDx}`;
+  } else if (resolvedDx) {
+    dxFullSegment = `con diagnóstico médico de ${resolvedDx}`;
+  } else if (needsGestInDx) {
+    dxFullSegment = `con ${gestPhrase}`;
+  }
+
+  let parrafoIntro1 = '';
+  if (nombreClean) {
+    const tail = [demoSegment, staySegment, dxFullSegment].filter(Boolean).join(', ');
+    parrafoIntro1 = tail ? `Paciente ${nombreClean}, ${tail}.` : `Paciente ${nombreClean}.`;
+  } else if (demoSegment || staySegment || dxFullSegment) {
+    const base = ['Paciente', demoSegment].filter(Boolean).join(' ');
+    if (diaEvolSegment && demoSegment) {
+      const tail = [staySegment, dxFullSegment].filter(Boolean).join(', ');
+      parrafoIntro1 = `${base}, ${tail}.`;
+    } else if (diaEvolSegment) {
+      const tail = [staySegment, dxFullSegment].filter(Boolean).join(', ');
+      parrafoIntro1 = `Paciente ${tail}.`;
+    } else {
+      const rest = [base, staySegment, dxFullSegment].filter(Boolean).join(' ');
+      parrafoIntro1 = `${rest}.`;
+    }
+  }
+
+  // C. Párrafo 2: Paciente orientado, colaborador, observaciones durante la entrevista y anamnesis alimentaria
+  const estadoGeneralRaw = safeText(g.orientacion).replace(/[.;,\s]+$/, '');
+  const customEstadoGeneral = lowerFirstIfNotAcronym(stripLeadingPaciente(estadoGeneralRaw));
+
+  const obsFreeRaw = safeText(g.observacionEntrevista).replace(/[.;,\s]+$/, '');
+  const obsFreeClean = lowerFirstIfNotAcronym(stripLeadingObservacionPrefix(obsFreeRaw));
+  const obsFreeLower = obsFreeClean.toLowerCase();
+
+  const clinObsItems = [];
+  const pushClinObs = (text, skipPattern, ignoreGenericNormal = false) => {
+    if (!text) return;
+    if (skipPattern && skipPattern.test(obsFreeLower)) return;
+    const normalized = lowerFirstIfNotAcronym(
+      stripLeadingPaciente(String(text).replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim())
+    ).replace(/[.;,\s]+$/, '');
+    if (!normalized) return;
+    if (ignoreGenericNormal && GENERIC_NORMAL_CLIN_RE.test(normalized)) return;
+    if (obsFreeLower && obsFreeLower.includes(normalized.toLowerCase())) return;
+    clinObsItems.push(normalized);
+  };
+
+  if (cl.hidratacion === 'deshidratacion') {
+    pushClinObs('signos de deshidratación', /deshidrat/i);
+  } else if (cl.hidratacion === 'sobrecarga') {
+    pushClinObs('signos de sobrecarga de líquidos', /sobrecarga/i);
+  }
+  if (typeof cl.musculo === 'string' && ['leve', 'moderada', 'severa'].includes(cl.musculo)) {
+    pushClinObs(`pérdida ${cl.musculo} de masa muscular`, /masa\s+muscular/i);
+  }
+  if (typeof cl.grasa === 'string' && ['leve', 'moderada', 'severa'].includes(cl.grasa)) {
+    pushClinObs(`pérdida ${cl.grasa} de grasa subcutánea`, /grasa\s+subcut/i);
+  }
+  const edemaLabel = ownGet(EDEMA_NOTE_LABELS, cl.edema);
+  if (edemaLabel) {
+    pushClinObs(edemaLabel, /\bedema/i);
+  }
+  if (cl.ascitis === 'si') {
+    pushClinObs('ascitis', /\bascitis/i);
+  }
+  if (cl.fuerza === 'disminuida') {
+    pushClinObs('fuerza de prensión disminuida', /prensi[oó]n/i);
+  }
+  if (safeText(cl.piel)) pushClinObs(safeText(cl.piel), null, true);
+  if (safeText(cl.oral)) pushClinObs(safeText(cl.oral), null, true);
+  if (safeText(cl.otros)) pushClinObs(safeText(cl.otros), null, true);
+
+  let observacionBody = '';
+  if (obsFreeClean && clinObsItems.length > 0) {
+    observacionBody = `${obsFreeClean}, con ${joinSpanishList(clinObsItems)}`;
+  } else if (obsFreeClean) {
+    observacionBody = obsFreeClean;
+  } else if (clinObsItems.length > 0) {
+    observacionBody = joinSpanishList(clinObsItems);
+  }
 
   const anamnesisClauses = [];
 
-  const notasDiet = String(d.notas || '').trim().replace(/[.;\s]+$/, '');
-  if (notasDiet) {
-    const formattedNotas = /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]/.test(notasDiet)
-      ? notasDiet.charAt(0).toLowerCase() + notasDiet.slice(1)
-      : notasDiet;
-    anamnesisClauses.push(formattedNotas);
+  const notasDietRaw = safeText(d.notas).replace(/[.;,\s]+$/, '');
+  const notasDietClean = lowerFirstIfNotAcronym(stripLeadingAnamnesisPrefix(notasDietRaw));
+  if (notasDietClean) {
+    anamnesisClauses.push(notasDietClean);
   }
 
-  if (d.apetito && String(d.apetito).trim()) {
-    const ap = String(d.apetito).trim().toLowerCase();
-    if (ap.includes('disminuido') || ap.includes('bajo') || ap.includes('hiporexia')) {
-      anamnesisClauses.push('apetito disminuido');
-    } else if (ap.includes('bueno') || ap.includes('bien') || ap.includes('conservado') || ap.includes('normal')) {
-      anamnesisClauses.push('apetito conservado');
-    } else {
-      anamnesisClauses.push(`apetito ${ap}`);
+  const apetitoText = safeText(d.apetito);
+  if (apetitoText) {
+    const apRaw = apetitoText.replace(/[.;,\s]+$/, '');
+    const apClean = apRaw.replace(/^apetito\s+/i, '').trim().toLowerCase();
+    if (apClean) {
+      if (apClean.includes('disminuido') || apClean.includes('bajo') || apClean.includes('hiporexia')) {
+        anamnesisClauses.push('apetito disminuido');
+      } else if (apClean.includes('bueno') || apClean.includes('bien') || apClean.includes('conservado') || apClean.includes('normal')) {
+        anamnesisClauses.push('apetito conservado');
+      } else {
+        anamnesisClauses.push(`apetito ${apClean}`);
+      }
     }
   }
 
@@ -414,154 +763,257 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     else if (d.ingesta === '<50') anamnesisClauses.push('ingesta oral deficiente (< 50 % de lo requerido)');
   }
 
-  const recallFilledCount = d.rec
-    ? Object.values(d.rec).filter(meal => meal && String(meal.txt || '').trim()).length
+  const recallFilledCount = isPlainObject(d.rec)
+    ? Object.values(d.rec).filter(meal => isPlainObject(meal) && safeText(meal.txt)).length
     : 0;
   if (recallFilledCount > 0) {
     anamnesisClauses.push(`realizar ${recallFilledCount} ${recallFilledCount === 1 ? 'tiempo' : 'tiempos'} de comida habituales`);
   }
 
-  if (d.agua && String(d.agua).trim()) {
-    anamnesisClauses.push(`consumo de agua de ${String(d.agua).trim().replace(/[.;\s]+$/, '')}`);
+  const aguaText = safeTextOrNum(d.agua);
+  if (aguaText) {
+    const aguaClean = aguaText
+      .replace(/^(?:consumo\s+de\s+agua\s*(?:de\s*)?|agua\s*(?:de\s*)?)/i, '')
+      .replace(/[.;,\s]+$/, '');
+    if (aguaClean) {
+      anamnesisClauses.push(`consumo de agua de ${aguaClean}`);
+    }
   }
 
-  const sintActivos = Object.entries(cl.sint || {}).filter(([_, v]) => Boolean(v)).map(([k]) => {
-    const map = {
-      nauseas: 'náuseas',
-      vomito: 'vómitos',
-      diarrea: 'diarrea',
-      estrenimiento: 'estreñimiento',
-      disfagia: 'disfagia',
-      odinofagia: 'odinofagia',
-      dolor: 'dolor abdominal',
-      distension: 'distensión abdominal',
-      pirosis: 'pirosis / reflujo gastroesofágico',
-      hiporexia: 'hiporexia',
-      saciedad: 'saciedad temprana',
-      disgeusia: 'disgeusia',
-      mucositis: 'mucositis oral',
-      masticacion: 'dificultad para la masticación'
-    };
-    return map[k] || k;
-  });
+  const SINT_NOTE_LABELS = {
+    nauseas: 'náuseas',
+    vomito: 'vómitos',
+    diarrea: 'diarrea',
+    estrenimiento: 'estreñimiento',
+    disfagia: 'disfagia',
+    odinofagia: 'odinofagia',
+    dolor: 'dolor abdominal',
+    distension: 'distensión abdominal',
+    pirosis: 'pirosis / reflujo gastroesofágico',
+    hiporexia: 'hiporexia',
+    saciedad: 'saciedad temprana',
+    disgeusia: 'disgeusia',
+    mucositis: 'mucositis oral',
+    masticacion: 'dificultad para la masticación'
+  };
+
+  const sintObj = isPlainObject(cl.sint) ? cl.sint : {};
+  const sintActivos = Object.entries(sintObj)
+    .filter(([_, v]) => Boolean(v))
+    .map(([k]) => ownGet(SINT_NOTE_LABELS, k) || '')
+    .filter(Boolean);
 
   if (sintActivos.length > 0) {
     anamnesisClauses.push(`presentar ${joinSpanishList(sintActivos)}`);
   }
 
-  if (d.suplementos && String(d.suplementos).trim() && !/^(ningun|ningún|no\b|niega)/i.test(String(d.suplementos).trim())) {
-    anamnesisClauses.push(`uso de suplementos (${String(d.suplementos).trim().replace(/[.;\s]+$/, '')})`);
+  const supText = safeText(d.suplementos);
+  if (supText && !/^(ningun|ningún|no\b|niega)/i.test(supText)) {
+    const supClean = supText.replace(/[.;,\s]+$/, '');
+    if (supClean) {
+      anamnesisClauses.push(`uso de suplementos (${supClean})`);
+    }
   }
 
-  let alergiasSentence = '';
-  if (d.alergias && String(d.alergias).trim()) {
-    const algClean = String(d.alergias).trim().replace(/[.;\s]+$/, '');
-    if (/^(ningun|ningún|no\b|niega|sin\b)/i.test(algClean)) {
-      alergiasSentence = ' Niega alergias alimentarias.';
+  let alergiasClause = '';
+  let alergiasStandalone = '';
+  const alergiasText = safeText(d.alergias);
+  if (alergiasText) {
+    const algRaw = alergiasText.replace(/[.;,\s]+$/, '');
+    if (/^(ningun|ningún|no\b|niega|sin\b)/i.test(algRaw)) {
+      alergiasClause = 'Niega alergias alimentarias.';
+      alergiasStandalone = 'niega alergias alimentarias';
     } else {
-      alergiasSentence = ` Refiere alergia o intolerancia alimentaria a ${algClean}.`;
+      const algClean = algRaw.replace(/^(?:refiere\s+)?(?:alergias?\s*(?:o\s*intolerancias?\s*)?(?:alimentarias?\s*)?(?:a\s+|:\s*)?)/i, '').trim() || algRaw;
+      alergiasClause = `Refiere alergia o intolerancia alimentaria a ${algClean}.`;
+      alergiasStandalone = `refiere alergia o intolerancia alimentaria a ${algClean}`;
     }
   }
 
   let obstetricosSentence = '';
-  if (isFem && g.obstetricos && String(g.obstetricos).trim()) {
-    obstetricosSentence = ` Antecedentes gineco-obstétricos: ${String(g.obstetricos).trim().replace(/[.;\s]+$/, '')}.`;
-  } else if (isEmbarazada && g.semGestacional) {
-    obstetricosSentence = ` Gestación actual de ${String(g.semGestacional).trim()} semanas.`;
+  const obstetricosText = isFem ? safeText(g.obstetricos) : '';
+  if (obstetricosText) {
+    const obsClean = stripLeadingPaciente(obstetricosText).replace(/[.;,\s]+$/, '');
+    if (obsClean) {
+      obstetricosSentence = ` Antecedentes gineco-obstétricos: ${obsClean}.`;
+    }
   }
 
-  let antecedentesSentence = '';
-  if (g.antecedentes && String(g.antecedentes).trim()) {
-    antecedentesSentence = ` Antecedentes: ${String(g.antecedentes).trim().replace(/[.;\s]+$/, '')}.`;
+  const anamnesisBody = anamnesisClauses.length > 0 ? anamnesisClauses.join(', ') : '';
+  const trailingSentences = `${alergiasClause ? ` ${alergiasClause}` : ''}${obstetricosSentence}`;
+
+  const isInfantUnder2 = !isEmbarazada && edadTotalAnos != null && edadTotalAnos < 2;
+  const contraindicatedDefaultOrientacion = hasContraindicatedDefaultOrientacion({
+    observacionEntrevista: obsFreeClean,
+    dx: resolvedDx,
+    servicio
+  });
+  const hasPatientInterviewContext = Boolean(
+    parrafoIntro1 ||
+    customEstadoGeneral ||
+    observacionBody ||
+    anamnesisBody ||
+    alergiasStandalone ||
+    obstetricosSentence.trim()
+  );
+  const estadoGeneralClean = customEstadoGeneral
+    || (hasPatientInterviewContext && !isInfantUnder2 && !contraindicatedDefaultOrientacion
+      ? getDefaultOrientacion(g.sexo)
+      : '');
+  const usedDefaultOrientacion = !customEstadoGeneral && Boolean(estadoGeneralClean);
+
+  let rawNarrativa = '';
+  let forceLeadingPaciente = true;
+  if (estadoGeneralClean && observacionBody && anamnesisBody) {
+    rawNarrativa = `Paciente ${estadoGeneralClean}; durante la entrevista se observa ${observacionBody}. En la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
+  } else if (estadoGeneralClean && observacionBody) {
+    rawNarrativa = `Paciente ${estadoGeneralClean}; durante la entrevista se observa ${observacionBody}.${trailingSentences}`;
+  } else if (estadoGeneralClean && anamnesisBody) {
+    rawNarrativa = `Paciente ${estadoGeneralClean}, en la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
+  } else if (estadoGeneralClean) {
+    const suffix = usedDefaultOrientacion ? ' durante la entrevista' : '';
+    rawNarrativa = `Paciente ${estadoGeneralClean}${suffix}.${trailingSentences}`;
+  } else if (observacionBody && anamnesisBody) {
+    forceLeadingPaciente = false;
+    rawNarrativa = `Durante la entrevista se observa ${observacionBody}. En la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
+  } else if (observacionBody) {
+    forceLeadingPaciente = false;
+    rawNarrativa = `Durante la entrevista se observa ${observacionBody}.${trailingSentences}`;
+  } else if (anamnesisBody) {
+    rawNarrativa = `Paciente refiere en la anamnesis alimentaria ${anamnesisBody}.${trailingSentences}`;
+  } else if (alergiasStandalone) {
+    rawNarrativa = `Paciente ${alergiasStandalone}.${obstetricosSentence}`;
+  } else if (obstetricosSentence.trim()) {
+    rawNarrativa = `Paciente con ${lowerFirstIfNotAcronym(obstetricosSentence.trim())}`;
   }
 
-  const anamnesisBody = anamnesisClauses.length > 0
-    ? `${anamnesisClauses.join(', ')}.`
+  const parrafoIntro2 = rawNarrativa
+    ? (forceLeadingPaciente ? ensureSingleLeadingPaciente(rawNarrativa) : normalizeSentenceSpacing(rawNarrativa))
     : '';
 
-  const parrafoIntro2 = anamnesisBody
-    ? `Paciente ${orientacionTexto}, en la anamnesis alimentaria refiere ${anamnesisBody}${alergiasSentence}${obstetricosSentence}${antecedentesSentence}`
-    : `Paciente ${orientacionTexto}.${alergiasSentence}${obstetricosSentence}${antecedentesSentence}`;
-
-  // D. Datos de laboratorio (fecha DD/MM/YY al inicio + hemograma + química alfabética sin dos puntos, solo datos rellenados)
+  // D. Datos de laboratorio (solo parámetros con valor numérico válido; omite sección completa si está vacía)
   const bioFlagByKey = {};
-  (safeC.bio || []).forEach(item => {
-    if (item && item.k) bioFlagByKey[item.k] = item.flag || null;
-  });
+  if (Array.isArray(safeC.bio)) {
+    safeC.bio.forEach(item => {
+      if (item && item.k) bioFlagByKey[item.k] = item.flag || null;
+    });
+  }
   const isBioAltered = (k) => Boolean(bioFlagByKey[k] && bioFlagByKey[k].level !== 'ok');
 
   const hemoEntries = [];
   const pushHemo = (text, altered) => hemoEntries.push({ text, isAltered: Boolean(altered) });
 
-  const hemoFilled = Array.isArray(safeC.hemograma?.filledItems) ? safeC.hemograma.filledItems : [];
-  const hasHemoHb = hemoFilled.some(it => it.k === 'hemoglobina');
-
-  const legacyHbVal = parseHemogramaNum(b.hemoglobina);
-  if (!hasHemoHb && legacyHbVal != null) {
-    pushHemo(`Hemoglobina ${legacyHbVal} g/dL`, legacyHbVal < anemiaCutoff || legacyHbVal > 16);
+  let resolvedHemo = safeC.hemograma && typeof safeC.hemograma === 'object' ? safeC.hemograma : null;
+  if (!resolvedHemo && b.hemograma && typeof b.hemograma === 'object' && !Array.isArray(b.hemograma)) {
+    const hasAnyRawHemo = Object.values(b.hemograma).some(v => parseValidLabValue(v) !== null);
+    if (hasAnyRawHemo) {
+      resolvedHemo = evaluateHemograma(b.hemograma, {
+        sexo: g.sexo,
+        edad: edadTotalAnos,
+        legacyHemoglobina: b.hemoglobina
+      });
+    }
   }
+
+  const hemoFilled = Array.isArray(resolvedHemo?.filledItems) ? resolvedHemo.filledItems : [];
+  const hasHemoHb = hemoFilled.some(it => it && it.k === 'hemoglobina' && parseValidLabValue(it.v) !== null);
+
+  const legacyHb = parseValidLabValue(b.hemoglobina);
+  if (!hasHemoHb && legacyHb !== null) {
+    const hbAltered = !isInfantUnder6Months && (legacyHb.numeric < anemiaCutoff || legacyHb.numeric > 16);
+    pushHemo(`Hemoglobina ${legacyHb.display} g/dL`, hbAltered);
+  }
+
   hemoFilled.forEach(it => {
-    const label = HEMO_NOTE_LABELS[it.k] || it.n;
+    if (!it || typeof it !== 'object') return;
+    const parsed = parseValidLabValue(it.v);
+    if (parsed === null) return;
     const unit = formatHemogramaUnitAscii(it.u);
+    let label = ownGet(HEMO_NOTE_LABELS, it.k) || safeText(it.n);
+    if (!label) return;
+    // Evitar doble "%" en etiquetas como "Linfocitos %" cuando la unidad es "%"
+    if (unit === '%') {
+      label = String(label).replace(/\s*%+$/, '').trim();
+    }
     let altered = Boolean(it.flag && it.flag.level !== 'ok');
-    if (it.k === 'hemoglobina' && it.v != null) {
-      // Alinear resaltado con los puntos de corte OMS específicos por edad, sexo y gestación
-      altered = it.v < anemiaCutoff || it.v > 16;
-    } else if (HEMOGRAMA_PATHOLOGIC_RANGELESS_KEYS.has(it.k) && it.v > 0) {
+    if (it.k === 'hemoglobina') {
+      altered = !isInfantUnder6Months && (parsed.numeric < anemiaCutoff || parsed.numeric > 16);
+    } else if (HEMOGRAMA_PATHOLOGIC_RANGELESS_KEYS.has(it.k) && parsed.numeric > 0) {
       altered = true;
     }
-    pushHemo(`${label} ${it.v} ${unit}`, altered);
+    const unitPart = unit ? ` ${unit}` : '';
+    pushHemo(`${label} ${parsed.display}${unitPart}`, altered);
   });
-  if (safeC.hemograma?.rtl) {
-    pushHemo(
-      `RTL ${f0(safeC.hemograma.rtl.value)} células/mm^3 (${safeC.hemograma.rtl.label})`,
-      Boolean(safeC.hemograma.rtl.isDepleted)
-    );
+
+  if (resolvedHemo?.rtl && finiteNum(resolvedHemo.rtl.value) != null) {
+    const rtlDisplay = f0(resolvedHemo.rtl.value);
+    if (rtlDisplay) {
+      const rtlLabel = safeText(resolvedHemo.rtl.label);
+      pushHemo(
+        rtlLabel ? `RTL ${rtlDisplay} células/mm^3 (${rtlLabel})` : `RTL ${rtlDisplay} células/mm^3`,
+        Boolean(resolvedHemo.rtl.isDepleted)
+      );
+    }
   }
 
-  // Química sanguínea y electrolitos en orden alfabético (coincide con el formato hospitalario solicitado)
+  // Química sanguínea y electrolitos en orden alfabético (únicamente con valor numérico válido)
   const chemEntries = [];
-  const pushChem = (label, value, unit, altered) => {
+  const pushChemRaw = (label, rawVal, unit, altered) => {
+    const parsed = parseValidLabValue(rawVal);
+    if (parsed === null) return;
     chemEntries.push({
       sortKey: label,
-      text: `${label} ${value} ${unit}`,
+      text: `${label} ${parsed.display} ${unit}`,
       isAltered: Boolean(altered)
     });
   };
 
-  const albVal = num(b.albumina);
-  if (num(b.acidoUrico) != null) pushChem('Ácido úrico', b.acidoUrico, 'mg/dL', isBioAltered('acidoUrico'));
-  if (albVal != null) pushChem('Albúmina', b.albumina, 'g/dL', isBioAltered('albumina'));
-  if (num(b.amilasa) != null) pushChem('Amilasa', b.amilasa, 'U/L', isBioAltered('amilasa'));
-  if (num(b.bilirrubinaDirecta) != null) pushChem('Bilirrubina directa', b.bilirrubinaDirecta, 'mg/dL', isBioAltered('bilirrubinaDirecta'));
-  if (num(b.bilirrubinaTotal) != null) pushChem('Bilirrubina total', b.bilirrubinaTotal, 'mg/dL', isBioAltered('bilirrubinaTotal'));
-  if (num(b.bun) != null) pushChem('BUN', b.bun, 'mg/dL', isBioAltered('bun'));
-  if (num(b.calcio) != null) pushChem('Calcio', b.calcio, 'mg/dL', isBioAltered('calcio'));
-  if (safeC.caCorregido != null && albVal != null && albVal < 4.0) {
-    pushChem('Calcio corregido', f1(safeC.caCorregido), 'mg/dL', Boolean(safeC.caCorregidoFlag && safeC.caCorregidoFlag.level !== 'ok'));
+  const albParsed = parseValidLabValue(b.albumina);
+  const caParsed = parseValidLabValue(b.calcio);
+  const crParsed = parseValidLabValue(b.creatinina);
+
+  pushChemRaw('Ácido úrico', b.acidoUrico, 'mg/dL', isBioAltered('acidoUrico'));
+  pushChemRaw('Albúmina', b.albumina, 'g/dL', isBioAltered('albumina'));
+  pushChemRaw('Amilasa', b.amilasa, 'U/L', isBioAltered('amilasa'));
+  pushChemRaw('Bilirrubina directa', b.bilirrubinaDirecta, 'mg/dL', isBioAltered('bilirrubinaDirecta'));
+  pushChemRaw('Bilirrubina total', b.bilirrubinaTotal, 'mg/dL', isBioAltered('bilirrubinaTotal'));
+  pushChemRaw('BUN', b.bun, 'mg/dL', isBioAltered('bun'));
+  pushChemRaw('Calcio', b.calcio, 'mg/dL', isBioAltered('calcio'));
+  if (caParsed !== null && albParsed !== null && albParsed.numeric < 4.0 && finiteNum(safeC.caCorregido) != null) {
+    chemEntries.push({
+      sortKey: 'Calcio corregido',
+      text: `Calcio corregido ${f1(safeC.caCorregido)} mg/dL`,
+      isAltered: Boolean(safeC.caCorregidoFlag && safeC.caCorregidoFlag.level !== 'ok')
+    });
   }
-  if (num(b.cloro) != null) pushChem('Cloro', b.cloro, 'mEq/L', isBioAltered('cloro'));
-  if (num(b.colesterol) != null) pushChem('Colesterol total', b.colesterol, 'mg/dL', isBioAltered('colesterol'));
-  if (num(b.cpk) != null) pushChem('CPK', b.cpk, 'U/L', isBioAltered('cpk'));
-  if (num(b.creatinina) != null) pushChem('Creatinina', b.creatinina, 'mg/dL', isBioAltered('creatinina'));
-  if (num(b.fosfatasaAlcalina) != null) pushChem('Fosfatasa alcalina', b.fosfatasaAlcalina, 'U/L', isBioAltered('fosfatasaAlcalina'));
-  if (num(b.fosforo) != null) pushChem('Fósforo', b.fosforo, 'mg/dL', isBioAltered('fosforo'));
-  if (num(b.ggt) != null) pushChem('GGT', b.ggt, 'U/L', isBioAltered('ggt'));
-  if (num(b.glucosa) != null) pushChem('Glucosa', b.glucosa, 'mg/dL', isBioAltered('glucosa'));
-  if (num(b.glucosaAzar) != null) pushChem('Glucosa al azar', b.glucosaAzar, 'mg/dL', isBioAltered('glucosaAzar'));
-  if (num(b.hba1c) != null) pushChem('HbA1c', b.hba1c, '%', isBioAltered('hba1c'));
-  if (num(b.hdl) != null) pushChem('HDL', b.hdl, 'mg/dL', isBioAltered('hdl'));
-  if (num(b.ldl) != null) pushChem('LDL', b.ldl, 'mg/dL', isBioAltered('ldl'));
-  if (num(b.lipasa) != null) pushChem('Lipasa', b.lipasa, 'U/L', isBioAltered('lipasa'));
-  if (num(b.magnesio) != null) pushChem('Magnesio', b.magnesio, 'mg/dL', isBioAltered('magnesio'));
-  if (num(b.pcr) != null) pushChem('PCR', b.pcr, 'mg/L', isBioAltered('pcr'));
-  if (num(b.potasio) != null) pushChem('Potasio', b.potasio, 'mEq/L', isBioAltered('potasio'));
-  if (num(b.sodio) != null) pushChem('Sodio', b.sodio, 'mEq/L', isBioAltered('sodio'));
-  if (safeC.egfr != null) pushChem('TFG estimada (CKD-EPI 2021)', f1(safeC.egfr), 'mL/min/1.73m²', Boolean(safeC.egfrFlag && safeC.egfrFlag.level !== 'ok'));
-  if (num(b.tgo) != null) pushChem('TGO', b.tgo, 'U/L', isBioAltered('tgo'));
-  if (num(b.tgp) != null) pushChem('TGP', b.tgp, 'U/L', isBioAltered('tgp'));
-  if (num(b.tg) != null) pushChem('Triglicéridos', b.tg, 'mg/dL', isBioAltered('tg'));
-  if (num(b.urea) != null) pushChem('Urea', b.urea, 'mg/dL', isBioAltered('urea'));
+  pushChemRaw('Cloro', b.cloro, 'mEq/L', isBioAltered('cloro'));
+  pushChemRaw('Colesterol total', b.colesterol, 'mg/dL', isBioAltered('colesterol'));
+  pushChemRaw('CPK', b.cpk, 'U/L', isBioAltered('cpk'));
+  pushChemRaw('Creatinina', b.creatinina, 'mg/dL', isBioAltered('creatinina'));
+  pushChemRaw('Fosfatasa alcalina', b.fosfatasaAlcalina, 'U/L', isBioAltered('fosfatasaAlcalina'));
+  pushChemRaw('Fósforo', b.fosforo, 'mg/dL', isBioAltered('fosforo'));
+  pushChemRaw('GGT', b.ggt, 'U/L', isBioAltered('ggt'));
+  pushChemRaw('Glucosa', b.glucosa, 'mg/dL', isBioAltered('glucosa'));
+  pushChemRaw('Glucosa al azar', b.glucosaAzar, 'mg/dL', isBioAltered('glucosaAzar'));
+  pushChemRaw('HbA1c', b.hba1c, '%', isBioAltered('hba1c'));
+  pushChemRaw('HDL', b.hdl, 'mg/dL', isBioAltered('hdl'));
+  pushChemRaw('LDL', b.ldl, 'mg/dL', isBioAltered('ldl'));
+  pushChemRaw('Lipasa', b.lipasa, 'U/L', isBioAltered('lipasa'));
+  pushChemRaw('Magnesio', b.magnesio, 'mg/dL', isBioAltered('magnesio'));
+  pushChemRaw('PCR', b.pcr, 'mg/L', isBioAltered('pcr'));
+  pushChemRaw('Potasio', b.potasio, 'mEq/L', isBioAltered('potasio'));
+  pushChemRaw('Sodio', b.sodio, 'mEq/L', isBioAltered('sodio'));
+  if (crParsed !== null && finiteNum(safeC.egfr) != null) {
+    chemEntries.push({
+      sortKey: 'TFG estimada (CKD-EPI 2021)',
+      text: `TFG estimada (CKD-EPI 2021) ${f1(safeC.egfr)} mL/min/1.73m²`,
+      isAltered: Boolean(safeC.egfrFlag && safeC.egfrFlag.level !== 'ok')
+    });
+  }
+  pushChemRaw('TGO', b.tgo, 'U/L', isBioAltered('tgo'));
+  pushChemRaw('TGP', b.tgp, 'U/L', isBioAltered('tgp'));
+  pushChemRaw('Triglicéridos', b.tg, 'mg/dL', isBioAltered('tg'));
+  pushChemRaw('Urea', b.urea, 'mg/dL', isBioAltered('urea'));
 
   chemEntries.sort((x, y) => x.sortKey.localeCompare(y.sortKey, 'es', { sensitivity: 'base' }));
 
@@ -570,301 +1022,319 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     ...chemEntries.map(({ text, isAltered }) => ({ text, isAltered }))
   ];
 
+  const hasLabs = labEntries.length > 0;
   const fechaLabsFormateada = formatDateES(b.fecha);
   const labDateShort = formatDateShortES(b.fecha);
-  const labHeaderTitle = 'Datos de laboratorio:';
+  const labHeaderTitle = hasLabs ? 'Datos de laboratorio:' : '';
 
-  const datosLaboratorioTexto = labEntries.length > 0
+  const datosLaboratorioTexto = hasLabs
     ? `${labDateShort ? `${labDateShort} ` : ''}${labEntries.map(e => e.text).join(', ')}.`
-    : 'Sin resultados de laboratorio registrados al momento de la evaluación.';
+    : '';
 
-  // E. Datos antropométricos + Diagnóstico nutricional (como viñeta final del bloque)
-  const metodoEstimacionText = resolveAntroEstimationText(a.metodoEstimacion);
+  // E. Datos antropométricos + Diagnóstico nutricional (estrictamente condicional, sin guiones vacíos)
+  const metodoEstimacionText = resolveAntroEstimationText(a);
   const antroHeaderTitle = metodoEstimacionText
     ? `Datos antropométricos: (${metodoEstimacionText}).`
     : 'Datos antropométricos:';
 
   const pesoNum = num(a.peso);
+  const pesoDisplay = cleanPositiveDisplay(a.peso);
   const tallaNum = num(a.talla);
-  const tallaM = tallaNum != null && tallaNum > 0 ? (tallaNum / 100).toFixed(2) : null;
-  const antroLines = [
-    `Peso: ${pesoNum != null && pesoNum > 0 ? `${a.peso} kg` : '— kg'}`,
-    `Talla: ${tallaM != null ? `${tallaM} m` : '— m'}`,
-    `IMC: ${safeC.imc != null ? `${f2(safeC.imc)} kg/m²` : '— kg/m²'}`
-  ];
+  const tallaMeters = tallaNum != null && tallaNum > 0
+    ? (tallaNum > 3 ? tallaNum / 100 : tallaNum)
+    : null;
+  const tallaM = tallaMeters != null ? tallaMeters.toFixed(2) : null;
 
-  const pesoSecoDisplay = safeC.pesoSeco != null ? f1(safeC.pesoSeco) : (a.pesoSeco || null);
-  if (pesoSecoDisplay) {
-    antroLines.push(`Peso seco estimado: ${pesoSecoDisplay} kg${safeC.imcSeco != null ? ` (IMC peso seco: ${f2(safeC.imcSeco)} kg/m²)` : ''}`);
-  }
-  if (a.habitual) {
-    antroLines.push(`Peso habitual: ${a.habitual} kg${safeC.cambio != null ? ` (cambio: ${fs(-safeC.cambio)} %)` : ''}`);
-  }
-  if (a.cb) antroLines.push(`Circunferencia media del brazo (CB): ${a.cb} cm`);
-  if (safeC.cmb != null) antroLines.push(`Circunferencia muscular del brazo (CMB): ${f1(safeC.cmb)} cm`);
-  if (a.cintura) antroLines.push(`Circunferencia de cintura: ${a.cintura} cm`);
-  if (safeC.icc != null) antroLines.push(`Índice cintura/cadera: ${f2(safeC.icc)}`);
-  if (a.pc) antroLines.push(`Perímetro cefálico: ${a.pc} cm`);
+  const imcVal = (finiteNum(safeC.imc) != null && safeC.imc > 0)
+    ? safeC.imc
+    : (pesoNum != null && pesoNum > 0 && tallaMeters != null && tallaMeters > 0
+      ? pesoNum / (tallaMeters * tallaMeters)
+      : null);
 
-  let diagNutri = '';
-  if (isEmbarazada && safeC.pregnancyEval) {
-    diagNutri = `${safeC.pregnancyEval.diagnosis} según la gráfica para evaluación nutricional de la embarazada (Atalah / MINSAL) con ${g.semGestacional || 'gestación activa'} semanas, meta de ganancia ponderal de ${safeC.pregnancyEval.targetGain}`;
-  } else if (isPediatrico && safeC.pediatricEval?.primaryDiagnosis) {
-    diagNutri = `${safeC.pediatricEval.primaryDiagnosis} según las curvas de crecimiento OMS (MINSAL)`;
-  } else if (safeC.imcCl) {
-    if (isAdultoMayor) {
-      const cleanSeniorLabel = String(safeC.imcCl.label || '')
-        .replace(/\s*\(adulto mayor\)\s*/i, '')
-        .trim();
-      diagNutri = `${cleanSeniorLabel} según el IMC del adulto mayor (OPS)`;
-    } else {
-      diagNutri = `${safeC.imcCl.label} según el IMC del adulto`;
+  const antroLines = [];
+  if (pesoDisplay != null) {
+    antroLines.push(`Peso: ${pesoDisplay} kg`);
+  }
+  if (tallaM != null) {
+    antroLines.push(`Talla: ${tallaM} m`);
+  }
+  if (imcVal != null) {
+    antroLines.push(`IMC: ${f2(imcVal)} kg/m2`);
+  }
+
+  // Diagnóstico nutricional dinámico:
+  // Jamás aplicar cortes de IMC adulto a población pediátrica (< 19 años) ni embarazadas.
+  let baseDiag = '';
+  if (isEmbarazada) {
+    const pregDiag = safeText(safeC.pregnancyEval?.diagnosis);
+    if (pregDiag) {
+      const semText = semGestClean ? ` (${semGestClean} semanas)` : '';
+      baseDiag = `${pregDiag} según la gráfica para evaluación nutricional de la embarazada (Atalah / MINSAL)${semText}`;
+    }
+  } else if (isPediatrico) {
+    const pedDiag = safeText(safeC.pediatricEval?.primaryDiagnosis);
+    if (pedDiag && !safeC.pediatricEval?.error) {
+      baseDiag = `${pedDiag} según las curvas de crecimiento OMS (MINSAL)`;
     }
   } else {
-    diagNutri = 'Estado nutricional en evaluación';
-  }
-
-  // Hallazgos de tamizaje y clínicos agregados al diagnóstico nutricional
-  const hallazgosDiag = [];
-
-  if (safeC.nrs2002?.completed) {
-    const pts = safeC.nrs2002.totalScore;
-    if (safeC.nrs2002.isAtRisk) {
-      hallazgosDiag.push(`riesgo de desnutrición evidenciado por NRS 2002 (${pts} ${pts === 1 ? 'punto' : 'puntos'})`);
-    } else if (pts != null) {
-      hallazgosDiag.push(`sin riesgo nutricional según NRS 2002 (${pts} ${pts === 1 ? 'punto' : 'puntos'})`);
-    } else {
-      hallazgosDiag.push('sin riesgo nutricional según tamizaje NRS 2002');
+    const resolvedImcCl = safeC.imcCl || (imcVal != null ? classifyIMC(imcVal, edadTotalAnos) : null);
+    const imcLabel = safeText(resolvedImcCl?.label);
+    if (imcLabel) {
+      if (isAdultoMayor) {
+        const cleanSeniorLabel = imcLabel
+          .replace(/\s*\(adulto mayor\)\s*/i, '')
+          .trim();
+        baseDiag = `${cleanSeniorLabel} según el IMC del adulto mayor (OPS)`;
+      } else {
+        baseDiag = `${imcLabel} según el IMC del adulto`;
+      }
     }
   }
+
+  const tamizajeParts = [];
+
+  if (safeC.nrs2002?.completed) {
+    const pts = finiteNum(safeC.nrs2002.totalScore);
+    if (safeC.nrs2002.isAtRisk && pts != null) {
+      tamizajeParts.push(`riesgo de desnutrición evidenciado por NRS 2002 (${pts} ${pts === 1 ? 'punto' : 'puntos'})`);
+    } else if (safeC.nrs2002.isAtRisk) {
+      tamizajeParts.push('riesgo de desnutrición evidenciado por NRS 2002');
+    } else if (pts != null) {
+      tamizajeParts.push(`sin riesgo nutricional según NRS 2002 (${pts} ${pts === 1 ? 'punto' : 'puntos'})`);
+    } else {
+      tamizajeParts.push('sin riesgo nutricional según NRS 2002');
+    }
+  }
+
+  if (safeC.mna?.completed) {
+    const totalScore = finiteNum(safeC.mna.totalScore);
+    const screenScore = finiteNum(safeC.mna.screenScore);
+    const isFullMna = safeC.mna.mode === 'full' && totalScore != null;
+    const mnaTag = isFullMna ? 'MNA' : 'MNA-SF';
+    const mnaScoreText = isFullMna
+      ? `${totalScore}/30 puntos`
+      : (screenScore != null ? `${screenScore}/14 puntos` : '');
+    const scoreSuffix = mnaScoreText ? ` (${mnaScoreText})` : '';
+    if (safeC.mna.isMalnourished) {
+      tamizajeParts.push(`desnutrición evidenciada por ${mnaTag}${scoreSuffix}`);
+    } else if (safeC.mna.isAtRisk) {
+      tamizajeParts.push(`riesgo de malnutrición evidenciado por ${mnaTag}${scoreSuffix}`);
+    } else {
+      tamizajeParts.push(`estado nutricional normal según ${mnaTag}${scoreSuffix}`);
+    }
+  }
+
   if (safeC.glim?.completed && safeC.glim.isMalnourished) {
-    hallazgosDiag.push(
+    tamizajeParts.push(
       safeC.glim.stage === 2
         ? 'desnutrición severa según criterios GLIM (Estadio 2)'
         : 'desnutrición moderada según criterios GLIM (Estadio 1)'
     );
   }
-  if (safeC.mna?.completed && (safeC.mna.isAtRisk || safeC.mna.isMalnourished)) {
-    const mnaScoreText = safeC.mna.mode === 'full' ? `${safeC.mna.totalScore}/30 puntos` : `${safeC.mna.screenScore}/14 puntos MNA-SF`;
-    hallazgosDiag.push(
-      safeC.mna.isMalnourished
-        ? `malnutrición evidenciada por MNA (${mnaScoreText})`
-        : `riesgo de malnutrición evidenciado por MNA (${mnaScoreText})`
-    );
-  }
+
   if (safeC.refeeding?.isRisk) {
-    hallazgosDiag.push('riesgo de síndrome de realimentación (ASPEN 2020)');
+    tamizajeParts.push('riesgo de síndrome de realimentación (ASPEN 2020)');
   }
 
-  const hbVal = parseHemogramaNum(
-    b.hemograma?.hemoglobina !== '' && b.hemograma?.hemoglobina != null ? b.hemograma.hemoglobina : b.hemoglobina
-  );
-
-  if (hbVal != null && hbVal < anemiaCutoff) {
-    const morphSuffix = safeC.hemograma?.anemia && (safeC.hemograma.anemia.sizeClass || safeC.hemograma.anemia.chromiaClass)
-      ? ` ${[safeC.hemograma.anemia.sizeClass, safeC.hemograma.anemia.chromiaClass].filter(Boolean).join(' ')}`
-      : '';
-    hallazgosDiag.push(
-      hbVal < severeAnemiaCutoff
+  // Hallazgo hematológico nutricional (anemia según umbrales OMS >= 6 meses)
+  const hbParsed = parseValidLabValue(b.hemograma?.hemoglobina) ?? parseValidLabValue(b.hemoglobina);
+  if (!isInfantUnder6Months && hbParsed !== null && hbParsed.numeric < anemiaCutoff) {
+    const morphParts = [safeText(resolvedHemo?.anemia?.sizeClass), safeText(resolvedHemo?.anemia?.chromiaClass)].filter(Boolean);
+    const morphSuffix = morphParts.length > 0 ? ` ${morphParts.join(' ')}` : '';
+    tamizajeParts.push(
+      hbParsed.numeric < severeAnemiaCutoff
         ? `anemia severa${morphSuffix}`
-        : hbVal < moderateAnemiaCutoff
+        : hbParsed.numeric < moderateAnemiaCutoff
           ? `anemia moderada${morphSuffix}`
           : `anemia leve${morphSuffix}`
     );
   }
-  if (safeC.hemograma?.rtl?.isDepleted) {
-    hallazgosDiag.push(`depleción inmunológica nutricional por RTL (${f0(safeC.hemograma.rtl.value)} células/mm^3, ${safeC.hemograma.rtl.label.toLowerCase()})`);
-  }
-  if (num(b.glucosa) != null && num(b.glucosa) < 70) hallazgosDiag.push('hipoglucemia en ayunas');
-  else if (num(b.glucosa) != null && num(b.glucosa) >= 126) hallazgosDiag.push('hiperglucemia en ayunas');
-  if (num(b.glucosaAzar) != null && num(b.glucosaAzar) < 70) hallazgosDiag.push('hipoglucemia sin ayunas');
-  else if (num(b.glucosaAzar) != null && num(b.glucosaAzar) >= 200) hallazgosDiag.push('hiperglucemia sin ayunas');
 
-  const kVal = num(b.potasio);
-  if (kVal != null && kVal > 5.0) hallazgosDiag.push('hiperpotasemia');
-  else if (kVal != null && kVal < 3.5) hallazgosDiag.push('hipopotasemia');
-
-  const pVal = num(b.fosforo);
-  if (pVal != null && pVal < 2.5) hallazgosDiag.push('hipofosfatemia');
-
-  const mgVal = num(b.magnesio);
-  if (mgVal != null && mgVal < 1.7) hallazgosDiag.push('hipomagnesemia');
-
-  if ((num(b.creatinina) != null && num(b.creatinina) > (isFem ? 1.1 : 1.3)) || (safeC.egfr != null && safeC.egfr < 60)) {
-    hallazgosDiag.push('compromiso de la función renal');
-  }
-  if (num(b.acidoUrico) != null && num(b.acidoUrico) > (isFem ? 6.0 : 7.0)) hallazgosDiag.push('hiperuricemia');
-  if (
-    (num(b.bilirrubinaTotal) != null && num(b.bilirrubinaTotal) > 1.2) ||
-    (num(b.bilirrubinaDirecta) != null && num(b.bilirrubinaDirecta) > 0.3) ||
-    (num(b.tgo) != null && num(b.tgo) > (isFem ? 32 : 40)) ||
-    (num(b.tgp) != null && num(b.tgp) > (isFem ? 33 : 41)) ||
-    (num(b.fosfatasaAlcalina) != null && num(b.fosfatasaAlcalina) > (isFem ? 104 : 129)) ||
-    (num(b.ggt) != null && num(b.ggt) > (isFem ? 42 : 61))
-  ) {
-    hallazgosDiag.push('alteración del perfil hepático');
-  }
-  if ((num(b.amilasa) != null && num(b.amilasa) >= 300) || (num(b.lipasa) != null && num(b.lipasa) >= 180)) {
-    hallazgosDiag.push('elevación marcada de enzimas pancreáticas (≥ 3× LSN)');
+  const diagParts = [baseDiag, ...tamizajeParts].filter(Boolean);
+  let diagNutri = '';
+  if (diagParts.length > 0) {
+    const joined = diagParts.join(', ').replace(/\.+$/, '');
+    diagNutri = `${baseDiag ? joined : capitalizeFirst(joined)}.`;
   }
 
-  // Criterios temporales de pérdida de peso significativa (Blackburn)
-  const isSignificantLoss = safeC.cambioCl
-    ? (safeC.cambioCl.level === 'warn' || safeC.cambioCl.level === 'crit')
-    : (safeC.cambio != null && safeC.cambio >= 5);
-  if (isSignificantLoss && safeC.cambio != null && safeC.cambio > 0) {
-    const perStr = safeC.per?.l ? ` en ${safeC.per.l.toLowerCase()}` : '';
-    hallazgosDiag.push(`pérdida de peso significativa (${f1(safeC.cambio)} %${perStr})`);
-  }
+  const hasAntroSection = antroLines.length > 0 || Boolean(diagNutri);
 
-  if (hallazgosDiag.length > 0) {
-    diagNutri += `, ${hallazgosDiag.join(', ')}`;
-  }
-  diagNutri += '.';
-
-  // F. Requerimientos nutricionales (sin fabricar valores desde defaults cuando VCT/macros no están calculados)
+  // F. Requerimientos nutricionales (condicional: no muestra líneas vacías ni fabrica valores)
   const kcalkgNum = num(r.kcalkg);
   const protGkgNum = num(r.gkg?.p);
   const isKgFormula = ['kg', 'kdoqi', 'espen'].includes(r.formula);
 
-  const reqKcal = safeC.vct != null
-    ? f0(safeC.vct)
-    : (isKgFormula && kcalkgNum != null && kcalkgNum > 0 && pesoNum != null && pesoNum > 0 ? f0(kcalkgNum * pesoNum) : '—');
-  const reqProt = safeC.macros?.p?.g != null
-    ? f0(safeC.macros.p.g)
-    : (r.modo === 'gkg' && protGkgNum != null && protGkgNum > 0 && pesoNum != null && pesoNum > 0 ? f0(protGkgNum * pesoNum) : '—');
-  const reqLiq = safeC.liquidos != null ? f0(safeC.liquidos) : '—';
+  const reqKcalVal = (finiteNum(safeC.vct) != null && safeC.vct > 0)
+    ? safeC.vct
+    : (isKgFormula && kcalkgNum != null && kcalkgNum > 0 && pesoNum != null && pesoNum > 0
+      ? kcalkgNum * pesoNum
+      : null);
+
+  const reqProtVal = (finiteNum(safeC.macros?.p?.g) != null && safeC.macros.p.g > 0)
+    ? safeC.macros.p.g
+    : (r.modo === 'gkg' && protGkgNum != null && protGkgNum > 0 && pesoNum != null && pesoNum > 0
+      ? protGkgNum * pesoNum
+      : null);
+
+  const reqKcal = f0(reqKcalVal);
+  const reqProt = f0(reqProtVal);
+  const reqLiq = (finiteNum(safeC.liquidos) != null && safeC.liquidos > 0)
+    ? f0(safeC.liquidos)
+    : null;
 
   const reqLines = [];
   if (includeDetailedMacros) {
-    let calDetalle = `Calóricos: ${reqKcal} kcal/día`;
-    if (safeC.kcalkg != null) calDetalle += ` (${f1(safeC.kcalkg)} kcal/kg/día)`;
-    const usesGebEta = !safeC.kgMode && r.formula !== 'riss';
-    if (usesGebEta && safeC.geb != null) {
-      calDetalle += ` [GEB: ${f0(safeC.geb)} kcal`;
-      if (safeC.etaKcal > 0) calDetalle += `, ETA: +${f0(safeC.etaKcal)} kcal (${safeC.etaPct ?? 10}%)`;
-      calDetalle += ']';
+    if (reqKcal) {
+      let calDetalle = `Calóricos: ${reqKcal} kcal/día`;
+      if (finiteNum(safeC.kcalkg) != null) {
+        calDetalle += ` (${f1(safeC.kcalkg)} kcal/kg/día)`;
+      }
+      const usesGebEta = !safeC.kgMode && r.formula !== 'riss';
+      if (usesGebEta && finiteNum(safeC.geb) != null) {
+        calDetalle += ` [GEB: ${f0(safeC.geb)} kcal`;
+        const etaKcalVal = finiteNum(safeC.etaKcal);
+        if (etaKcalVal != null && etaKcalVal > 0) {
+          const etaPctVal = finiteNum(safeC.etaPct);
+          calDetalle += `, ETA: +${f0(etaKcalVal)} kcal${etaPctVal != null ? ` (${etaPctVal}%)` : ''}`;
+        }
+        calDetalle += ']';
+      }
+      reqLines.push(`${calDetalle}.`);
     }
-    reqLines.push(`${calDetalle}.`);
-    reqLines.push(
-      `Proteicos: ${reqProt} g/día${safeC.macros?.p?.gkg != null ? ` (${f1(safeC.macros.p.gkg)} g/kg/día, ${f1(safeC.macros.p.pct)}% VCT)` : ''}.`
-    );
-    if (safeC.macros) {
-      reqLines.push(`Carbohidratos: ${f0(safeC.macros.c.g)} g/día (${f1(safeC.macros.c.pct)}% VCT).`);
-      reqLines.push(`Lípidos: ${f0(safeC.macros.l.g)} g/día (${f1(safeC.macros.l.pct)}% VCT).`);
+    if (reqProt) {
+      const pGkg = finiteNum(safeC.macros?.p?.gkg);
+      const pPct = finiteNum(safeC.macros?.p?.pct);
+      const pMeta = [];
+      if (pGkg != null) pMeta.push(`${f1(pGkg)} g/kg/día`);
+      if (pPct != null) pMeta.push(`${f1(pPct)}% VCT`);
+      const protDetail = pMeta.length > 0 ? ` (${pMeta.join(', ')})` : '';
+      reqLines.push(`Proteicos: ${reqProt} g/día${protDetail}.`);
     }
-    if (safeC.liquidos != null) {
+    if (finiteNum(safeC.macros?.c?.g) != null) {
+      const cPct = finiteNum(safeC.macros?.c?.pct);
+      const choPctText = cPct != null ? ` (${f1(cPct)}% VCT)` : '';
+      reqLines.push(`Carbohidratos: ${f0(safeC.macros.c.g)} g/día${choPctText}.`);
+    }
+    if (finiteNum(safeC.macros?.l?.g) != null) {
+      const lPct = finiteNum(safeC.macros?.l?.pct);
+      const lipPctText = lPct != null ? ` (${f1(lPct)}% VCT)` : '';
+      reqLines.push(`Lípidos: ${f0(safeC.macros.l.g)} g/día${lipPctText}.`);
+    }
+    if (reqLiq) {
       reqLines.push(`Líquidos: ${reqLiq} mL/día.`);
     }
   } else {
-    reqLines.push(`Calóricos: ${reqKcal} kcal/día.`);
-    reqLines.push(`Proteicos: ${reqProt} g/día.`);
+    if (reqKcal) reqLines.push(`Calóricos: ${reqKcal} kcal/día.`);
+    if (reqProt) reqLines.push(`Proteicos: ${reqProt} g/día.`);
   }
 
-  if (safeC.refeeding?.isRisk) {
-    const minK = safeC.refeeding.initialPrescriptionKcalKg?.min ?? 10;
-    const maxK = safeC.refeeding.initialPrescriptionKcalKg?.max ?? 20;
+  if (safeC.refeeding?.isRisk && reqLines.length > 0) {
+    const minK = finiteNum(safeC.refeeding.initialPrescriptionKcalKg?.min) ?? 10;
+    const maxK = finiteNum(safeC.refeeding.initialPrescriptionKcalKg?.max) ?? 20;
     reqLines.push(`Realimentación (ASPEN 2020): inicio progresivo con ${minK}–${maxK} kcal/kg/día y monitoreo/reposición de fósforo, potasio y magnesio.`);
   }
 
-  // G. Prescripción dietoterapéutica (usando nombres oficiales RIISS)
-  const primaryDietId = pl.riss?.primaryDiet || '';
-  const rawPrimaryName = primaryDietId ? (RISS_DIET_MAP[primaryDietId] || 'Dieta hospitalaria') : 'Dieta normal o corriente';
-  const primaryName = normalizeDietWord(rawPrimaryName);
-  const rissSec = (pl.riss?.secondaryDiets || []).map(formatSecondaryDietAdjective).filter(Boolean);
+  const hasReqSection = reqLines.length > 0;
 
-  let prescripcionTexto = primaryName;
-  if (rissSec.length > 0) {
-    prescripcionTexto += `, ${joinSpanishList(rissSec)}`;
-  }
+  // G. Prescripción dietoterapéutica (una sola línea limpia con "- " sin duplicar "Dieta")
+  const primaryDietRaw = pl.riss?.customDiet || pl.riss?.primaryDiet || '';
+  const secondaryDietsRaw = Array.isArray(pl.riss?.secondaryDiets) ? pl.riss.secondaryDiets : [];
+  const prescripcionTexto = formatCleanDietPrescription(primaryDietRaw, secondaryDietsRaw);
+  const hasPrescripcion = Boolean(prescripcionTexto);
 
-  const sCfg = pl.snackConfig;
-  if (sCfg === 'none') {
-    prescripcionTexto += ' fraccionada en 3 tiempos de comida';
-  } else if (sCfg === 'pm_only') {
-    prescripcionTexto += ' fraccionada en 4 tiempos de comida (desayuno, almuerzo, merienda PM y cena)';
-  } else if (sCfg === 'am_only') {
-    prescripcionTexto += ' fraccionada en 4 tiempos de comida (desayuno, merienda AM, almuerzo y cena)';
-  } else if (sCfg === 'both' && (primaryDietId || rissSec.length > 0)) {
-    prescripcionTexto += ' fraccionada en 5 tiempos de comida';
-  }
-
-  if (!prescripcionTexto.endsWith('.')) {
-    prescripcionTexto += '.';
-  }
-
-  // H. Educación alimentaria y nutricional (opcional, desactivada por defecto para respetar el formato hospitalario conciso)
+  // H. Educación alimentaria y nutricional (desactivada por defecto; detrás del switch opcional)
   const eduParagraphs = [];
-  const dxLower = dxFormatted.toLowerCase();
-  const hasDiabetes = cl.pat?.dm2 || cl.pat?.dm1 || dxLower.includes('diabet');
-  if (hasDiabetes || rissSec.includes('baja en carbohidratos simples')) {
-    eduParagraphs.push(
-      'Evitar el consumo de azúcares simples como refrescos, miel, mermelada, gelatina con azúcar, dulce de panela, dulces, panes dulces o bebidas azucaradas.'
-    );
-    eduParagraphs.push(
-      'Se brinda educación alimentaria y nutricional sobre la importancia de distribuir los carbohidratos complejos en tiempos de comida fraccionados para favorecer el control glucémico y la tolerancia digestiva.'
-    );
-  } else {
-    eduParagraphs.push(
-      'Se brinda educación alimentaria y nutricional sobre la importancia de mantener horarios regulares y fraccionamiento adecuado para asegurar un aporte energético y proteico estable durante el día.'
-    );
-  }
+  if (includeEducation) {
+    const dxLower = dxFormatted.toLowerCase();
+    const rissSecLower = secondaryDietsRaw.map(formatSecondaryDietAdjective);
+    const hasDiabetes = cl.pat?.dm2 || cl.pat?.dm1 || dxLower.includes('diabet');
+    if (hasDiabetes || rissSecLower.includes('baja en carbohidratos simples')) {
+      eduParagraphs.push(
+        'Evitar el consumo de azúcares simples como refrescos, miel, mermelada, gelatina con azúcar, dulce de panela, dulces, panes dulces o bebidas azucaradas.'
+      );
+      eduParagraphs.push(
+        'Se brinda educación alimentaria y nutricional sobre la importancia de distribuir los carbohidratos complejos en tiempos de comida fraccionados para favorecer el control glucémico y la tolerancia digestiva.'
+      );
+    } else {
+      eduParagraphs.push(
+        'Se brinda educación alimentaria y nutricional sobre la importancia de mantener horarios regulares y fraccionamiento adecuado para asegurar un aporte energético y proteico estable durante el día.'
+      );
+    }
 
-  const hasHTA = cl.pat?.hta || dxLower.includes('hipertens');
-  const hasRenal = cl.pat?.erc || dxLower.includes('renal') || (safeC.egfr != null && safeC.egfr < 60);
-  if (hasHTA || hasRenal) {
-    eduParagraphs.push(
-      'Se orienta a disminuir el consumo de sal, consomés, embutidos y enlatados para el control tensional y protección renal.'
-    );
-  }
-  if (hasRenal && rissSec.includes('baja en potasio')) {
-    eduParagraphs.push(
-      'Para el control del potasio, se instruye en la técnica de remojo prolongado y doble cocción de verduras y tubérculos (descartando el agua de cocción), evitando sustitutos de sal a base de cloruro de potasio.'
-    );
-  }
-  if (g.medList && g.medList.length > 0) {
-    const medNotes = g.medList.map(m => {
-      let txt = `${m.nombre}`;
-      if (m.relacionComidas === 'con_comidas') txt += ' (tomar junto con las comidas principales)';
-      else if (m.relacionComidas === 'en_ayunas') txt += ' (tomar en ayunas separado de los alimentos)';
-      return txt;
-    }).join('; ');
-    eduParagraphs.push(`Coordinación farmacológica: sincronizar los medicamentos prescritos (${medNotes}) según los horarios de comida.`);
-  }
-  if (pl.recs && String(pl.recs).trim()) {
-    const rawLines = String(pl.recs).split('\n').map(l => l.trim()).filter(Boolean);
-    if (rawLines.length > 0) {
-      eduParagraphs.push('Recomendaciones dietoterapéuticas específicas:');
-      rawLines.forEach(l => {
-        if (l.startsWith('---') || l.startsWith('===')) {
-          eduParagraphs.push(`[${l.replace(/[-=]/g, '').trim()}]:`);
-        } else {
-          eduParagraphs.push(l.startsWith('•') || l.startsWith('-') ? l : `• ${l}`);
-        }
-      });
+    const hasHTA = cl.pat?.hta || dxLower.includes('hipertens');
+    const hasRenal = cl.pat?.erc || dxLower.includes('renal') || (crParsed !== null && finiteNum(safeC.egfr) != null && safeC.egfr < 60);
+    if (hasHTA || hasRenal) {
+      eduParagraphs.push(
+        'Se orienta a disminuir el consumo de sal, consomés, embutidos y enlatados para el control tensional y protección renal.'
+      );
+    }
+    if (hasRenal && rissSecLower.includes('baja en potasio')) {
+      eduParagraphs.push(
+        'Para el control del potasio, se instruye en la técnica de remojo prolongado y doble cocción de verduras y tubérculos (descartando el agua de cocción), evitando sustitutos de sal a base de cloruro de potasio.'
+      );
+    }
+    if (Array.isArray(g.medList) && g.medList.length > 0) {
+      const medNotes = g.medList
+        .filter(m => isPlainObject(m) && safeText(m.nombre))
+        .map(m => {
+          let txt = safeText(m.nombre);
+          if (m.relacionComidas === 'con_comidas') txt += ' (tomar junto con las comidas principales)';
+          else if (m.relacionComidas === 'en_ayunas') txt += ' (tomar en ayunas separado de los alimentos)';
+          return txt;
+        })
+        .join('; ');
+      if (medNotes) {
+        eduParagraphs.push(`Coordinación farmacológica: sincronizar los medicamentos prescritos (${medNotes}) según los horarios de comida.`);
+      }
+    }
+    const recsText = safeText(pl.recs);
+    if (recsText) {
+      const rawRecLines = recsText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (rawRecLines.length > 0) {
+        eduParagraphs.push('Recomendaciones dietoterapéuticas específicas:');
+        rawRecLines.forEach(l => {
+          if (l.startsWith('---') || l.startsWith('===')) {
+            eduParagraphs.push(`[${l.replace(/[-=]/g, '').trim()}]:`);
+          } else {
+            eduParagraphs.push(l.startsWith('•') || l.startsWith('-') ? l : `- ${l}`);
+          }
+        });
+      }
     }
   }
 
-  // Texto plano completo (fiel a la estructura hospitalaria solicitada)
+  // Ensamblaje exacto del texto plano (respetando saltos de línea, guiones "- " y puntuación)
   const rawLines = [
     headerLine1,
     headerLine2,
-    headerLine3,
-    parrafoIntro1,
-    parrafoIntro2,
-    labHeaderTitle,
-    datosLaboratorioTexto,
-    antroHeaderTitle,
-    ...antroLines.map(line => `* ${line}`),
-    `* Diagnóstico nutricional: ${diagNutri}`,
-    'Requerimientos nutricionales:',
-    ...reqLines.map(line => `* ${line}`),
-    'Prescripción dietoterapéutica:',
-    `* ${prescripcionTexto}`
+    headerLine3
   ];
 
+  if (parrafoIntro1) rawLines.push(parrafoIntro1);
+  if (parrafoIntro2) rawLines.push(parrafoIntro2);
+
+  if (hasLabs) {
+    rawLines.push(labHeaderTitle, datosLaboratorioTexto);
+  }
+
+  if (hasAntroSection) {
+    rawLines.push(antroHeaderTitle);
+    antroLines.forEach(line => rawLines.push(`- ${line}`));
+    if (diagNutri) rawLines.push(`- Diagnóstico nutricional: ${diagNutri}`);
+  }
+
+  if (hasReqSection) {
+    rawLines.push('Requerimientos nutricionales:');
+    reqLines.forEach(line => rawLines.push(`- ${line}`));
+  }
+
+  if (hasPrescripcion) {
+    rawLines.push('Prescripción dietoterapéutica:');
+    rawLines.push(`- ${prescripcionTexto}`);
+  }
+
   if (includeEducation && eduParagraphs.length > 0) {
-    rawLines.push('', 'Educación alimentaria y nutricional:', ...eduParagraphs);
+    rawLines.push('Educación alimentaria y nutricional:', ...eduParagraphs);
   }
 
   const fullRawText = rawLines.join('\n');
@@ -886,16 +1356,24 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     headerLine3,
     parrafoIntro1,
     parrafoIntro2,
+    usedDefaultOrientacion,
+    hasContraindicatedDefaultOrientacion: contraindicatedDefaultOrientacion,
+    clinObsItems,
+    hasLabs,
     labHeaderTitle,
     labDateShort,
     labEntries,
     datosLaboratorioTexto,
+    hasAntroSection,
     antroHeaderTitle,
     antroMethodText: metodoEstimacionText,
     antroLines,
     diagNutri,
+    hasReqSection,
     reqLines,
+    hasPrescripcion,
     prescripcionTexto,
+    includeEducationAndDetailedMacros,
     includeDetailedMacros,
     includeEducation,
     eduParagraphs,
@@ -905,11 +1383,12 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
 
 // Helper: divide "Etiqueta: valor" para resaltar solo la etiqueta en negrita
 export function splitLabelValue(line) {
-  const idx = String(line || '').indexOf(':');
-  if (idx === -1) return { label: '', value: String(line || '') };
+  const str = String(line ?? '');
+  const idx = str.indexOf(':');
+  if (idx === -1) return { label: '', value: str };
   return {
-    label: line.slice(0, idx + 1) + ' ',
-    value: line.slice(idx + 1).trimStart()
+    label: str.slice(0, idx + 1) + ' ',
+    value: str.slice(idx + 1).trimStart()
   };
 }
 
@@ -917,7 +1396,7 @@ const SECTION_HEADER_RE = /^(Nota de |Hecho por:|NUTRICIÓN$|Datos de laboratori
 
 // Parsea texto editado manualmente en bloques semánticos compartidos por vista previa, impresión y .docx
 export function parseRawClinicalNoteLines(rawText) {
-  const lines = String(rawText || '').split('\n');
+  const lines = String(rawText ?? '').replace(/\r\n?/g, '\n').split('\n');
   const blocks = [];
   let currentList = null;
 
@@ -983,9 +1462,14 @@ function buildDocxFromRawText(rawText) {
         children: [new TextRun({ text: sanitizeXmlText(block.text), bold: true, size: 22 })]
       }));
     } else if (block.type === 'heading') {
+      const safeHeading = sanitizeXmlText(block.text);
+      const { label, value } = splitLabelValue(safeHeading);
+      const hasSuffix = Boolean(label && value);
       children.push(new Paragraph({
         spacing: { before: 80, after: 40 },
-        children: [new TextRun({ text: sanitizeXmlText(block.text), bold: true, size: 22 })]
+        children: hasSuffix
+          ? [new TextRun({ text: label, bold: true, size: 22 }), new TextRun({ text: value, size: 21 })]
+          : [new TextRun({ text: safeHeading, bold: true, size: 22 })]
       }));
     } else {
       children.push(new Paragraph({
@@ -1017,34 +1501,24 @@ function buildDocxFromRawText(rawText) {
   });
 }
 
-// Genera el documento Word (.docx) nativo con formato hospitalario limpio y sobrio
+// Genera el documento Word (.docx) nativo con formato hospitalario limpio y condicional
 export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawTextOverride = null) {
   if (typeof rawTextOverride === 'string') {
-    if (!rawTextOverride.trim()) {
+    const sanitizedRaw = sanitizeXmlText(rawTextOverride);
+    if (!sanitizedRaw.trim()) {
       throw new Error('La nota editada está vacía. Escriba contenido o restaure la nota automática antes de descargar.');
     }
-    const editedDoc = buildDocxFromRawText(rawTextOverride);
+    const editedDoc = buildDocxFromRawText(sanitizedRaw);
     return await Packer.toBlob(editedDoc);
   }
 
-  const note = customNoteData || generateClinicalNoteData(p, c);
-
-  const labRuns = Array.isArray(note.labEntries) && note.labEntries.length > 0
-    ? [
-        ...(note.labDateShort ? [new TextRun({ text: `${sanitizeXmlText(note.labDateShort)} ` })] : []),
-        ...note.labEntries.flatMap((entry, idx) => [
-          new TextRun({ text: sanitizeXmlText(entry.text), bold: Boolean(entry.isAltered) }),
-          new TextRun({ text: idx < note.labEntries.length - 1 ? ', ' : '.' })
-        ])
-      ]
-    : [new TextRun({ text: sanitizeXmlText(note.datosLaboratorioTexto || '') })];
-
-  const antroTitleRuns = note.antroMethodText
-    ? [
-        new TextRun({ text: 'Datos antropométricos: ', bold: true, size: 22 }),
-        new TextRun({ text: `(${sanitizeXmlText(note.antroMethodText)}).`, size: 21 })
-      ]
-    : [new TextRun({ text: 'Datos antropométricos:', bold: true, size: 22 })];
+  const note = isPlainObject(customNoteData) ? customNoteData : generateClinicalNoteData(p, c);
+  const safeAntroLines = Array.isArray(note.antroLines)
+    ? note.antroLines.filter(line => typeof line === 'string' && line.trim())
+    : [];
+  const safeLabEntries = Array.isArray(note.labEntries)
+    ? note.labEntries.filter(entry => isPlainObject(entry) && typeof entry.text === 'string' && entry.text.trim())
+    : [];
 
   const children = [
     // A. Encabezado hospitalario (3 líneas)
@@ -1059,83 +1533,132 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
     new Paragraph({
       spacing: { after: 140 },
       children: [new TextRun({ text: sanitizeXmlText(note.headerLine3 || 'NUTRICIÓN'), bold: true, size: 22 })]
-    }),
-
-    // B. Identificación y anamnesis alimentaria
-    new Paragraph({
-      spacing: { after: 120 },
-      children: [new TextRun({ text: sanitizeXmlText(note.parrafoIntro1) })]
-    }),
-    new Paragraph({
-      spacing: { after: 140 },
-      children: [new TextRun({ text: sanitizeXmlText(note.parrafoIntro2) })]
-    }),
-
-    // C. Datos de laboratorio (exámenes alterados en negrita)
-    new Paragraph({
-      spacing: { after: 40 },
-      children: [new TextRun({ text: sanitizeXmlText(note.labHeaderTitle || 'Datos de laboratorio:'), bold: true, size: 22 })]
-    }),
-    new Paragraph({
-      spacing: { after: 140 },
-      children: labRuns
-    }),
-
-    // D. Datos antropométricos + Diagnóstico nutricional
-    new Paragraph({
-      spacing: { after: 40 },
-      children: antroTitleRuns
-    }),
-    ...note.antroLines.map(line => {
-      const safeLine = sanitizeXmlText(line);
-      const { label, value } = splitLabelValue(safeLine);
-      return new Paragraph({
-        bullet: { level: 0 },
-        spacing: { after: 40 },
-        children: label
-          ? [new TextRun({ text: label, bold: true }), new TextRun({ text: value })]
-          : [new TextRun({ text: safeLine })]
-      });
-    }),
-    new Paragraph({
-      bullet: { level: 0 },
-      spacing: { after: 140 },
-      children: [
-        new TextRun({ text: 'Diagnóstico nutricional: ', bold: true }),
-        new TextRun({ text: sanitizeXmlText(note.diagNutri) })
-      ]
-    }),
-
-    // E. Requerimientos nutricionales
-    new Paragraph({
-      spacing: { after: 40 },
-      children: [new TextRun({ text: 'Requerimientos nutricionales:', bold: true, size: 22 })]
-    }),
-    ...note.reqLines.map(line => {
-      const safeLine = sanitizeXmlText(line);
-      const { label, value } = splitLabelValue(safeLine);
-      return new Paragraph({
-        bullet: { level: 0 },
-        spacing: { after: 40 },
-        children: label
-          ? [new TextRun({ text: label, bold: true }), new TextRun({ text: value })]
-          : [new TextRun({ text: safeLine })]
-      });
-    }),
-
-    // F. Prescripción dietoterapéutica
-    new Paragraph({
-      spacing: { before: 100, after: 40 },
-      children: [new TextRun({ text: 'Prescripción dietoterapéutica:', bold: true, size: 22 })]
-    }),
-    new Paragraph({
-      bullet: { level: 0 },
-      spacing: { after: 140 },
-      children: [new TextRun({ text: sanitizeXmlText(note.prescripcionTexto) })]
     })
   ];
 
-  // G. Educación alimentaria y nutricional (solo si fue activada)
+  // B. Identificación y narrativa clínica
+  if (note.parrafoIntro1) {
+    children.push(
+      new Paragraph({
+        spacing: { after: 120 },
+        children: [new TextRun({ text: sanitizeXmlText(note.parrafoIntro1) })]
+      })
+    );
+  }
+  if (note.parrafoIntro2) {
+    children.push(
+      new Paragraph({
+        spacing: { after: 140 },
+        children: [new TextRun({ text: sanitizeXmlText(note.parrafoIntro2) })]
+      })
+    );
+  }
+
+  // C. Datos de laboratorio (solo si existen laboratorios con valores válidos)
+  if (note.hasLabs && safeLabEntries.length > 0) {
+    const labRuns = [
+      ...(note.labDateShort ? [new TextRun({ text: `${sanitizeXmlText(note.labDateShort)} ` })] : []),
+      ...safeLabEntries.flatMap((entry, idx) => [
+        new TextRun({ text: sanitizeXmlText(entry.text), bold: Boolean(entry.isAltered) }),
+        new TextRun({ text: idx < safeLabEntries.length - 1 ? ', ' : '.' })
+      ])
+    ];
+    children.push(
+      new Paragraph({
+        spacing: { after: 40 },
+        children: [new TextRun({ text: sanitizeXmlText(note.labHeaderTitle || 'Datos de laboratorio:'), bold: true, size: 22 })]
+      }),
+      new Paragraph({
+        spacing: { after: 140 },
+        children: labRuns
+      })
+    );
+  }
+
+  // D. Datos antropométricos + Diagnóstico nutricional
+  if (note.hasAntroSection) {
+    const antroTitleRuns = note.antroMethodText
+      ? [
+          new TextRun({ text: 'Datos antropométricos: ', bold: true, size: 22 }),
+          new TextRun({ text: `(${sanitizeXmlText(note.antroMethodText)}).`, size: 21 })
+        ]
+      : [new TextRun({ text: 'Datos antropométricos:', bold: true, size: 22 })];
+
+    children.push(
+      new Paragraph({
+        spacing: { after: 40 },
+        children: antroTitleRuns
+      })
+    );
+
+    safeAntroLines.forEach((line, idx) => {
+      const safeLine = sanitizeXmlText(line);
+      const { label, value } = splitLabelValue(safeLine);
+      const isLast = !note.diagNutri && idx === safeAntroLines.length - 1;
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: isLast ? 140 : 40 },
+          children: label
+            ? [new TextRun({ text: label, bold: true }), new TextRun({ text: value })]
+            : [new TextRun({ text: safeLine })]
+        })
+      );
+    });
+
+    if (note.diagNutri) {
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 140 },
+          children: [
+            new TextRun({ text: 'Diagnóstico nutricional: ', bold: true }),
+            new TextRun({ text: sanitizeXmlText(note.diagNutri) })
+          ]
+        })
+      );
+    }
+  }
+
+  // E. Requerimientos nutricionales
+  if (note.hasReqSection && Array.isArray(note.reqLines) && note.reqLines.length > 0) {
+    children.push(
+      new Paragraph({
+        spacing: { after: 40 },
+        children: [new TextRun({ text: 'Requerimientos nutricionales:', bold: true, size: 22 })]
+      })
+    );
+    note.reqLines.forEach((line, idx) => {
+      const safeLine = sanitizeXmlText(line);
+      const { label, value } = splitLabelValue(safeLine);
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: idx === note.reqLines.length - 1 ? 120 : 40 },
+          children: label
+            ? [new TextRun({ text: label, bold: true }), new TextRun({ text: value })]
+            : [new TextRun({ text: safeLine })]
+        })
+      );
+    });
+  }
+
+  // F. Prescripción dietoterapéutica
+  if (note.hasPrescripcion && note.prescripcionTexto) {
+    children.push(
+      new Paragraph({
+        spacing: { before: 40, after: 40 },
+        children: [new TextRun({ text: 'Prescripción dietoterapéutica:', bold: true, size: 22 })]
+      }),
+      new Paragraph({
+        bullet: { level: 0 },
+        spacing: { after: 140 },
+        children: [new TextRun({ text: sanitizeXmlText(note.prescripcionTexto) })]
+      })
+    );
+  }
+
+  // G. Educación alimentaria y nutricional (solo si el switch opcional está activado)
   if (note.includeEducation && Array.isArray(note.eduParagraphs) && note.eduParagraphs.length > 0) {
     children.push(
       new Paragraph({
@@ -1192,16 +1715,15 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
 export async function downloadClinicalNoteDocx(p, c, customNoteData = null, rawTextOverride = null) {
   const blob = await generateClinicalNoteDocx(p, c, customNoteData, rawTextOverride);
 
-  const safePatientName = String(p?.gen?.nombre || '')
-    .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_ ]/g, '')
+  const rawNombre = typeof p?.gen?.nombre === 'string' ? p.gen.nombre : '';
+  const safePatientName = rawNombre
+    .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚüÜñÑ_ ]/g, '')
     .trim()
     .replace(/\s+/g, '_')
     .slice(0, 60) || 'Paciente';
 
-  const safeDateStr = String(p?.gen?.fecha || '')
-    .trim()
-    .replace(/[^0-9\-]/g, '')
-    .slice(0, 10) || getLocalDateISO();
+  const rawFecha = typeof p?.gen?.fecha === 'string' ? p.gen.fecha.trim() : '';
+  const safeDateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawFecha) ? rawFecha : getLocalDateISO();
 
   const filename = `Nota_Nutricional_${safePatientName}_${safeDateStr}.docx`;
 
@@ -1214,6 +1736,6 @@ export async function downloadClinicalNoteDocx(p, c, customNoteData = null, rawT
     a.click();
   } finally {
     if (a.parentNode) a.parentNode.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 }

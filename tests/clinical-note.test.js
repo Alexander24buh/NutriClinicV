@@ -1,273 +1,692 @@
 import { describe, it, expect } from 'vitest';
 import {
   generateClinicalNoteData,
+  generateClinicalNoteDocx,
   formatMedicalDiagnosis,
+  formatCleanDietPrescription,
   formatDateShortES,
+  getOrientacionPresets,
+  hasContraindicatedDefaultOrientacion,
+  stripLeadingPaciente,
   sanitizeXmlText,
+  splitLabelValue,
   parseRawClinicalNoteLines,
   getClinicalNotePrefsKey
 } from '../src/lib/clinicalNoteEngine.js';
 import { evaluateHemograma } from '../src/data/hemogramaDatabase.js';
 
-describe('Nota Clínica de Nutrición — Estructura Hospitalaria Dinámica', () => {
-  it('formatea fechas a DD/MM/YY sin desfase de zona horaria', () => {
-    expect(formatDateShortES('2026-12-01')).toBe('01/12/26');
-    expect(formatDateShortES('01/12/2026')).toBe('01/12/26');
+const FORBIDDEN_EXAMPLE_STRINGS = [
+  '56 años',
+  '3 DEIH',
+  '01/12/26',
+  'Glucosa 80 mg/dL',
+  'NRS 2002 (5 puntos)',
+  'Rosario Vásquez'
+];
+
+describe('Nota Clínica de Nutrición — Refactorización Dinámica Estricta', () => {
+  it('formatea fechas a DD/MM/AA sin desfase de zona horaria', () => {
+    expect(formatDateShortES('2026-08-15')).toBe('15/08/26');
+    expect(formatDateShortES('15/08/2026')).toBe('15/08/26');
+    expect(formatDateShortES('15/08/26')).toBe('15/08/26');
     expect(formatDateShortES('')).toBe('');
+    expect(formatDateShortES(null)).toBe('');
   });
 
-  it('enumera diagnósticos médicos como p1., p2., p3. preservando prioridad clínica y decimales iniciales', () => {
-    expect(formatMedicalDiagnosis('HTA, DM2, ERC estadio 4')).toBe('p1. HTA, p2. DM2, p3. ERC estadio 4');
-    expect(formatMedicalDiagnosis('p1. Neumonía, p2. Sepsis, p3. HTA')).toBe('p1. Neumonía, p2. Sepsis, p3. HTA');
-    expect(formatMedicalDiagnosis('DIABETES MELLITUS TIPO II\nHTA')).toBe('p1. diabetes mellitus tipo II, p2. HTA');
-    expect(formatMedicalDiagnosis('2.5 cm masa hepática, HTA')).toBe('p1. 2.5 cm masa hepática, p2. HTA');
+  it('toma el diagnóstico médico tal cual (p1., p2., etc.) sin mezclar motivo ni duplicar prefijos', () => {
+    expect(formatMedicalDiagnosis('p1. Colecistitis aguda, p2. Hipertensión arterial')).toBe(
+      'p1. Colecistitis aguda, p2. Hipertensión arterial'
+    );
+    expect(formatMedicalDiagnosis('p1. NAC\np2. DM2 descompensada')).toBe(
+      'p1. NAC, p2. DM2 descompensada'
+    );
+    expect(formatMedicalDiagnosis('Diagnóstico médico de p1. Sepsis urinaria, p2. ERC estadio 4.')).toBe(
+      'p1. Sepsis urinaria, p2. ERC estadio 4'
+    );
     expect(formatMedicalDiagnosis('')).toBe('');
   });
 
-  it('genera la estructura hospitalaria exacta rellenando dinámicamente los datos ingresados', () => {
+  it('genera la estructura exacta solicitada con guiones, sin datos de ejemplo ni secciones excluidas por defecto', () => {
     const hemo = evaluateHemograma(
       {
-        globulosRojos: '4.5',
-        hemoglobina: '12.1',
-        hematocrito: '37',
-        globulosBlancos: '8.2',
-        neutrofilosSegPct: '65',
-        plaquetas: '240'
+        hemoglobina: '10.7',
+        plaquetas: '',
+        globulosBlancos: ''
       },
-      { sexo: 'M', edad: 56 }
+      { sexo: 'F', edad: 68 }
     );
 
     const patient = {
       gen: {
         titularNota: 'Licda. Diana Cortez',
-        responsable: 'Rosario Vásquez',
-        expediente: '45210',
-        nombre: 'Carlos Méndez',
-        sexo: 'M',
-        edad: '56',
-        deih: '3',
-        dx: 'Neumonía adquirida en la comunidad, HTA, DM2'
+        servicio: 'Medicina Interna',
+        cama: '14',
+        sexo: 'F',
+        edad: '68',
+        deih: '6',
+        dx: 'p1. Pie diabético infectado, p2. Diabetes mellitus tipo 2 descompensada',
+        motivo: 'Fiebre y úlcera plantar de 5 días de evolución',
+        orientacion: 'colaboradora, anamnesis directa'
       },
       antro: {
-        peso: '68',
-        talla: '172',
+        peso: '62',
+        talla: '158',
         metodoEstimacion: 'altura_rodilla_cmb'
       },
       bio: {
-        fecha: '2026-12-01',
-        acidoUrico: '5.1',
-        albumina: '3.6',
-        calcio: '9.0',
-        cloro: '102',
-        creatinina: '0.9',
-        glucosa: '80',
-        magnesio: '2.0',
-        potasio: '4.2',
-        sodio: '140',
-        tg: '145',
-        hemoglobina: '12.1',
+        fecha: '2026-08-15',
+        glucosa: '275',
+        creatinina: '0.66',
+        sodio: '',
+        potasio: null,
+        albumina: undefined,
         hemograma: hemo.values
       },
-      clin: { sint: {} },
+      clin: {
+        sint: { nauseas: true, masticacion: true }
+      },
       dieta: {
         apetito: 'disminuido',
-        ingesta: '50-75'
+        rec: {
+          des: { txt: 'Avena y huevo' },
+          alm: { txt: 'Pollo con arroz' },
+          cen: { txt: 'Sopa de verduras' }
+        },
+        alergias: 'ninguna'
       },
       req: {},
       plan: {
-        snackConfig: 'both',
         riss: {
           primaryDiet: 'blanda',
-          secondaryDiets: ['hiperproteica', 'hiposodica_leve']
+          secondaryDiets: ['baja_cho']
         }
       }
     };
 
     const calc = {
-      imc: 22.99,
+      imc: 24.84,
       imcCl: { label: 'Peso normal' },
-      nrs2002: { completed: true, isAtRisk: true, totalScore: 5 },
-      vct: 1850,
-      macros: { p: { g: 90, gkg: 1.32, pct: 19.5 }, c: { g: 240, pct: 52 }, l: { g: 59, pct: 28.5 } },
+      mna: { completed: true, mode: 'full', totalScore: 19.5, isAtRisk: true, isMalnourished: false },
+      vct: 1620,
+      macros: { p: { g: 81, gkg: 1.31, pct: 20 }, c: { g: 190, pct: 47 }, l: { g: 59, pct: 33 } },
+      liquidos: 1860,
+      pi: 51.9,
+      pAj: 54.4,
       bio: [],
       hemograma: hemo
     };
 
     const note = generateClinicalNoteData(patient, calc);
 
-    expect(note.headerLine1).toBe('Nota de la Licda. Diana Cortez - #45210 – Carlos Méndez');
-    expect(note.headerLine2).toBe('Hecho por: Rosario Vásquez');
-    expect(note.headerLine3).toBe('NUTRICIÓN');
-    expect(note.parrafoIntro1).toBe(
-      'Paciente del sexo masculino de 56 años de edad en su 3 DEIH con diagnóstico médico de p1. Neumonía adquirida en la comunidad, p2. HTA, p3. DM2.'
-    );
-    expect(note.parrafoIntro2).toContain('Paciente orientado y colaborador durante el interrogatorio, en la anamnesis alimentaria refiere');
-    expect(note.parrafoIntro2).toContain('apetito disminuido');
+    const expectedExact = [
+      'Nota de la Licda. Diana Cortez - Medicina Interna · Cama 14',
+      'Hecho por: Victor Rosales',
+      'NUTRICIÓN',
+      'Paciente del sexo femenino de 68 años de edad en su 6 DEIH con diagnóstico médico de p1. Pie diabético infectado, p2. Diabetes mellitus tipo 2 descompensada.',
+      'Paciente colaboradora, anamnesis directa, en la anamnesis alimentaria refiere apetito disminuido, realizar 3 tiempos de comida habituales, presentar náuseas y dificultad para la masticación. Niega alergias alimentarias.',
+      'Datos de laboratorio:',
+      '15/08/26 Hemoglobina 10.7 g/dL, Creatinina 0.66 mg/dL, Glucosa 275 mg/dL.',
+      'Datos antropométricos: (estimados por altura de rodilla y circunferencia media del brazo).',
+      '- Peso: 62 kg',
+      '- Talla: 1.58 m',
+      '- IMC: 24.84 kg/m2',
+      '- Diagnóstico nutricional: Peso normal según el IMC del adulto mayor (OPS), riesgo de malnutrición evidenciado por MNA (19.5/30 puntos), anemia moderada.',
+      'Requerimientos nutricionales:',
+      '- Calóricos: 1,620 kcal/día.',
+      '- Proteicos: 81 g/día.',
+      'Prescripción dietoterapéutica:',
+      '- Dieta blanda, baja en carbohidratos simples.'
+    ].join('\n');
 
-    // En varón adulto Hb 12.1 < 13.0 OMS -> resaltado en negrita en laboratorio y anemia leve en diagnóstico
-    const hbEntry = note.labEntries.find(e => e.text.startsWith('Hemoglobina'));
-    expect(hbEntry?.isAltered).toBe(true);
-    expect(note.diagNutri).toContain('anemia leve');
+    expect(note.fullRawText).toBe(expectedExact);
 
-    expect(note.labHeaderTitle).toBe('Datos de laboratorio:');
-    expect(note.datosLaboratorioTexto).toMatch(/^01\/12\/26 Glóbulos rojos 4\.5 10e\^6\/uL, Hemoglobina 12\.1 g\/dL, Hematocrito 37 %, Glóbulos blancos 8\.2 10e\^3\/uL, Neutrófilos 65 %, Plaquetas 240 10e\^3\/uL, Ácido úrico 5\.1 mg\/dL, Albúmina 3\.6 g\/dL, Calcio 9\.0 mg\/dL, Cloro 102 mEq\/L, Creatinina 0\.9 mg\/dL, Glucosa 80 mg\/dL, Magnesio 2\.0 mg\/dL, Potasio 4\.2 mEq\/L, Sodio 140 mEq\/L, Triglicéridos 145 mg\/dL\.$/);
-
-    expect(note.antroHeaderTitle).toBe('Datos antropométricos: (estimados por altura de rodilla y circunferencia media del brazo).');
-    expect(note.antroLines).toEqual([
-      'Peso: 68 kg',
-      'Talla: 1.72 m',
-      'IMC: 22.99 kg/m²'
-    ]);
-    expect(note.diagNutri).toContain('Peso normal según el IMC del adulto');
-    expect(note.diagNutri).toContain('riesgo de desnutrición evidenciado por NRS 2002 (5 puntos)');
-
-    expect(note.reqLines).toEqual([
-      'Calóricos: 1,850 kcal/día.',
-      'Proteicos: 90 g/día.'
-    ]);
-    expect(note.prescripcionTexto).toBe('Dieta blanda, hiperproteica e hiposódica leve fraccionada en 5 tiempos de comida.');
-
-    expect(note.fullRawText).toContain('NUTRICIÓN\nPaciente del sexo masculino de 56 años de edad en su 3 DEIH');
-    expect(note.fullRawText).toContain('* Peso: 68 kg\n* Talla: 1.72 m\n* IMC: 22.99 kg/m²\n* Diagnóstico nutricional:');
-    expect(note.fullRawText).toContain('Requerimientos nutricionales:\n* Calóricos: 1,850 kcal/día.\n* Proteicos: 90 g/día.');
-    expect(note.fullRawText).toContain('Prescripción dietoterapéutica:\n* Dieta blanda, hiperproteica e hiposódica leve fraccionada en 5 tiempos de comida.');
-    expect(note.fullRawText).not.toContain('Educación alimentaria y nutricional:');
+    for (const forbidden of FORBIDDEN_EXAMPLE_STRINGS) {
+      expect(note.fullRawText).not.toContain(forbidden);
+    }
+    expect(note.fullRawText).not.toContain('masculino');
+    expect(note.fullRawText).not.toContain('Plaquetas');
+    expect(note.fullRawText).not.toContain('Sodio');
+    expect(note.fullRawText).not.toContain('Fiebre y úlcera');
+    expect(note.fullRawText).not.toContain('Hamwi');
+    expect(note.fullRawText).not.toContain('Peso ideal');
+    expect(note.fullRawText).not.toContain('Peso ajustado');
+    expect(note.fullRawText).not.toContain('Carbohidratos');
+    expect(note.fullRawText).not.toContain('Lípidos');
+    expect(note.fullRawText).not.toContain('Líquidos');
+    expect(note.fullRawText).not.toContain('Educación alimentaria y nutricional');
   });
 
-  it('no inventa datos faltantes, no fabrica kcal/prot desde defaults ni trunca el párrafo 2 sin anamnesis', () => {
-    const note = generateClinicalNoteData(
+  it('omite secciones y campos vacíos, null o undefined sin imprimir etiquetas ni unidades sueltas', () => {
+    const emptyNote = generateClinicalNoteData({}, {});
+
+    expect(emptyNote.fullRawText).toBe([
+      'Nota de la Licda. Diana Cortez - –',
+      'Hecho por: Victor Rosales',
+      'NUTRICIÓN'
+    ].join('\n'));
+
+    expect(emptyNote.hasLabs).toBe(false);
+    expect(emptyNote.hasAntroSection).toBe(false);
+    expect(emptyNote.hasReqSection).toBe(false);
+    expect(emptyNote.hasPrescripcion).toBe(false);
+    expect(emptyNote.fullRawText).not.toContain('Datos de laboratorio:');
+    expect(emptyNote.fullRawText).not.toContain('Datos antropométricos:');
+    expect(emptyNote.fullRawText).not.toContain('Requerimientos nutricionales:');
+    expect(emptyNote.fullRawText).not.toContain('Prescripción dietoterapéutica:');
+    expect(emptyNote.fullRawText).not.toContain('—');
+    expect(emptyNote.fullRawText).not.toContain('masculino');
+
+    const partialNote = generateClinicalNoteData(
       {
-        gen: { sexo: 'F', edad: '30', embarazada: false },
-        antro: { peso: '120', talla: '0' },
-        dieta: { alergias: 'ninguna' },
-        req: { formula: 'mifflin', kcalkg: '30', modo: 'pct', gkg: { p: '1' } }
+        gen: { sexo: 'F', edad: '34' },
+        antro: { peso: '60', talla: '', metodoEstimacion: '', esEstimado: false },
+        bio: {
+          fecha: '2026-09-10',
+          glucosa: '.',
+          creatinina: '   ',
+          plaquetas: '',
+          hemograma: { plaquetas: '', hemoglobina: '' }
+        },
+        req: { formula: 'kg', kcalkg: '.', modo: 'gkg', gkg: { p: '' } }
       },
       { vct: null, macros: null }
     );
 
-    expect(note.headerLine1).toBe('Nota de la Licda. Diana Cortez - # –');
-    expect(note.parrafoIntro1).not.toContain('DEIH');
-    expect(note.parrafoIntro1).toContain('Paciente del sexo femenino de 30 años de edad con diagnóstico médico en estudio clínico.');
-    expect(note.parrafoIntro2).toBe('Paciente orientada y colaboradora durante el interrogatorio. Niega alergias alimentarias.');
-    expect(note.antroHeaderTitle).toBe('Datos antropométricos:');
-    expect(note.antroLines[1]).toBe('Talla: — m');
-    expect(note.datosLaboratorioTexto).toContain('Sin resultados de laboratorio registrados');
-    // No fabrica 3,600 kcal ni 120 g proteína cuando vct/macros son null y la fórmula es Mifflin
-    expect(note.reqLines).toEqual([
-      'Calóricos: — kcal/día.',
-      'Proteicos: — g/día.'
-    ]);
-
-    // Entrada numérica incompleta '.' no debe producir 0 kcal/día ni 0 g/día
-    const notePartial = generateClinicalNoteData(
-      { antro: { peso: '.' }, req: { formula: 'kg', kcalkg: '30', modo: 'gkg', gkg: { p: '1.2' } } },
-      {}
-    );
-    expect(notePartial.reqLines).toEqual([
-      'Calóricos: — kcal/día.',
-      'Proteicos: — g/día.'
-    ]);
+    expect(partialNote.hasLabs).toBe(false);
+    expect(partialNote.fullRawText).not.toContain('Datos de laboratorio:');
+    expect(partialNote.fullRawText).not.toContain('Plaquetas');
+    expect(partialNote.fullRawText).not.toContain('10e^3/uL');
+    expect(partialNote.antroHeaderTitle).toBe('Datos antropométricos:');
+    expect(partialNote.antroHeaderTitle).not.toContain('estimados');
+    expect(partialNote.antroLines).toEqual(['Peso: 60 kg']);
+    expect(partialNote.fullRawText).not.toContain('Talla:');
+    expect(partialNote.fullRawText).not.toContain('IMC:');
+    expect(partialNote.fullRawText).not.toContain('Requerimientos nutricionales:');
   });
 
-  it('aplica umbrales OMS exactos de severidad de anemia y coherencia con negritas en adulto, gestante y pediátrico < 5 años', () => {
-    // 1) Adulto con Hb 10.5 g/dL -> OMS moderada (8.0 - 10.9) y resaltado en laboratorio
-    const hemoAdultMod = evaluateHemograma({ hemoglobina: '10.5' }, { sexo: 'F', edad: 40 });
-    const noteAdultMod = generateClinicalNoteData(
-      { gen: { sexo: 'F', edad: '40' }, bio: { hemograma: hemoAdultMod.values } },
-      { hemograma: hemoAdultMod }
+  it('elimina duplicación de prefijos y preposiciones huérfanas ("hija del paciente", "Paciente Paciente", "Dieta Dieta")', () => {
+    expect(stripLeadingPaciente('Paciente Paciente colaborador')).toBe('colaborador');
+    expect(formatCleanDietPrescription('Dieta Dieta blanda', ['hiperproteica'])).toBe(
+      'Dieta blanda, hiperproteica.'
     );
-    expect(noteAdultMod.diagNutri).toContain('anemia moderada');
-    expect(noteAdultMod.labEntries.find(e => e.text.startsWith('Hemoglobina'))?.isAltered).toBe(true);
+    expect(formatCleanDietPrescription('NPO', [])).toBe('NPO.');
 
-    // 2) Embarazada con Hb 11.5 g/dL -> normal en gestación (>= 11.0), NO negrita ni anemia
-    const hemoPregOk = evaluateHemograma({ hemoglobina: '11.5' }, { sexo: 'F', edad: 28 });
-    const notePregOk = generateClinicalNoteData(
-      { gen: { sexo: 'F', edad: '28', embarazada: true, semGestacional: '24' }, bio: { hemograma: hemoPregOk.values } },
-      { isEmbarazada: true, pregnancyEval: { diagnosis: 'Peso adecuado', targetGain: '11.5 - 16 kg' }, hemograma: hemoPregOk }
-    );
-    expect(notePregOk.diagNutri.toLowerCase()).not.toContain('anemia');
-    expect(notePregOk.labEntries.find(e => e.text.startsWith('Hemoglobina'))?.isAltered).toBe(false);
-
-    // 3) Embarazada con Hb 9.5 g/dL -> anemia moderada (7.0 - 9.9 OMS gestación)
-    const hemoPregMod = evaluateHemograma({ hemoglobina: '9.5' }, { sexo: 'F', edad: 28 });
-    const notePregMod = generateClinicalNoteData(
-      { gen: { sexo: 'F', edad: '28', embarazada: true, semGestacional: '24' }, bio: { hemograma: hemoPregMod.values } },
-      { isEmbarazada: true, hemograma: hemoPregMod }
-    );
-    expect(notePregMod.diagNutri).toContain('anemia moderada');
-
-    // 4) Niño de 3 años (< 5 años) con Hb 7.5 g/dL -> anemia moderada (7.0 - 9.9), NO severa
-    const hemoChild3 = evaluateHemograma({ hemoglobina: '7.5' }, { sexo: 'M', edad: 3 });
-    const noteChild3 = generateClinicalNoteData(
-      { gen: { sexo: 'M', edad: '3' }, bio: { hemograma: hemoChild3.values } },
-      { hemograma: hemoChild3 }
-    );
-    expect(noteChild3.diagNutri).toContain('anemia moderada');
-    expect(noteChild3.diagNutri).not.toContain('anemia severa');
-
-    // 5) Protección de sexo biológico: varón con bandera residual embarazada:true NO aplica gestación
-    const noteMaleGuard = generateClinicalNoteData(
-      { gen: { sexo: 'M', edad: '35', embarazada: true, semGestacional: '20', dx: 'HTA' } },
-      {}
-    );
-    expect(noteMaleGuard.parrafoIntro1).not.toContain('Embarazo');
-  });
-
-  it('maneja adulto mayor OPS, lactantes, calcio corregido con hipoalbuminemia, realimentación ASPEN y sanitización XML', () => {
-    // Adulto mayor (>= 60 años) sin duplicar "(adulto mayor)" + calcio corregido solo con albúmina < 4.0 + refeeding
-    const noteSenior = generateClinicalNoteData(
+    const note = generateClinicalNoteData(
       {
-        gen: { sexo: 'M', edad: '82' },
-        antro: { peso: '52', talla: '165', cb: '23' },
-        bio: { calcio: '8.2', albumina: '2.8', fosforo: '2.1' },
-        req: { formula: 'kg', kcalkg: '25' }
+        gen: {
+          titularNota: 'Nota de la Licda. Diana Cortez',
+          responsable: 'Hecho por: Dra. Ana López',
+          cama: 'Cama 12A',
+          expediente: '#9981',
+          sexo: 'M',
+          edad: '45',
+          deih: '4 DEIH',
+          dx: 'Diagnóstico: p1. Pancreatitis aguda leve',
+          orientacion: 'Paciente Paciente colaborador, no verbal, anamnesis indirecta con hija del paciente'
+        },
+        dieta: {
+          notas: 'Paciente refiere buena tolerancia vía oral. Paciente niega vómitos.',
+          apetito: 'apetito conservado',
+          agua: 'consumo de agua de 1.5 L/día',
+          alergias: 'alergia a mariscos'
+        },
+        plan: {
+          riss: {
+            primaryDiet: 'Dieta Dieta líquida completa',
+            secondaryDiets: []
+          }
+        }
+      },
+      {}
+    );
+
+    expect(note.headerLine1).toBe('Nota de la Licda. Diana Cortez - Cama 12A · #9981');
+    expect(note.headerLine2).toBe('Hecho por: Dra. Ana López');
+    expect(note.parrafoIntro1).toBe(
+      'Paciente del sexo masculino de 45 años de edad en su 4 DEIH con diagnóstico médico de p1. Pancreatitis aguda leve.'
+    );
+    expect(note.parrafoIntro2).not.toMatch(/paciente\s+paciente/i);
+    expect(note.parrafoIntro2).not.toMatch(/\bdel[,.;]/i);
+    const pacienteMatches = note.parrafoIntro2.match(/\bpaciente\b/gi) || [];
+    expect(pacienteMatches).toHaveLength(1);
+    expect(note.parrafoIntro2.startsWith('Paciente ')).toBe(true);
+    expect(note.parrafoIntro2).not.toContain('apetito apetito');
+    expect(note.parrafoIntro2).not.toContain('agua de consumo de agua');
+    expect(note.parrafoIntro2).not.toContain('alergia a alergia');
+    expect(note.prescripcionTexto).toBe('Dieta líquida completa.');
+    expect(note.prescripcionTexto).not.toMatch(/dieta\s+dieta/i);
+  });
+
+  it('protege criterios clínicos en pediatría, gestación, lactantes < 6m, GLIM y ASPEN realimentación', () => {
+    // 1) Niño sano de 8 años con IMC 15.8 SIN pediatricEval: JAMÁS usar IMC adulto ("Delgadez severa")
+    const pedNoEval = generateClinicalNoteData(
+      { gen: { sexo: 'M', edad: '8' }, antro: { peso: '26', talla: '128' } },
+      {}
+    );
+    expect(pedNoEval.diagNutri).toBe('');
+    expect(pedNoEval.fullRawText).not.toContain('IMC del adulto');
+    expect(pedNoEval.fullRawText).not.toContain('Delgadez');
+
+    // 2) Niño de 8 años CON pediatricEval OMS
+    const pedWithEval = generateClinicalNoteData(
+      { gen: { sexo: 'M', edad: '8' }, antro: { peso: '26', talla: '128' } },
+      { isPediatrico: true, pediatricEval: { primaryDiagnosis: 'IMC Normal para la Edad (N)' } }
+    );
+    expect(pedWithEval.diagNutri).toBe('IMC Normal para la Edad (N) según las curvas de crecimiento OMS (MINSAL).');
+
+    // 3) Gestante sin semanas/Atalah: JAMÁS aplicar IMC adulto ("Sobrepeso")
+    const pregNoEval = generateClinicalNoteData(
+      { gen: { sexo: 'F', edad: '27', embarazada: true }, antro: { peso: '70', talla: '162' } },
+      {}
+    );
+    expect(pregNoEval.diagNutri).toBe('');
+    expect(pregNoEval.fullRawText).not.toContain('Sobrepeso');
+
+    // 4) Gestante con evaluación Atalah
+    const pregWithEval = generateClinicalNoteData(
+      { gen: { sexo: 'F', edad: '27', embarazada: true, semGestacional: '28' }, antro: { peso: '70', talla: '162' } },
+      { isEmbarazada: true, pregnancyEval: { diagnosis: 'Peso adecuado' } }
+    );
+    expect(pregWithEval.diagNutri).toContain('Peso adecuado según la gráfica para evaluación nutricional de la embarazada (Atalah / MINSAL) (28 semanas).');
+
+    // 5) Lactante de 3 meses (< 6m) con Hb 10.2 g/dL (nadir fisiológico): NO etiquetar anemia OMS automáticamente
+    const infant3m = generateClinicalNoteData(
+      { gen: { sexo: 'F', edad: '0', edadMeses: '3' }, bio: { hemoglobina: '10.2' } },
+      {}
+    );
+    expect(infant3m.diagNutri).toBe('');
+    expect(infant3m.labEntries[0]?.isAltered).toBe(false);
+
+    // 6) GLIM Estadio 2 + ASPEN 2020 realimentación + doble "%" eliminado en hemograma
+    const hemoLinf = evaluateHemograma({ linfocitosPct: '25', hemoglobina: '12.5' }, { sexo: 'M', edad: 50 });
+    const glimRefeed = generateClinicalNoteData(
+      {
+        gen: { sexo: 'M', edad: '50' },
+        antro: { peso: '46', talla: '170' },
+        bio: { hemograma: hemoLinf.values }
       },
       {
-        imc: 19.1,
-        imcCl: { label: 'Bajo peso / Riesgo de desnutrición (adulto mayor)' },
-        caCorregido: 9.16,
-        egfr: 48,
-        cmb: 19.4,
-        kgMode: true,
+        imc: 15.92,
+        vct: 1150,
+        macros: { p: { g: 60 } },
+        glim: { completed: true, isMalnourished: true, stage: 2 },
+        refeeding: { isRisk: true, initialPrescriptionKcalKg: { min: 10, max: 15 } },
+        hemograma: hemoLinf
+      }
+    );
+    expect(glimRefeed.datosLaboratorioTexto).toContain('Linfocitos 25 %');
+    expect(glimRefeed.datosLaboratorioTexto).not.toContain('Linfocitos % 25 %');
+    expect(glimRefeed.diagNutri).toContain('desnutrición severa según criterios GLIM (Estadio 2)');
+    expect(glimRefeed.diagNutri).toContain('riesgo de síndrome de realimentación (ASPEN 2020)');
+    expect(glimRefeed.diagNutri).toContain('anemia leve');
+    expect(glimRefeed.reqLines.some(l => l.includes('Realimentación (ASPEN 2020): inicio progresivo con 10–15 kcal/kg/día'))).toBe(true);
+  });
+
+  it('resiste entradas corruptas/NaN/sin pct sin crashear ni imprimir "null"/"NaN"', () => {
+    const corruptNote = generateClinicalNoteData(
+      {
+        gen: { sexo: 'M', edad: '60', cama: 14, deih: 5 },
+        antro: { peso: [70], talla: '0x10', esEstimado: false },
+        bio: { hemoglobina: '10.2', hemograma: { hemoglobina: '   ' } },
+        clin: { sint: 'corrupto' }
+      },
+      {
+        bio: {},
+        vct: 1500,
         geb: 1300,
-        etaKcal: 130,
-        vct: 1300,
-        macros: { p: { g: 65, gkg: 1.25, pct: 20 }, c: { g: 162, pct: 50 }, l: { g: 43, pct: 30 } },
-        refeeding: { isRisk: true, initialPrescriptionKcalKg: { min: 10, max: 20 } }
+        etaKcal: NaN,
+        macros: {
+          p: { g: 70, gkg: NaN, pct: NaN },
+          c: { g: 180 },
+          l: { g: 50, pct: undefined }
+        },
+        nrs2002: { completed: true, isAtRisk: true, totalScore: NaN },
+        mna: { completed: true, mode: 'full', totalScore: NaN, screenScore: NaN, isAtRisk: true }
       },
-      { includeDetailedMacros: true }
+      { includeEducationAndDetailedMacros: true }
     );
 
-    expect(noteSenior.diagNutri).toContain('Bajo peso / Riesgo de desnutrición según el IMC del adulto mayor (OPS)');
-    expect(noteSenior.diagNutri).not.toContain('(adulto mayor) según el IMC del adulto mayor');
-    expect(noteSenior.diagNutri).toContain('riesgo de síndrome de realimentación (ASPEN 2020)');
-    expect(noteSenior.diagNutri).toContain('hipofosfatemia');
-    expect(noteSenior.diagNutri).toContain('compromiso de la función renal');
-    expect(noteSenior.datosLaboratorioTexto).toContain('Calcio corregido 9.2 mg/dL');
-    expect(noteSenior.antroLines).toContain('Circunferencia media del brazo (CB): 23 cm');
-    expect(noteSenior.antroLines).toContain('Circunferencia muscular del brazo (CMB): 19.4 cm');
-    // En kgMode no debe imprimir [GEB, ETA] contradictorio
-    expect(noteSenior.reqLines[0]).not.toContain('ETA');
-    expect(noteSenior.reqLines.some(l => l.includes('Realimentación (ASPEN 2020)'))).toBe(true);
+    expect(corruptNote.fullRawText).not.toContain('null');
+    expect(corruptNote.fullRawText).not.toContain('NaN');
+    expect(corruptNote.headerLine1).toBe('Nota de la Licda. Diana Cortez - Cama 14');
+    expect(corruptNote.parrafoIntro2).toBe('Paciente orientado, colaborador durante la entrevista.');
+    expect(corruptNote.diagNutri).toContain('anemia moderada');
+    expect(corruptNote.reqLines).toContain('Carbohidratos: 180 g/día.');
+    expect(corruptNote.reqLines).toContain('Lípidos: 50 g/día.');
+    expect(corruptNote.reqLines).toContain('Proteicos: 70 g/día.');
+    expect(corruptNote.antroLines).toEqual([]);
+  });
 
-    // Sin hipoalbuminemia (albúmina >= 4.0) NO reportar Calcio corregido
-    const noteNormAlb = generateClinicalNoteData(
-      { gen: { sexo: 'F', edad: '40' }, bio: { calcio: '9.2', albumina: '4.3' } },
-      { caCorregido: 9.2 }
+  it('soporta switch opcional "Incluir educación y macros detallados", NRS 2002 / MNA reales y defaultAuthor', () => {
+    const patient = {
+      gen: { sexo: 'M', edad: '74', dx: 'p1. Insuficiencia cardiaca' },
+      antro: { peso: '55', talla: '168' },
+      bio: { calcio: '8.1', albumina: '2.9', creatinina: '1.6' },
+      clin: { pat: { hta: true, erc: true } },
+      req: { formula: 'kg', kcalkg: '25' },
+      plan: { riss: { primaryDiet: 'normal', secondaryDiets: ['hiposodica_moderada'] } }
+    };
+
+    const calc = {
+      imc: 19.49,
+      imcCl: { label: 'Bajo peso / Riesgo de desnutrición (adulto mayor)' },
+      nrs2002: { completed: true, isAtRisk: true, totalScore: 4 },
+      mna: { completed: true, mode: 'short', screenScore: 13, isAtRisk: false, isMalnourished: false },
+      caCorregido: 8.98,
+      egfr: 44.2,
+      kgMode: true,
+      vct: 1375,
+      kcalkg: 25,
+      macros: { p: { g: 66, gkg: 1.2, pct: 19.2 }, c: { g: 172, pct: 50 }, l: { g: 47, pct: 30.8 } },
+      liquidos: 1500
+    };
+
+    const concise = generateClinicalNoteData(patient, calc, { defaultAuthor: 'Lic. Carlos Mejía' });
+    expect(concise.headerLine2).toBe('Hecho por: Lic. Carlos Mejía');
+    expect(concise.antroHeaderTitle).toBe('Datos antropométricos:');
+    expect(concise.diagNutri).toBe(
+      'Bajo peso / Riesgo de desnutrición según el IMC del adulto mayor (OPS), riesgo de desnutrición evidenciado por NRS 2002 (4 puntos), estado nutricional normal según MNA-SF (13/14 puntos).'
     );
-    expect(noteNormAlb.datosLaboratorioTexto).not.toContain('Calcio corregido');
+    expect(concise.reqLines).toEqual([
+      'Calóricos: 1,375 kcal/día.',
+      'Proteicos: 66 g/día.'
+    ]);
+    expect(concise.fullRawText).not.toContain('Carbohidratos:');
+    expect(concise.fullRawText).not.toContain('Educación alimentaria y nutricional:');
 
-    // Lactante de 0 años y 6 meses no debe decir "0 años y 6 meses"
-    const noteInfant = generateClinicalNoteData({ gen: { sexo: 'F', edad: '0', edadMeses: '6' } }, {});
-    expect(noteInfant.parrafoIntro1).toContain('de 6 meses de edad');
-    expect(noteInfant.parrafoIntro1).not.toContain('0 años');
+    const detailed = generateClinicalNoteData(patient, calc, {
+      includeEducationAndDetailedMacros: true
+    });
+    expect(detailed.reqLines.some(l => l.startsWith('Carbohidratos:'))).toBe(true);
+    expect(detailed.reqLines.some(l => l.startsWith('Lípidos:'))).toBe(true);
+    expect(detailed.reqLines.some(l => l.startsWith('Líquidos:'))).toBe(true);
+    expect(detailed.fullRawText).toContain('Educación alimentaria y nutricional:');
+  });
 
-    // Sanitización XML 1.0, parser de bloques editados y clave de preferencias por usuario
-    expect(sanitizeXmlText('Glucosa\x00 80\x0B mg/dL')).toBe('Glucosa 80 mg/dL');
+  it('exporta .docx correctamente y sanitiza XML 1.0 (incl. surrogates huérfanos), splitLabelValue y CRLF/CR', async () => {
+    const emptyBlob = await generateClinicalNoteDocx({}, {});
+    expect(emptyBlob).toBeInstanceOf(Blob);
+    expect(emptyBlob.size).toBeGreaterThan(0);
+
+    const fullBlob = await generateClinicalNoteDocx(
+      {
+        gen: { sexo: 'F', edad: '40', dx: 'p1. Gastritis crónica' },
+        antro: { peso: '58', talla: '160', esEstimado: true },
+        bio: { fecha: '2026-10-02', glucosa: '95', hemoglobina: '11.4' },
+        plan: { riss: { primaryDiet: 'blanda', secondaryDiets: [] } }
+      },
+      { imc: 22.66, vct: 1500, macros: { p: { g: 70 } } }
+    );
+    expect(fullBlob).toBeInstanceOf(Blob);
+    expect(fullBlob.size).toBeGreaterThan(0);
+
+    expect(sanitizeXmlText('Glucosa\x00 95\x0B\uFFFE\uFFFF\uD800 \uDC00mg/dL 🍎')).toBe('Glucosa 95 mg/dL 🍎');
+    expect(splitLabelValue(123)).toEqual({ label: '', value: '123' });
+    expect(splitLabelValue('Peso: 60 kg')).toEqual({ label: 'Peso: ', value: '60 kg' });
     expect(getClinicalNotePrefsKey('user-123')).toBe('nutriclinica_note_prefs_v1_user-123');
     expect(getClinicalNotePrefsKey(null)).toBe('nutriclinica_note_prefs_v1_local');
-    const parsed = parseRawClinicalNoteLines('Nota de la Licda. Diana Cortez\nHecho por: Rosario\nNUTRICIÓN\n* Peso: 60 kg\n* Talla: 1.65 m');
+
+    const crParsed = parseRawClinicalNoteLines('a\rb\r\nc');
+    expect(crParsed.map(b => b.text)).toEqual(['a', 'b', 'c']);
+
+    const parsed = parseRawClinicalNoteLines(
+      'Nota de la Licda. Diana Cortez - –\nHecho por: Victor Rosales\nNUTRICIÓN\n- Peso: 60 kg\n- Talla: 1.65 m'
+    );
     expect(parsed.filter(b => b.type === 'header')).toHaveLength(3);
     expect(parsed.find(b => b.type === 'list')?.items).toEqual(['Peso: 60 kg', 'Talla: 1.65 m']);
+  });
+
+  it('incluye datos del paciente con diagnósticos en el Párrafo 1 y orientado/colaborador + observaciones de entrevista en el Párrafo 2', () => {
+    // 1) Paciente masculino con nombre, estancia, día de evolución, diagnósticos y observaciones de entrevista + hallazgos físicos
+    const maleNote = generateClinicalNoteData(
+      {
+        gen: {
+          nombre: 'Carlos Alberto Méndez',
+          sexo: 'M',
+          edad: '71',
+          deih: '2°',
+          diaEvolucion: '4°',
+          dx: 'p1. Enfermedad renal crónica estadio 4, p2. Hipertensión arterial',
+          observacionEntrevista: 'Durante la entrevista se observa en cama, eupneico, acompañado de familiar'
+        },
+        clin: {
+          musculo: 'moderada',
+          edema: '+',
+          fuerza: 'disminuida',
+          sint: { nauseas: true }
+        },
+        dieta: {
+          apetito: 'disminuido',
+          alergias: 'ninguna'
+        }
+      },
+      {}
+    );
+
+    expect(maleNote.parrafoIntro1).toBe(
+      'Paciente Carlos Alberto Méndez, del sexo masculino de 71 años de edad, en su 2° DEIH, en su 4° día de evolución, con diagnóstico médico de p1. Enfermedad renal crónica estadio 4, p2. Hipertensión arterial.'
+    );
+    expect(maleNote.parrafoIntro2).toBe(
+      'Paciente orientado, colaborador; durante la entrevista se observa en cama, eupneico, acompañado de familiar, con pérdida moderada de masa muscular, edema leve (+) y fuerza de prensión disminuida. En la anamnesis alimentaria refiere apetito disminuido, presentar náuseas. Niega alergias alimentarias.'
+    );
+
+    // 2) Paciente femenino sin orientacion manual ni anamnesis -> usa concordancia femenina por defecto + fallback a clin.pat si dx vacío
+    const femaleDefault = generateClinicalNoteData(
+      {
+        gen: {
+          nombre: 'Ana María López',
+          sexo: 'F',
+          edad: '52'
+        },
+        clin: {
+          pat: { dm2: true, hta: true }
+        }
+      },
+      {}
+    );
+    expect(femaleDefault.parrafoIntro1).toBe(
+      'Paciente Ana María López, del sexo femenino de 52 años de edad, con diagnóstico médico de diabetes mellitus tipo 2 e hipertensión arterial.'
+    );
+    expect(femaleDefault.parrafoIntro2).toBe(
+      'Paciente orientada, colaboradora durante la entrevista.'
+    );
+
+    // 3) Deduplica hallazgos ya mencionados en observacionEntrevista (ej. edema)
+    const dedupObs = generateClinicalNoteData(
+      {
+        gen: {
+          sexo: 'M',
+          edad: '64',
+          dx: 'p1. Insuficiencia cardiaca',
+          observacionEntrevista: 'con edema en miembros inferiores y palidez'
+        },
+        clin: {
+          edema: '++',
+          ascitis: 'si'
+        }
+      },
+      {}
+    );
+    expect(dedupObs.parrafoIntro2).toBe(
+      'Paciente orientado, colaborador; durante la entrevista se observa con edema en miembros inferiores y palidez, con ascitis.'
+    );
+
+    // 4) Lactante < 2 años NO recibe "orientado, colaborador" automático, pero sí muestra observaciones de entrevista
+    const infantNote = generateClinicalNoteData(
+      {
+        gen: {
+          nombre: 'Mateo Rivera',
+          sexo: 'M',
+          edad: '0',
+          edadMeses: '8',
+          dx: 'p1. Bronquiolitis aguda',
+          observacionEntrevista: 'lactante activo, reactivo, acompañado de su madre'
+        }
+      },
+      {}
+    );
+    expect(infantNote.parrafoIntro1).toBe(
+      'Paciente Mateo Rivera, del sexo masculino de 8 meses de edad, con diagnóstico médico de p1. Bronquiolitis aguda.'
+    );
+    expect(infantNote.parrafoIntro2).toBe(
+      'Durante la entrevista se observa lactante activo, reactivo, acompañado de su madre.'
+    );
+    expect(infantNote.parrafoIntro2).not.toMatch(/orientado/i);
+
+    // 5) Estado personalizado (ej. somnoliento/UCI) sobrescribe el valor por defecto
+    const customState = generateClinicalNoteData(
+      {
+        gen: {
+          sexo: 'M',
+          edad: '67',
+          dx: 'p1. EVC isquémico',
+          orientacion: 'somnoliento, anamnesis indirecta con hija',
+          observacionEntrevista: 'en cama con sonda nasogástrica'
+        }
+      },
+      {}
+    );
+    expect(customState.parrafoIntro2).toBe(
+      'Paciente somnoliento, anamnesis indirecta con hija; durante la entrevista se observa en cama con sonda nasogástrica.'
+    );
+  });
+
+  it('evita inyección automática de "orientado, colaborador" en UCI, sedación/somnolencia o dx crítico, y ofrece presets pediátricos para lactantes', () => {
+    // 1) Observación con sedación / ventilación mecánica sin orientación manual
+    const sedatedNote = generateClinicalNoteData(
+      {
+        gen: {
+          sexo: 'M',
+          edad: '58',
+          dx: 'p1. Insuficiencia respiratoria aguda',
+          observacionEntrevista: 'sedado bajo ventilación mecánica invasiva'
+        }
+      },
+      {}
+    );
+    expect(sedatedNote.hasContraindicatedDefaultOrientacion).toBe(true);
+    expect(sedatedNote.usedDefaultOrientacion).toBe(false);
+    expect(sedatedNote.parrafoIntro2).toBe(
+      'Durante la entrevista se observa sedado bajo ventilación mecánica invasiva.'
+    );
+    expect(sedatedNote.parrafoIntro2).not.toMatch(/orientado|colaborador/i);
+
+    // 2) Servicio UCI sin orientación manual -> no estampa "orientado, colaborador" automático
+    const icuNote = generateClinicalNoteData(
+      {
+        gen: {
+          servicio: 'UCIA',
+          sexo: 'F',
+          edad: '61',
+          dx: 'p1. Sepsis abdominal'
+        }
+      },
+      {}
+    );
+    expect(icuNote.hasContraindicatedDefaultOrientacion).toBe(true);
+    expect(icuNote.parrafoIntro2).toBe('');
+
+    // 3) Si el clínico SÍ escribe orientación manual en UCI, se respeta explícitamente
+    const icuExplicit = generateClinicalNoteData(
+      {
+        gen: {
+          servicio: 'UCI',
+          sexo: 'F',
+          edad: '61',
+          dx: 'p1. Sepsis abdominal',
+          orientacion: 'despierta, colaboradora con cánula nasal',
+          observacionEntrevista: 'Durante la entrevista la paciente se observa tranquila'
+        }
+      },
+      {}
+    );
+    expect(icuExplicit.parrafoIntro2).toBe(
+      'Paciente despierta, colaboradora con cánula nasal; durante la entrevista se observa tranquila.'
+    );
+
+    // 4) Presets pediátricos para lactantes (< 2 años) no incluyen "orientado/colaborador"
+    const infantPresetsF = getOrientacionPresets('F', { isInfantUnder2: true });
+    expect(infantPresetsF.length).toBeGreaterThan(0);
+    expect(infantPresetsF.every(p => typeof p.label === 'string' && typeof p.value === 'string')).toBe(true);
+    expect(infantPresetsF.some(p => /orientad|colaborador/i.test(p.label) || /orientad|colaborador/i.test(p.value))).toBe(false);
+    expect(hasContraindicatedDefaultOrientacion({ servicio: 'Cuidados Intensivos' })).toBe(true);
+    expect(hasContraindicatedDefaultOrientacion({ dx: 'Encefalopatía hepática grado III' })).toBe(true);
+
+    // 5) Recién nacida, textos genéricos negativos en clin.piel/oral/otros y gestante sin semanas
+    const newbornF = generateClinicalNoteData(
+      {
+        gen: { sexo: 'F', edad: '0', edadMeses: '0', diaEvolucion: '2°' },
+        clin: { piel: 'Normal', oral: 'Sin alteraciones', otros: 'Ninguno' }
+      },
+      {}
+    );
+    expect(newbornF.parrafoIntro1).toBe('Paciente del sexo femenino recién nacida, en su 2° día de evolución.');
+    expect(newbornF.parrafoIntro2).toBe('');
+
+    const pregNoWeeks = generateClinicalNoteData(
+      { gen: { sexo: 'F', edad: '26', embarazada: true, semGestacional: '0', dx: 'p1. Hiperémesis gravídica' } },
+      {}
+    );
+    expect(pregNoWeeks.parrafoIntro1).toContain('con embarazo en curso y diagnóstico médico de p1. Hiperémesis gravídica.');
+    expect(pregNoWeeks.parrafoIntro1).not.toContain('0 semanas');
+  });
+
+  it('resiste claves de Object.prototype, observacionEntrevista corrupta/XSS/XML y customNoteData/rawTextOverride corruptos en .docx', async () => {
+    // 1) Prototype keys y entradas corruptas en generateClinicalNoteData
+    const protoNote = generateClinicalNoteData(
+      {
+        gen: {
+          nombre: { bad: true },
+          sexo: 'M',
+          edad: '55',
+          observacionEntrevista: { invalid: true },
+          dx: 'p1. Gastritis'
+        },
+        antro: { metodoEstimacion: 'constructor' },
+        clin: { edema: 'constructor', pat: { constructor: true, toString: true }, sint: { toString: true } },
+        plan: { riss: { primaryDiet: 'constructor', secondaryDiets: ['constructor', 'toString', null, 123] } }
+      },
+      {}
+    );
+    expect(protoNote.fullRawText).not.toContain('[object Object]');
+    expect(protoNote.fullRawText).not.toContain('native code');
+    expect(protoNote.fullRawText).not.toContain('function ');
+
+    // 2) observacionEntrevista con null, array, número, XSS y XML inválido
+    for (const badObs of [null, 123, {}, []]) {
+      const n = generateClinicalNoteData({ gen: { sexo: 'F', edad: '40', observacionEntrevista: badObs } }, {});
+      expect(n.parrafoIntro2).toBe('Paciente orientada, colaboradora durante la entrevista.');
+      expect(n.fullRawText).not.toContain('[object Object]');
+    }
+
+    const xssXmlPatient = {
+      gen: {
+        nombre: 'Elena\x00 Gómez',
+        sexo: 'F',
+        edad: '42',
+        fecha: '---',
+        dx: 'p1. Colelitiasis',
+        observacionEntrevista: 'en cama <img src=x onerror=alert(1)>\x00\x0B\uD800 tolerando vía oral'
+      }
+    };
+    const xssBlob = await generateClinicalNoteDocx(xssXmlPatient, {});
+    expect(xssBlob).toBeInstanceOf(Blob);
+    expect(xssBlob.size).toBeGreaterThan(0);
+
+    // 3) customNoteData corrupto (null en labEntries, o arreglo) no crashea .docx
+    const corruptCustomBlob = await generateClinicalNoteDocx(
+      { gen: { sexo: 'M', edad: '50' } },
+      {},
+      { headerLine1: 'Nota', headerLine2: 'Hecho por: Test', headerLine3: 'NUTRICIÓN', hasLabs: true, labEntries: [null, undefined, { text: 'Glucosa 90 mg/dL', isAltered: false }] }
+    );
+    expect(corruptCustomBlob).toBeInstanceOf(Blob);
+    expect(corruptCustomBlob.size).toBeGreaterThan(0);
+
+    const arrayCustomBlob = await generateClinicalNoteDocx({ gen: { sexo: 'M', edad: '50' } }, {}, []);
+    expect(arrayCustomBlob).toBeInstanceOf(Blob);
+    expect(arrayCustomBlob.size).toBeGreaterThan(0);
+
+    // 4) rawTextOverride que queda vacío tras sanitizar XML debe lanzar error controlado
+    await expect(generateClinicalNoteDocx({}, {}, null, '\x00\x0B\uD800')).rejects.toThrow(/vacía/i);
   });
 });

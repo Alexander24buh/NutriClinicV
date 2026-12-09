@@ -314,16 +314,21 @@ function calc(p) {
   o.pesoPregestacional = pesoPregest;
   o.edadMeses = edadMeses;
 
-  // Evaluación de estado nutricional según modelo
-  if (isEmbarazada && semGest != null && o.imc != null) {
-    const pregEval = evaluatePregnancyStatus(semGest, o.imc, pesoPregest, h);
-    o.pregnancyEval = pregEval;
-    if (pregEval) {
-      o.imcCl = lv(pregEval.level, `${pregEval.diagnosis} (Sem ${semGest})`, pregEval.level === 'ok' ? '✓' : '↑');
-      o.imcEscala = 'Atalah / MINSAL El Salvador (Gestacional)';
+  // Evaluación de estado nutricional según modelo (jamás aplicar IMC adulto a gestantes o pediátricos)
+  if (isEmbarazada) {
+    if (semGest != null && o.imc != null) {
+      const pregEval = evaluatePregnancyStatus(semGest, o.imc, pesoPregest, h);
+      o.pregnancyEval = pregEval;
+      if (pregEval) {
+        o.imcCl = lv(pregEval.level, `${pregEval.diagnosis} (Sem ${semGest})`, pregEval.level === 'ok' ? '✓' : '↑');
+        o.imcEscala = 'Atalah / MINSAL El Salvador (Gestacional)';
+      } else {
+        o.imcCl = null;
+        o.imcEscala = 'Atalah / MINSAL El Salvador (semanas 6–42)';
+      }
     } else {
-      o.imcCl = clasifIMC(o.imc, edad);
-      o.imcEscala = 'Atalah / MINSAL El Salvador';
+      o.imcCl = null;
+      o.imcEscala = 'Atalah / MINSAL El Salvador (requiere semanas gestacionales e IMC)';
     }
   } else if (isPediatrico) {
     const effAge = getPatientEffectiveAge(edad, edadMeses);
@@ -344,8 +349,8 @@ function calc(p) {
         ? 'OMS 2006 (2–5 años)'
         : 'OMS 2007 (5–19 años)';
     } else {
-      o.imcCl = clasifIMC(o.imc, edad);
-      o.imcEscala = 'OMS Pediátrico';
+      o.imcCl = null;
+      o.imcEscala = 'OMS Pediátrico (requiere edad, sexo, peso y talla)';
     }
   } else {
     o.imcCl = clasifIMC(o.imc, edad);
@@ -515,8 +520,8 @@ function calc(p) {
   o.af = num(r.actVal) ?? 1;
   o.fe = num(r.estVal) ?? 1;
 
-  // Factor Térmico de los Alimentos (ETA / TEF)
-  const etaPct = r.etaPct !== undefined && r.etaPct !== '' ? (num(r.etaPct) ?? 10) : 10;
+  // Factor Térmico de los Alimentos (ETA / TEF: 0 % por defecto para evitar duplicación sobre GEB × FA × FE)
+  const etaPct = r.etaPct !== undefined && r.etaPct !== '' ? (num(r.etaPct) ?? 0) : 0;
   o.etaPct = etaPct;
   o.etaKcal = geb == null ? 0 : Math.round(geb * (etaPct / 100));
 
@@ -612,8 +617,23 @@ function calc(p) {
   let majorCriteria = 0;
   let minorCriteria = 0;
 
-  if (o.imc != null && o.imc < 16) { majorCriteria++; refeedingReasons.push(`IMC extremadamente bajo (${f1(o.imc)} kg/m² < 16)`); }
-  else if (o.imc != null && o.imc < 18.5) { minorCriteria++; refeedingReasons.push(`IMC en bajo peso (${f1(o.imc)} kg/m² < 18.5)`); }
+  if (!isPediatrico) {
+    if (o.imc != null && o.imc < 16) { majorCriteria++; refeedingReasons.push(`IMC extremadamente bajo (${f1(o.imc)} kg/m² < 16)`); }
+    else if (o.imc != null && o.imc < 18.5) { minorCriteria++; refeedingReasons.push(`IMC en bajo peso (${f1(o.imc)} kg/m² < 18.5)`); }
+  } else if (o.pediatricEval && !o.pediatricEval.error && o.pediatricEval.indicators) {
+    const pedInd = o.pediatricEval.indicators.weightForHeight
+      || o.pediatricEval.indicators.bmiForAge
+      || o.pediatricEval.indicators.weightForAge;
+    if (pedInd?.interp && pedInd.value != null) {
+      if (pedInd.interp.sd3neg != null && pedInd.value < pedInd.interp.sd3neg) {
+        majorCriteria++;
+        refeedingReasons.push(`${pedInd.name} por debajo de -3 DE (OMS pediátrico)`);
+      } else if (pedInd.interp.sd2neg != null && pedInd.value < pedInd.interp.sd2neg) {
+        minorCriteria++;
+        refeedingReasons.push(`${pedInd.name} por debajo de -2 DE (OMS pediátrico)`);
+      }
+    }
+  }
 
   if (o.cambio != null && o.cambio > 15) { majorCriteria++; refeedingReasons.push(`Pérdida de peso severa (${f1(o.cambio)} % en ${per.l})`); }
   else if (o.cambio != null && o.cambio >= 10) { minorCriteria++; refeedingReasons.push(`Pérdida de peso moderada (${f1(o.cambio)} % en ${per.l})`); }
@@ -788,7 +808,7 @@ function suggestPlan(o) {
 const blankPatient = () => ({
   id: uid(),
   ejemplo: false,
-  gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', titularNota: '', responsable: '', orientacion: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
+  gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', titularNota: '', responsable: '', orientacion: '', observacionEntrevista: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
   antro: {
     peso: '',
     pesoSeco: '',
@@ -826,9 +846,9 @@ const blankPatient = () => ({
     mna: { ...MNA_DEFAULT_STATE }
   },
   dieta: { rec: {}, ingesta: '', kcalEst: '', protEst: '', agua: '', alcohol: '', tabaco: '', suplementos: '', alergias: '', apetito: '', actividad: '', frec: {}, notas: '' },
-  req: { formula: 'mifflin', pesoBase: 'real', kcalkg: '30', actKey: 'sed', actVal: '1.2', estKey: 'none', estVal: '1', etaPct: '10', ajuste: '0', modo: 'pct', pct: { p: '15', c: '55', l: '30' }, gkg: { p: '1', c: '4', l: '1' }, liq: '30' },
+  req: { formula: 'mifflin', pesoBase: 'real', kcalkg: '30', actKey: 'sed', actVal: '1.2', estKey: 'none', estVal: '1', etaPct: '0', ajuste: '0', modo: 'pct', pct: { p: '15', c: '55', l: '30' }, gkg: { p: '1', c: '4', l: '1' }, liq: '30' },
   pes: { items: [] },
-  plan: { totals: {}, eq: {}, vals: {}, menu: {}, objetivos: '', recs: '', indicadores: '', proxima: '', seg: [], costLevel: 'regular', snackConfig: 'both', riss: { primaryDiet: 'normal', secondaryDiets: [], justificacion: '' } },
+  plan: { totals: {}, eq: {}, vals: {}, menu: {}, objetivos: '', recs: '', indicadores: '', proxima: '', seg: [], costLevel: 'regular', snackConfig: 'both', riss: { primaryDiet: '', secondaryDiets: [], justificacion: '' } },
 });
 
 function seedPatients() {
@@ -3450,25 +3470,25 @@ function TabReq() {
                   <div className="max-w-36"><In path="req.estVal" num unit="×" /></div>
                 </div>
                 <div className="grid gap-2 sm:col-span-2">
-                  <Field label="Factor Térmico de los Alimentos (ETA)" hint={`Aporte calórico estimado: +${f0(c.etaKcal)} kcal/día (${c.etaPct ?? 10}%)`}>
+                  <Field label="Factor Térmico de los Alimentos (ETA)" hint={`Aporte calórico estimado: +${f0(c.etaKcal)} kcal/día (${c.etaPct ?? 0}%)`}>
                     <div className="flex flex-wrap items-center gap-3">
                       <select
                         className="inp flex-1 min-w-48"
-                        value={['0', '6', '8', '10'].includes(String(r.etaPct ?? '10')) ? String(r.etaPct ?? '10') : 'custom'}
+                        value={['0', '6', '8', '10'].includes(String(r.etaPct ?? '0')) ? String(r.etaPct ?? '0') : 'custom'}
                         onChange={e => {
                           if (e.target.value !== 'custom') {
                             set('req.etaPct', e.target.value);
                           }
                         }}
                       >
-                        <option value="10">10% — Dieta mixta estándar (Recomendado)</option>
-                        <option value="8">8% — Dieta mixta moderada</option>
+                        <option value="0">0% — Sin ETA adicional (Recomendado con FA/FE)</option>
                         <option value="6">6% — Dieta hipoproteica</option>
-                        <option value="0">0% — Sin ETA adicional</option>
+                        <option value="8">8% — Dieta mixta moderada</option>
+                        <option value="10">10% — Dieta mixta estándar</option>
                         <option value="custom">Personalizado (%)</option>
                       </select>
                       <div className="w-28 shrink-0">
-                        <In path="req.etaPct" num unit="%" placeholder="10" />
+                        <In path="req.etaPct" num unit="%" placeholder="0" />
                       </div>
                     </div>
                   </Field>
@@ -3600,7 +3620,7 @@ function TabReq() {
                 </div>
                 <div className="flex justify-between py-2 border-b border-line">
                   <span className="text-muted">+ Factor térmico (ETA)</span>
-                  <span className="num tabular-nums">+{f0(c.etaKcal)} kcal ({c.etaPct ?? 10}%)</span>
+                  <span className="num tabular-nums">+{f0(c.etaKcal)} kcal ({c.etaPct ?? 0}%)</span>
                 </div>
                 <div className="flex justify-between py-2 border-b border-line">
                   <span>= Gasto energético total</span>
@@ -5115,6 +5135,7 @@ export default function App() {
   };
 
   const ctx = useMemo(() => ({ p, c, set, upd }), [p, c, set, upd]);
+  const handleCloseNoteModal = useCallback(() => setIsNoteModalOpen(false), []);
   const accountLabel = profile?.full_name
     ? profile.full_name.split(' ').slice(0, 2).join(' ')
     : session?.user?.user_metadata?.full_name
@@ -5341,12 +5362,18 @@ export default function App() {
 
       <ClinicalNoteModal
         isOpen={isNoteModalOpen}
-        onClose={() => setIsNoteModalOpen(false)}
+        onClose={handleCloseNoteModal}
         p={p}
         c={c}
         set={set}
         upd={upd}
         userId={session?.user?.id || null}
+        defaultAuthorName={
+          profile?.full_name
+          || session?.user?.user_metadata?.full_name
+          || session?.user?.user_metadata?.name
+          || ''
+        }
       />
 
       {isSignOutConfirmOpen && (
