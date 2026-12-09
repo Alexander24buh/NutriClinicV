@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, RotateCcw, Loader2, AlertTriangle, X } from 'lucide-react';
-import { getAuthSession } from '../lib/supabase.js';
+import { getValidAuthSession } from '../lib/supabase.js';
 
 export default function ClinicalTextRewriteField({
   id,
@@ -52,26 +52,53 @@ export default function ClinicalTextRewriteField({
     const snapshotOriginal = currentVal;
 
     try {
-      const session = await getAuthSession();
-      if (!session?.access_token) {
-        throw new Error('Tu sesión ha expirado o no está activa. Inicia sesión para usar la redacción clínica.');
+      const auth = await getValidAuthSession();
+      if (auth.configured && !auth.accessToken) {
+        throw new Error(
+          auth.error || 'Tu sesión ha expirado o no está activa. Inicia sesión para usar la redacción clínica.'
+        );
       }
 
-      const res = await fetch('/api/formatear-nota', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`
-        },
-        // Privacidad: enviar únicamente el contenido de este campo, sin datos identificativos
-        body: JSON.stringify({ texto: trimmed }),
-        signal: ctrl.signal
-      });
+      const sendRewrite = async (accessToken) => {
+        const headers = { 'Content-Type': 'application/json' };
+        if (accessToken) {
+          headers.Authorization = `Bearer ${accessToken}`;
+        }
+        try {
+          return await fetch('/api/formatear-nota', {
+            method: 'POST',
+            headers,
+            // Privacidad: enviar únicamente el contenido de este campo, sin datos identificativos
+            body: JSON.stringify({ texto: trimmed }),
+            signal: ctrl.signal
+          });
+        } catch (fetchErr) {
+          if (fetchErr?.name === 'AbortError') throw fetchErr;
+          throw new Error('No se pudo conectar con el servidor de redacción. Verifica tu conexión a internet. Tu texto original se mantiene intacto.');
+        }
+      };
+
+      let res = await sendRewrite(auth.accessToken);
+      if (res.status === 401 && auth.configured && !ctrl.signal.aborted) {
+        const refreshed = await getValidAuthSession({ forceRefresh: true });
+        if (refreshed.accessToken && !ctrl.signal.aborted) {
+          res = await sendRewrite(refreshed.accessToken);
+        } else if (refreshed.networkError) {
+          throw new Error(
+            refreshed.error || 'No se pudo renovar tu sesión por un problema de conexión. Verifica tu internet e intenta nuevamente.'
+          );
+        }
+      }
 
       const data = await res.json().catch(() => null);
       if (ctrl.signal.aborted || abortRef.current !== ctrl) return;
 
       if (!res.ok) {
+        if (res.status === 401) {
+          throw new Error(
+            data?.error || 'Tu sesión ha expirado o no es válida. Inicia sesión nuevamente para usar la redacción clínica.'
+          );
+        }
         throw new Error(
           data?.error || `No se pudo convertir el texto en este momento (error ${res.status}).`
         );
@@ -159,11 +186,11 @@ export default function ClinicalTextRewriteField({
       {errorMsg && (
         <div
           role="alert"
-          className="mt-2 p-2.5 rounded-lg bg-warn-soft border border-warn text-xs text-ink flex items-start justify-between gap-2"
+          className="mt-2 p-2.5 rounded-xl bg-warn-soft border border-warn-border text-xs text-ink flex items-start justify-between gap-2"
         >
           <div className="flex items-start gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
-            <span className="leading-snug">{errorMsg}</span>
+            <span className="leading-snug min-w-0 break-words">{errorMsg}</span>
           </div>
           <button
             type="button"

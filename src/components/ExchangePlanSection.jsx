@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Calculator, Utensils, BookOpen, Sparkles, RefreshCw, Check, Search, ChevronDown, ChevronUp, ArrowRight, ShieldCheck, DollarSign, AlertCircle, Clock, Pill as PillIcon, Calendar, Download, ShoppingCart, Shuffle, FileText, CheckCircle2, ListOrdered, X, Bot, Lock, LogIn, LogOut, AlertTriangle, Table, LayoutGrid
 } from 'lucide-react';
@@ -14,6 +14,7 @@ import { RISS_DIETS } from '../data/rissDatabase.js';
 import { downloadSalvadoranMenuDocx } from '../lib/salvadoranDocxExport.js';
 import {
   getAuthSession,
+  getValidAuthSession,
   getMonthlyAiUsage,
   onAuthStateChange,
   signInWithEmail,
@@ -105,14 +106,16 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authSession, setAuthSession] = useState(null);
-  const [aiUsage, setAiUsage] = useState({ usos_actuales: 0, limite_mensual: 20, usos_restantes: 20, periodo: '' });
+  const [aiUsage, setAiUsage] = useState({ loaded: false, usos_actuales: 0, limite_mensual: 20, usos_restantes: null, periodo: '' });
   const [aiUsageLoading, setAiUsageLoading] = useState(true);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
   const [aiSuccessMessage, setAiSuccessMessage] = useState(null);
   const [aiResultMenu, setAiResultMenu] = useState('');
+  const [copiedAiMenu, setCopiedAiMenu] = useState(false);
   const [aiMealTimeTarget, setAiMealTimeTarget] = useState('all');
   const [aiCustomNotes, setAiCustomNotes] = useState('');
+  const aiInFlightRef = useRef(false);
 
   // Formulario de autenticación en Supabase
   const [authFullName, setAuthFullName] = useState('');
@@ -133,7 +136,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         if (session) {
           const usage = await getMonthlyAiUsage();
           if (isMounted && usage.success) {
-            setAiUsage(usage);
+            setAiUsage({ ...usage, loaded: true });
           }
         }
       } catch (err) {
@@ -151,11 +154,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         setAiUsageLoading(true);
         const usage = await getMonthlyAiUsage();
         if (isMounted && usage.success) {
-          setAiUsage(usage);
+          setAiUsage({ ...usage, loaded: true });
         }
         setAiUsageLoading(false);
       } else {
-        setAiUsage({ usos_actuales: 0, limite_mensual: 20, usos_restantes: 0, periodo: '' });
+        setAiUsage({ loaded: false, usos_actuales: 0, limite_mensual: 20, usos_restantes: null, periodo: '' });
       }
     });
 
@@ -191,7 +194,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         setAuthSession(res.session);
         setAuthSuccess('¡Sesión iniciada correctamente!');
         const usage = await getMonthlyAiUsage();
-        if (usage.success) setAiUsage(usage);
+        if (usage.success) setAiUsage({ ...usage, loaded: true });
         setTimeout(() => {
           setIsAuthModalOpen(false);
           setAuthSuccess('');
@@ -207,27 +210,44 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
   const handleSignOut = async () => {
     await signOutUser();
     setAuthSession(null);
-    setAiUsage({ usos_actuales: 0, limite_mensual: 20, usos_restantes: 0, periodo: '' });
+    setAiUsage({ loaded: false, usos_actuales: 0, limite_mensual: 20, usos_restantes: null, periodo: '' });
+  };
+
+  const openReauthModal = (message) => {
+    setAuthSession(null);
+    setIsAiModalOpen(false);
+    setAuthError(message || 'Tu sesión ha expirado. Inicia sesión nuevamente para continuar.');
+    setAuthSuccess('');
+    setIsAuthModalOpen(true);
   };
 
   const handlePersonalizeWithAi = async () => {
+    if (isAiLoading || aiInFlightRef.current) return;
+    aiInFlightRef.current = true;
+    setIsAiLoading(true);
     setAiError(null);
     setAiSuccessMessage(null);
 
-    const session = await getAuthSession();
-    if (!session?.access_token) {
-      setIsAuthModalOpen(true);
-      return;
-    }
-
-    if (aiUsage.usos_restantes <= 0 && aiUsage.limite_mensual > 0) {
-      setAiError('Has alcanzado tu límite mensual de personalizaciones con IA (20/20). Tu cuota se renovará el primer día del próximo mes.');
-      return;
-    }
-
-    setIsAiLoading(true);
-
     try {
+      const auth = await getValidAuthSession();
+      if (!auth.configured) {
+        setAiError('La personalización de menú con IA requiere configurar una cuenta en la nube.');
+        return;
+      }
+      if (!auth.accessToken) {
+        if (auth.networkError) {
+          setAiError(auth.error || 'No se pudo verificar tu sesión por un problema de conexión. Intenta nuevamente.');
+          return;
+        }
+        openReauthModal(auth.error || 'Tu sesión ha expirado. Inicia sesión nuevamente para continuar.');
+        return;
+      }
+
+      if (aiUsage.loaded && aiUsage.usos_restantes !== null && aiUsage.usos_restantes <= 0 && aiUsage.limite_mensual > 0) {
+        setAiError('Has alcanzado tu límite mensual de personalizaciones con IA (20/20). Tu cuota se renovará el primer día del próximo mes.');
+        return;
+      }
+
       const mealName = aiMealTimeTarget === 'all'
         ? ''
         : MEAL_TIMES.find(m => m.k === aiMealTimeTarget)?.n || aiMealTimeTarget;
@@ -269,29 +289,49 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         azucares: sumGroup('azu'),
       };
 
-      const response = await fetch('/api/personalizar-menu', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({
-          patient: anonymizedPatient,
-          computed: normalizedComputed,
-          exchanges: normalizedExchanges,
-          mealTime: mealName,
-          rissData: rissData ? { nombre: rissData.nombre || rissData.name || '' } : null,
-          customInstructions: aiCustomNotes
-        })
+      const requestBody = JSON.stringify({
+        patient: anonymizedPatient,
+        computed: normalizedComputed,
+        exchanges: normalizedExchanges,
+        mealTime: mealName,
+        rissData: rissData ? { nombre: rissData.nombre || rissData.name || '' } : null,
+        customInstructions: aiCustomNotes
       });
 
-      const data = await response.json();
+      const sendPersonalize = async (accessToken) => {
+        try {
+          return await fetch('/api/personalizar-menu', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${accessToken}`
+            },
+            body: requestBody
+          });
+        } catch {
+          throw new Error('No se pudo conectar con el servidor de Inteligencia Artificial. Verifica tu conexión a internet.');
+        }
+      };
+
+      let response = await sendPersonalize(auth.accessToken);
+      if (response.status === 401) {
+        const refreshed = await getValidAuthSession({ forceRefresh: true });
+        if (refreshed.accessToken) {
+          response = await sendPersonalize(refreshed.accessToken);
+        } else if (refreshed.networkError) {
+          setAiError(refreshed.error || 'No se pudo renovar tu sesión por un problema de conexión. Verifica tu internet e intenta nuevamente.');
+          return;
+        }
+      }
+
+      const data = await response.json().catch(() => null);
 
       if (response.status === 429) {
-        setAiError(data.error || 'Has alcanzado tu límite mensual de personalizaciones con IA.');
+        setAiError(data?.error || 'Has alcanzado tu límite mensual de personalizaciones con IA.');
         setAiUsage(prev => ({
           ...prev,
-          usos_actuales: data.usos_actuales ?? prev.limite_mensual,
+          loaded: true,
+          usos_actuales: data?.usos_actuales ?? prev.limite_mensual,
           usos_restantes: 0
         }));
         return;
@@ -299,15 +339,20 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
       if (!response.ok) {
         if (response.status === 401) {
-          setAiError('Tu sesión ha expirado o no es válida. Por favor inicia sesión nuevamente.');
-          setIsAuthModalOpen(true);
+          openReauthModal(data?.error || 'Tu sesión ha expirado o no es válida. Inicia sesión nuevamente.');
           return;
         }
-        throw new Error(data.error || `Error del servidor (${response.status})`);
+        throw new Error(data?.error || `No se pudo generar el menú en este momento (error ${response.status}).`);
+      }
+
+      if (!data || typeof data.menuPersonalizado !== 'string' || !data.menuPersonalizado.trim()) {
+        throw new Error('No se recibió una propuesta válida del servidor. Intenta nuevamente.');
       }
 
       setAiResultMenu(data.menuPersonalizado);
+      setCopiedAiMenu(false);
       setAiUsage({
+        loaded: true,
         usos_actuales: data.usos_actuales,
         limite_mensual: data.limite_mensual,
         usos_restantes: data.usos_restantes,
@@ -316,8 +361,15 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
       setAiSuccessMessage(`¡Menú generado con éxito! Te quedan ${data.usos_restantes} de ${data.limite_mensual} usos este mes.`);
     } catch (err) {
       console.error('Error llamando a /api/personalizar-menu:', err);
-      setAiError(err.message || 'Error de conexión con el servicio de Inteligencia Artificial.');
+      const rawMsg = String(err?.message || '');
+      const isRawTechErr = /^(failed to fetch|load failed|networkerror|unexpected token|syntaxerror)/i.test(rawMsg);
+      setAiError(
+        !rawMsg || isRawTechErr
+          ? 'No se pudo conectar con el servicio de Inteligencia Artificial. Verifica tu conexión a internet e intenta nuevamente.'
+          : rawMsg
+      );
     } finally {
+      aiInFlightRef.current = false;
       setIsAiLoading(false);
     }
   };
@@ -2029,7 +2081,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             {/* Botón Personalizar menú con IA */}
             <button
               type="button"
-              className="btn btn-primary btn-sm min-h-[42px]"
+              className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px]"
               onClick={() => {
                 if (!authSession) {
                   setIsAuthModalOpen(true);
@@ -2037,11 +2089,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   setIsAiModalOpen(true);
                 }
               }}
-              disabled={isAiLoading || (authSession && aiUsage.usos_restantes <= 0)}
+              disabled={isAiLoading || (authSession && aiUsage.loaded && aiUsage.usos_restantes !== null && aiUsage.usos_restantes <= 0)}
               title={
                 !authSession
                   ? 'Inicia sesión en tu cuenta para acceder a la IA'
-                  : aiUsage.usos_restantes <= 0
+                  : aiUsage.loaded && aiUsage.usos_restantes !== null && aiUsage.usos_restantes <= 0
                   ? 'Has alcanzado tu límite mensual de personalizaciones con IA (0 restantes)'
                   : 'Personalizar menú con Inteligencia Artificial (Google Gemini)'
               }
@@ -2053,8 +2105,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             {/* Indicador discreto en píldora de usos disponibles este mes */}
             <button
               type="button"
-              className={`pill cursor-pointer ${
-                !authSession
+              className={`pill cursor-pointer min-h-[44px] sm:min-h-[42px] px-3.5 ${
+                !authSession || !aiUsage.loaded || aiUsage.usos_restantes === null
                   ? 'na'
                   : aiUsage.usos_restantes <= 0
                   ? 'crit'
@@ -2073,6 +2125,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   ? 'Consultando usos...'
                   : !authSession
                   ? 'Iniciar sesión (20 usos/mes)'
+                  : !aiUsage.loaded || aiUsage.usos_restantes === null
+                  ? 'Usos IA disponibles'
                   : `${aiUsage.usos_restantes} / ${aiUsage.limite_mensual} usos IA`}
               </span>
             </button>
@@ -2080,7 +2134,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         </div>
 
         {/* Aviso amigable en píldora si se alcanzó el límite mensual */}
-        {authSession && aiUsage.usos_restantes <= 0 && (
+        {authSession && aiUsage.loaded && aiUsage.usos_restantes !== null && aiUsage.usos_restantes <= 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className="pill warn">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Límite mensual alcanzado (<span className="num tabular-nums">{aiUsage.limite_mensual}</span> usos)
@@ -2681,8 +2735,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
       {/* MODAL 1: PERSONALIZACIÓN DE MENÚ CON INTELIGENCIA ARTIFICIAL (GEMINI) */}
       {isAiModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="card max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl border border-line">
-            <div className="flex items-center justify-between pb-4 mb-5 border-b border-line">
+          <div className="card max-w-2xl w-full p-4 sm:p-6 max-h-[90dvh] overflow-y-auto shadow-2xl border border-line">
+            <div className="flex items-center justify-between pb-4 mb-5 border-b border-line gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="p-2 rounded-xl bg-brand-soft text-brand shrink-0">
                   <Sparkles className="w-5 h-5" />
@@ -2693,7 +2747,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 </div>
               </div>
               <button
-                className="btn btn-sm min-h-[42px] min-w-[42px] p-1.5"
+                type="button"
+                className="btn btn-sm min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] p-1.5 shrink-0"
                 onClick={() => {
                   setIsAiModalOpen(false);
                   setAiError(null);
@@ -2714,29 +2769,41 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 </span>
               </div>
               <span className={`pill num tabular-nums ${
-                aiUsage.usos_restantes <= 0 ? 'crit' : aiUsage.usos_restantes <= 3 ? 'warn' : 'ok'
+                !aiUsage.loaded || aiUsage.usos_restantes === null
+                  ? 'na'
+                  : aiUsage.usos_restantes <= 0
+                  ? 'crit'
+                  : aiUsage.usos_restantes <= 3
+                  ? 'warn'
+                  : 'ok'
               }`}>
-                {aiUsage.usos_restantes} / {aiUsage.limite_mensual} usos este mes
+                {!aiUsage.loaded || aiUsage.usos_restantes === null
+                  ? 'Cuota mensual activa'
+                  : `${aiUsage.usos_restantes} / ${aiUsage.limite_mensual} usos este mes`}
               </span>
             </div>
 
-            {/* Alerta de Límite Alcanzado (429) o Error en formato píldora */}
+            {/* Alerta de Límite Alcanzado (429) o Error */}
             {aiError && (
-              <div className="mb-4 flex" role="alert">
-                <span className="alert-pill crit">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span><strong>Aviso:</strong> {aiError}</span>
+              <div
+                role="alert"
+                className="mb-4 p-3 rounded-xl bg-crit-soft border border-crit-border text-xs text-crit flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="leading-snug min-w-0 break-words">
+                  <strong>Aviso:</strong> {aiError}
                 </span>
               </div>
             )}
 
-            {/* Mensaje de Éxito en formato píldora */}
+            {/* Mensaje de Éxito */}
             {aiSuccessMessage && (
-              <div className="mb-4 flex" role="status">
-                <span className="alert-pill ok">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{aiSuccessMessage}</span>
-                </span>
+              <div
+                role="status"
+                className="mb-4 p-3 rounded-xl bg-ok-soft border border-ok-border text-xs text-brand-dark flex items-start gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="leading-snug min-w-0 break-words">{aiSuccessMessage}</span>
               </div>
             )}
 
@@ -2745,21 +2812,25 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               const primDiet = RISS_DIETS.find(d => d.id === (rissData?.primaryDiet || 'normal'));
               const secDiets = (rissData?.secondaryDiets || []).map(id => RISS_DIETS.find(d => d.id === id)?.name).filter(Boolean);
               const rissFullName = [primDiet?.name || 'Dieta Normal', ...secDiets].join(' + ');
+              const sexText = p.gen?.sexo === 'F' ? 'Femenino' : p.gen?.sexo === 'M' ? 'Masculino' : null;
+              const ageText = p.gen?.edad ? `${p.gen.edad} años` : (p.gen?.edadMeses ? `${p.gen.edadMeses} meses` : null);
+              const demoMeta = [ageText, sexText].filter(Boolean).join(' · ');
               return (
                 <div className="p-4 mb-5 rounded-xl bg-sunken border border-line text-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <span className="eyebrow block">Paciente</span>
-                    <span className="font-semibold text-ink">{p.gen?.nombre || 'Paciente sin nombre'}</span>
+                    <span className="font-semibold text-ink block truncate">{p.gen?.nombre || 'Paciente sin nombre'}</span>
+                    {demoMeta && <span className="text-[11px] text-muted block mt-0.5">{demoMeta}</span>}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="eyebrow block">Dieta RIISS</span>
                     <span className="font-semibold text-brand">{rissFullName}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="eyebrow block">Requerimiento</span>
                     <span className="font-semibold text-ink num tabular-nums">{c.vct ? `${f0(c.vct)} kcal` : 'Sin calcular'}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="eyebrow block">Alergias</span>
                     <span className={`font-semibold ${p.dieta?.alergias ? 'text-crit' : 'text-ink'}`}>
                       {p.dieta?.alergias || 'Ninguna'}
@@ -2776,7 +2847,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   Tiempo de comida a personalizar
                 </label>
                 <select
-                  className="inp text-xs w-full"
+                  className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[38px] w-full"
                   value={aiMealTimeTarget}
                   onChange={e => setAiMealTimeTarget(e.target.value)}
                   disabled={isAiLoading}
@@ -2793,7 +2864,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   Instrucciones o preferencias específicas (Opcional)
                 </label>
                 <textarea
-                  className="inp text-xs w-full h-24 resize-none"
+                  className="inp text-base lg:text-sm w-full h-24 resize-none"
                   placeholder="Ej: Prefiere plátano en vez de pan francés, preparación para llevar al trabajo, económico, etc..."
                   value={aiCustomNotes}
                   onChange={e => setAiCustomNotes(e.target.value)}
@@ -2811,13 +2882,25 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   </span>
                   <button
                     type="button"
-                    className="btn btn-sm min-h-[42px] text-xs"
-                    onClick={() => {
-                      navigator.clipboard.writeText(aiResultMenu);
-                      alert('¡Menú copiado al portapapeles!');
+                    className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex items-center gap-1.5"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(aiResultMenu);
+                        setCopiedAiMenu(true);
+                        setTimeout(() => setCopiedAiMenu(false), 2000);
+                      } catch {
+                        setAiError('No se pudo copiar automáticamente al portapapeles. Selecciona el texto manualmente.');
+                      }
                     }}
                   >
-                    Copiar
+                    {copiedAiMenu ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-brand" />
+                        <span>Copiado</span>
+                      </>
+                    ) : (
+                      <span>Copiar</span>
+                    )}
                   </button>
                 </div>
                 <div className="text-xs text-ink whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto p-3 bg-sunken rounded-xl border border-line">
@@ -2826,7 +2909,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 <div className="mt-3 flex justify-end gap-2">
                   <button
                     type="button"
-                    className="btn btn-sm btn-primary min-h-[42px] text-xs"
+                    className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center text-xs"
                     onClick={handleApplyAiMenu}
                   >
                     <Check className="w-4 h-4" /> Aplicar al Plan del Paciente
@@ -2836,10 +2919,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             )}
 
             {/* Botones de Acción */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-line">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-4 border-t border-line">
               <button
                 type="button"
-                className="btn btn-sm min-h-[42px]"
+                className="btn btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center"
                 onClick={() => setIsAiModalOpen(false)}
                 disabled={isAiLoading}
               >
@@ -2847,9 +2930,9 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-sm min-h-[42px] flex items-center gap-1.5 shadow-sm"
+                className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-1.5 shadow-sm"
                 onClick={handlePersonalizeWithAi}
-                disabled={isAiLoading || aiUsage.usos_restantes <= 0}
+                disabled={isAiLoading || (aiUsage.loaded && aiUsage.usos_restantes !== null && aiUsage.usos_restantes <= 0)}
               >
                 <Sparkles className={`w-4 h-4 ${isAiLoading ? 'animate-spin' : ''}`} />
                 <span>{isAiLoading ? 'Generando menú con IA...' : 'Generar Personalización'}</span>
@@ -2868,17 +2951,17 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           aria-labelledby="plan-auth-modal-title"
           onClick={e => { if (e.target === e.currentTarget) setIsAuthModalOpen(false); }}
         >
-          <div className="card max-w-md w-full p-6 shadow-2xl border border-line">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-brand-soft text-brand">
+          <div className="card max-w-md w-full p-5 sm:p-6 max-h-[90dvh] overflow-y-auto shadow-2xl border border-line">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-line gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="p-2 rounded-xl bg-brand-soft text-brand shrink-0">
                   <Lock className="w-5 h-5" />
                 </div>
                 <h3 id="plan-auth-modal-title" className="h3 mb-0">Acceso a mi cuenta</h3>
               </div>
               <button
                 type="button"
-                className="btn btn-sm min-h-[42px] min-w-[42px]"
+                className="btn btn-sm min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] shrink-0"
                 onClick={() => setIsAuthModalOpen(false)}
                 aria-label="Cerrar modal"
               >
@@ -2894,15 +2977,19 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               <div className="space-y-4">
                 <div className="p-3.5 rounded-xl bg-sunken border border-line text-xs">
                   <p className="text-muted mb-1 text-[11px]">Sesión activa como:</p>
-                  <p className="font-bold text-ink text-sm">{authSession.user?.email}</p>
+                  <p className="font-bold text-ink text-sm break-all">{authSession.user?.email}</p>
                   <div className="mt-2 pt-2 border-t border-line flex items-center justify-between">
                     <span>Usos este mes:</span>
-                    <span className="font-bold text-brand num tabular-nums">{aiUsage.usos_restantes} / {aiUsage.limite_mensual} restantes</span>
+                    <span className="font-bold text-brand num tabular-nums">
+                      {!aiUsage.loaded || aiUsage.usos_restantes === null
+                        ? 'Activos'
+                        : `${aiUsage.usos_restantes} / ${aiUsage.limite_mensual} restantes`}
+                    </span>
                   </div>
                 </div>
                 <div className="flex justify-between items-center gap-2 pt-2">
-                  <button type="button" className="btn btn-sm min-h-[42px]" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
-                  <button type="button" className="btn btn-sm btn-danger min-h-[42px] flex items-center gap-1" onClick={handleSignOut}>
+                  <button type="button" className="btn btn-sm min-h-[44px] sm:min-h-[42px]" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
+                  <button type="button" className="btn btn-sm btn-danger min-h-[44px] sm:min-h-[42px] flex items-center gap-1" onClick={handleSignOut}>
                     <LogOut className="w-3.5 h-3.5" /> Cerrar sesión
                   </button>
                 </div>
@@ -2910,13 +2997,21 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             ) : (
               <form onSubmit={handleAuthSubmit} className="space-y-3">
                 {authError && (
-                  <div className="flex" role="alert">
-                    <span className="alert-pill crit">{authError}</span>
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-crit-soft border border-crit-border text-xs text-crit flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="leading-snug min-w-0 break-words">{authError}</span>
                   </div>
                 )}
                 {authSuccess && (
-                  <div className="flex" role="status">
-                    <span className="alert-pill ok">{authSuccess}</span>
+                  <div
+                    role="status"
+                    className="p-3 rounded-xl bg-ok-soft border border-ok-border text-xs text-brand-dark flex items-start gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="leading-snug min-w-0 break-words">{authSuccess}</span>
                   </div>
                 )}
 

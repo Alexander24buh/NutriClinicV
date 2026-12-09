@@ -1,4 +1,9 @@
-import { getServerEnv as getEnv, isSameOriginAllowed, requireAuthenticatedUser } from './_auth.js';
+import {
+  getClientIp,
+  getServerEnv as getEnv,
+  isSameOriginAllowed,
+  requireAuthenticatedUser,
+} from './_auth.js';
 
 // Configuración de función serverless en Vercel (compatible con techo de 4.5 MB de request body)
 export const config = {
@@ -60,24 +65,8 @@ const BIO_FIELD_SPECS = {
 
 const BIO_KEYS = Object.keys(BIO_FIELD_SPECS);
 
-// Rate limiter en memoria por IP (priorizando headers confiables de Vercel)
+// Rate limiter en memoria por usuario o IP (priorizando headers confiables de Vercel vía getClientIp)
 const rateBuckets = new Map();
-
-function getClientIp(req) {
-  const vercelFwd = req.headers['x-vercel-forwarded-for'];
-  if (typeof vercelFwd === 'string' && vercelFwd.trim()) {
-    return vercelFwd.split(',')[0].trim();
-  }
-  const realIp = req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
-  }
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
-  }
-  return req.socket?.remoteAddress || 'unknown';
-}
 
 function checkRateLimit(req, userId = '') {
   const key = userId ? `u:${userId}` : `ip:${getClientIp(req)}`;
@@ -520,13 +509,14 @@ export default async function handler(req, res) {
     return sendJson(res, 403, { error: 'Origen no permitido para este servicio.' });
   }
 
-  // Validación estricta del JWT de Supabase en el servidor (nunca confiar en user_id del body)
-  const auth = await requireAuthenticatedUser(req);
+  // Validación estricta del JWT de Supabase cuando está configurado en el servidor
+  // (en modo local/monousuario sin Supabase configurado, queda protegido por Same-Origin + rate limit por IP)
+  const auth = await requireAuthenticatedUser(req, { allowUnconfigured: true });
   if (!auth.ok) {
     return sendJson(res, auth.status, { error: auth.error });
   }
 
-  if (!checkRateLimit(req, auth.user.id)) {
+  if (!checkRateLimit(req, auth.user?.id || '')) {
     return sendJson(res, 429, {
       error: 'Demasiados escaneos seguidos. Espere un momento antes de intentar de nuevo.'
     });

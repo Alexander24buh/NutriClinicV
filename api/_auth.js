@@ -25,6 +25,8 @@ export function getServerEnv(key, fallback = '') {
   const candidatePaths = [
     path.resolve(process.cwd(), '.env.local'),
     path.resolve(__dirname, '..', '.env.local'),
+    path.resolve(process.cwd(), '.env'),
+    path.resolve(__dirname, '..', '.env'),
   ];
   for (const envPath of candidatePaths) {
     try {
@@ -51,12 +53,32 @@ export function getServerEnv(key, fallback = '') {
 }
 
 /**
+ * Obtiene la IP real del cliente priorizando cabeceras confiables de Vercel.
+ */
+export function getClientIp(req) {
+  const vercelFwd = req.headers?.['x-vercel-forwarded-for'];
+  if (typeof vercelFwd === 'string' && vercelFwd.trim()) {
+    return vercelFwd.split(',')[0].trim();
+  }
+  const realIp = req.headers?.['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim()) {
+    return realIp.trim();
+  }
+  const fwd = req.headers?.['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+/**
  * Verifica que las peticiones POST provengan del mismo origen en producción.
  */
 export function isSameOriginAllowed(req) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'];
-  const origin = req.headers['origin'];
-  const referer = req.headers['referer'];
+  const rawHost = req.headers?.['x-forwarded-host'] || req.headers?.['host'];
+  const host = typeof rawHost === 'string' ? rawHost.split(',')[0].trim() : '';
+  const origin = req.headers?.['origin'];
+  const referer = req.headers?.['referer'];
   const isProdVercel = process.env.VERCEL === '1';
 
   const checkUrlMatchesHost = (urlStr) => {
@@ -74,15 +96,72 @@ export function isSameOriginAllowed(req) {
   return true;
 }
 
+const AUTH_VERIFY_TIMEOUT_MS = 10_000;
+const MAX_BEARER_TOKEN_LEN = 8192;
+let warnedUnconfiguredOnVercel = false;
+
+class DisabledServerWebSocket {
+  constructor() {
+    throw new Error('Realtime WebSocket deshabilitado en cliente administrativo de servidor.');
+  }
+}
+
 /**
- * Valida el JWT Bearer de Supabase directamente contra Supabase Auth en el servidor.
- * Nunca confía en un user_id enviado en el body de la petición.
+ * Lee y clasifica la configuración de Supabase Auth en el servidor.
  */
-export async function requireAuthenticatedUser(req) {
+export function getSupabaseAuthConfig() {
   const supabaseUrl = getServerEnv('SUPABASE_URL') || getServerEnv('VITE_SUPABASE_URL');
   const supabaseAnonKey = getServerEnv('SUPABASE_ANON_KEY') || getServerEnv('VITE_SUPABASE_ANON_KEY');
+  const isConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+  const isPartiallyConfigured = Boolean(supabaseUrl) !== Boolean(supabaseAnonKey);
 
-  if (!supabaseUrl || !supabaseAnonKey) {
+  return {
+    supabaseUrl,
+    supabaseAnonKey,
+    isConfigured,
+    isPartiallyConfigured,
+  };
+}
+
+/**
+ * Valida el JWT Bearer de Supabase directamente contra GoTrue (/auth/v1/user) en el servidor.
+ * - Usa fetch nativo (sin inicializar Realtime/WebSocket, 100% compatible con Node 18/20/22+ y Vercel).
+ * - Nunca confía en un user_id enviado en el body de la petición.
+ * - Si allowUnconfigured=true y Supabase no está configurado en el servidor (ni URL ni anon key),
+ *   permite operar en modo local/monousuario protegido por Same-Origin y rate limit por IP.
+ *   Si solo falta una de las dos variables (configuración parcial), falla cerrado con HTTP 500.
+ */
+export async function requireAuthenticatedUser(req, { allowUnconfigured = false } = {}) {
+  const {
+    supabaseUrl,
+    supabaseAnonKey,
+    isConfigured,
+    isPartiallyConfigured,
+  } = getSupabaseAuthConfig();
+
+  if (isPartiallyConfigured) {
+    return {
+      ok: false,
+      status: 500,
+      error: 'Configuración incompleta del servicio de autenticación en el servidor (revise SUPABASE_URL y SUPABASE_ANON_KEY).',
+    };
+  }
+
+  if (!isConfigured) {
+    if (allowUnconfigured) {
+      if (process.env.VERCEL === '1' && !warnedUnconfiguredOnVercel) {
+        warnedUnconfiguredOnVercel = true;
+        console.warn('Advertencia: Supabase Auth no está configurado en Vercel; endpoint operando en modo local_unconfigured.');
+      }
+      return {
+        ok: true,
+        user: null,
+        token: '',
+        supabaseUrl: '',
+        supabaseAnonKey: '',
+        authMode: 'local_unconfigured',
+      };
+    }
     return {
       ok: false,
       status: 500,
@@ -90,7 +169,7 @@ export async function requireAuthenticatedUser(req) {
     };
   }
 
-  const authHeader = req.headers['authorization'] || req.headers['Authorization'] || '';
+  const authHeader = req.headers?.['authorization'] || req.headers?.['Authorization'] || '';
   const bearerMatch = typeof authHeader === 'string'
     ? authHeader.trim().match(/^Bearer\s+(.+)$/i)
     : null;
@@ -104,17 +183,47 @@ export async function requireAuthenticatedUser(req) {
     };
   }
 
-  try {
-    const authClient = createClient(supabaseUrl, supabaseAnonKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-      },
-    });
-    const { data: { user }, error } = await authClient.auth.getUser(token);
+  if (token.length > MAX_BEARER_TOKEN_LEN || !/^[\x21-\x7E]+$/.test(token)) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Tu sesión ha expirado o no es válida. Inicia sesión nuevamente.',
+    };
+  }
 
-    if (error || !user?.id) {
+  const authEndpoint = `${supabaseUrl.replace(/\/+$/, '')}/auth/v1/user`;
+  const abortCtrl = new AbortController();
+  const timeoutId = setTimeout(() => abortCtrl.abort(), AUTH_VERIFY_TIMEOUT_MS);
+
+  try {
+    const authRes = await fetch(authEndpoint, {
+      method: 'GET',
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${token}`,
+      },
+      signal: abortCtrl.signal,
+    });
+
+    if (authRes.status === 401 || authRes.status === 403) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Tu sesión ha expirado o no es válida. Inicia sesión nuevamente.',
+      };
+    }
+
+    if (!authRes.ok) {
+      console.error('Supabase Auth /auth/v1/user respondió HTTP:', authRes.status);
+      return {
+        ok: false,
+        status: 502,
+        error: 'No se pudo verificar la sesión con el servicio de autenticación. Intenta nuevamente en unos segundos.',
+      };
+    }
+
+    const user = await authRes.json().catch(() => null);
+    if (!user?.id) {
       return {
         ok: false,
         status: 401,
@@ -128,14 +237,17 @@ export async function requireAuthenticatedUser(req) {
       token,
       supabaseUrl,
       supabaseAnonKey,
+      authMode: 'supabase_jwt',
     };
   } catch (err) {
-    console.error('Error validando JWT de Supabase en servidor:', err?.message || err);
+    console.error('Error validando JWT de Supabase en servidor:', err?.name || err?.message || err);
     return {
       ok: false,
       status: 502,
-      error: 'No se pudo verificar la sesión con el servicio de autenticación.',
+      error: 'No se pudo verificar la sesión con el servicio de autenticación. Intenta nuevamente.',
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -151,11 +263,18 @@ export function createSupabaseAdminClient() {
     return null;
   }
 
-  return createClient(supabaseUrl, serviceRoleKey, {
+  const options = {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
-  });
+  };
+
+  // En Node 20 sin WebSocket global, evitar que RealtimeClient lance excepción al instanciar createClient
+  if (typeof globalThis.WebSocket === 'undefined') {
+    options.realtime = { transport: DisabledServerWebSocket };
+  }
+
+  return createClient(supabaseUrl, serviceRoleKey, options);
 }

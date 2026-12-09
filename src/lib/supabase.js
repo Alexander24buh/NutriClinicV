@@ -81,10 +81,22 @@ export function validateStrongPassword(password) {
   };
 }
 
+const NETWORK_ERROR_REGEX = /failed to fetch|networkerror|network request failed|load failed|timeout|abort/i;
+
+function isNetworkAuthError(err) {
+  if (!err) return false;
+  if (err?.name === 'AuthRetryableFetchError') return true;
+  if (typeof err?.status === 'number' && (err.status === 0 || err.status >= 500 || err.status === 429)) {
+    return true;
+  }
+  const rawMsg = String(err?.message || err?.error_description || err || '');
+  return NETWORK_ERROR_REGEX.test(rawMsg);
+}
+
 export function translateAuthError(error, fallback = 'Ocurrió un error de autenticación.') {
   const raw = typeof error === 'string' ? error : (error?.message || error?.error_description || '');
   const code = String(error?.code || '').toLowerCase();
-  const msg = String(raw || '');
+  const msg = String(raw || '').trim();
 
   if (/invalid login credentials|invalid_credentials/i.test(msg) || code === 'invalid_credentials') {
     return 'Correo electrónico o contraseña incorrectos.';
@@ -119,8 +131,12 @@ export function translateAuthError(error, fallback = 'Ocurrió un error de auten
   if (/signup is disabled|signups not allowed/i.test(msg) || code === 'signup_disabled') {
     return 'El registro de nuevas cuentas está deshabilitado temporalmente.';
   }
-  if (/failed to fetch|networkerror|network request failed/i.test(msg)) {
+  if (NETWORK_ERROR_REGEX.test(msg)) {
     return 'No se pudo conectar con el servidor de autenticación. Verifica tu conexión a internet.';
+  }
+  // Evitar mostrar mensajes técnicos crudos en inglés al usuario clínico
+  if (/^(typeerror|syntaxerror|referenceerror|aborterror|error:|fetch|load failed|unexpected token)/i.test(msg)) {
+    return fallback;
   }
 
   return msg || fallback;
@@ -129,6 +145,28 @@ export function translateAuthError(error, fallback = 'Ocurrió un error de auten
 // ==========================================
 // AUTENTICACIÓN (CORREO + GOOGLE OAUTH + RECUPERACIÓN)
 // ==========================================
+
+const ACCESS_TOKEN_REFRESH_MARGIN_MS = 60_000;
+let inFlightSessionRefresh = null;
+
+function isTokenExpiringSoon(session, marginMs = ACCESS_TOKEN_REFRESH_MARGIN_MS) {
+  if (!session?.access_token) return true;
+  if (typeof session.expires_at !== 'number' || !Number.isFinite(session.expires_at)) {
+    return false;
+  }
+  return session.expires_at * 1000 <= Date.now() + marginMs;
+}
+
+async function refreshSupabaseSessionDeduped(client) {
+  if (!inFlightSessionRefresh) {
+    inFlightSessionRefresh = client.auth
+      .refreshSession()
+      .finally(() => {
+        inFlightSessionRefresh = null;
+      });
+  }
+  return inFlightSessionRefresh;
+}
 
 export async function getAuthSession() {
   const client = getSupabaseClient();
@@ -140,6 +178,152 @@ export async function getAuthSession() {
   } catch (e) {
     console.warn('Error obteniendo sesión de Supabase:', e);
     return null;
+  }
+}
+
+/**
+ * Obtiene un access_token vigente para llamadas autenticadas a /api/*.
+ * - Si Supabase no está configurado en el entorno, reporta { configured: false }.
+ * - Si el JWT está próximo a vencer (<60s), ya expiró o se solicita forceRefresh=true,
+ *   renueva automáticamente la sesión con refreshSession() deduplicado (evita carreras de tokens).
+ * - Distingue fallos momentáneos de red de sesiones realmente expiradas.
+ */
+export async function getValidAuthSession({ forceRefresh = false } = {}) {
+  if (!isSupabaseEnvConfigured()) {
+    return {
+      configured: false,
+      session: null,
+      accessToken: null,
+      refreshed: false,
+      expired: false,
+      networkError: false,
+      error: '',
+    };
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      configured: true,
+      session: null,
+      accessToken: null,
+      refreshed: false,
+      expired: false,
+      networkError: false,
+      error: 'No se pudo inicializar el servicio de autenticación. Recarga la página e intenta nuevamente.',
+    };
+  }
+
+  try {
+    const { data: { session }, error: sessErr } = await client.auth.getSession();
+    if (sessErr && isNetworkAuthError(sessErr)) {
+      return {
+        configured: true,
+        session: null,
+        accessToken: null,
+        refreshed: false,
+        expired: false,
+        networkError: true,
+        error: translateAuthError(sessErr),
+      };
+    }
+
+    const needsRefresh = forceRefresh || !session?.access_token || isTokenExpiringSoon(session);
+    if (!needsRefresh && session?.access_token) {
+      return {
+        configured: true,
+        session,
+        accessToken: session.access_token,
+        refreshed: false,
+        expired: false,
+        networkError: false,
+        error: '',
+      };
+    }
+
+    // Si no hay sesión ni refresh_token disponible, intentar refreshSession solo si hubo sesión previa
+    if (!session && !forceRefresh) {
+      return {
+        configured: true,
+        session: null,
+        accessToken: null,
+        refreshed: false,
+        expired: true,
+        networkError: false,
+        error: 'Tu sesión ha expirado o no está activa. Inicia sesión nuevamente.',
+      };
+    }
+
+    const { data: refreshedData, error: refreshErr } = await refreshSupabaseSessionDeduped(client);
+    const refreshedSession = refreshedData?.session || null;
+
+    if (!refreshErr && refreshedSession?.access_token) {
+      return {
+        configured: true,
+        session: refreshedSession,
+        accessToken: refreshedSession.access_token,
+        refreshed: true,
+        expired: false,
+        networkError: false,
+        error: '',
+      };
+    }
+
+    if (refreshErr && isNetworkAuthError(refreshErr)) {
+      // Si el token en caché aún no venció por completo, permitir intentar la petición
+      if (!forceRefresh && session?.access_token && !isTokenExpiringSoon(session, 0)) {
+        return {
+          configured: true,
+          session,
+          accessToken: session.access_token,
+          refreshed: false,
+          expired: false,
+          networkError: false,
+          error: '',
+        };
+      }
+      return {
+        configured: true,
+        session: null,
+        accessToken: null,
+        refreshed: false,
+        expired: false,
+        networkError: true,
+        error: 'No se pudo renovar tu sesión por un problema de conexión. Verifica tu internet e intenta nuevamente.',
+      };
+    }
+
+    return {
+      configured: true,
+      session: null,
+      accessToken: null,
+      refreshed: false,
+      expired: true,
+      networkError: false,
+      error: translateAuthError(refreshErr, 'Tu sesión ha expirado o no es válida. Inicia sesión nuevamente.'),
+    };
+  } catch (e) {
+    if (isNetworkAuthError(e)) {
+      return {
+        configured: true,
+        session: null,
+        accessToken: null,
+        refreshed: false,
+        expired: false,
+        networkError: true,
+        error: 'No se pudo verificar tu sesión por un problema de conexión. Verifica tu internet e intenta nuevamente.',
+      };
+    }
+    console.warn('Error validando/renovando sesión de Supabase:', e);
+    return {
+      configured: true,
+      session: null,
+      accessToken: null,
+      refreshed: false,
+      expired: true,
+      networkError: false,
+      error: translateAuthError(e, 'Tu sesión ha expirado. Inicia sesión nuevamente.'),
+    };
   }
 }
 
@@ -163,9 +347,8 @@ export async function getVerifiedSession() {
 
     const { data: { user }, error: userErr } = await client.auth.getUser();
     if (userErr || !user) {
-      const rawMsg = String(userErr?.message || '');
-      // Si es caída momentánea de red, conservar sesión local en caché sin expulsar al profesional
-      if (/failed to fetch|networkerror|network request failed/i.test(rawMsg)) {
+      // Si es caída momentánea de red (incluye "Load failed" de iOS Safari), conservar sesión local en caché
+      if (isNetworkAuthError(userErr)) {
         return { session, user: session.user, expired: false, offline: true };
       }
       await client.auth.signOut().catch(() => {});
@@ -345,6 +528,7 @@ export async function updateUserPassword(newPassword) {
 }
 
 export async function signOutUser() {
+  inFlightSessionRefresh = null;
   const client = getSupabaseClient();
   if (!client) return { success: true };
   try {

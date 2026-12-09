@@ -1,4 +1,9 @@
-import { getServerEnv as getEnv, isSameOriginAllowed, requireAuthenticatedUser } from './_auth.js';
+import {
+  getClientIp,
+  getServerEnv as getEnv,
+  isSameOriginAllowed,
+  requireAuthenticatedUser,
+} from './_auth.js';
 
 // Configuración de función serverless en Vercel (permite timeout de 20s)
 export const config = {
@@ -17,9 +22,7 @@ const RATE_LIMIT_MAX_REQ = 20;
 const rateBuckets = new Map();
 
 function checkRateLimit(req, userId = '') {
-  const fwd = req.headers['x-forwarded-for'];
-  const ip = (typeof fwd === 'string' ? fwd.split(',')[0].trim() : '') || req.socket?.remoteAddress || 'unknown';
-  const key = userId ? `u:${userId}` : `ip:${ip}`;
+  const key = userId ? `u:${userId}` : `ip:${getClientIp(req)}`;
   const now = Date.now();
   const prev = rateBuckets.get(key) || [];
   const recent = prev.filter(ts => now - ts < RATE_LIMIT_WINDOW_MS);
@@ -108,13 +111,14 @@ export default async function handler(req, res) {
     return sendJson(res, 403, { error: 'Origen no permitido para este servicio.' });
   }
 
-  // Validación estricta del JWT de Supabase en el servidor
-  const auth = await requireAuthenticatedUser(req);
+  // Validación estricta del JWT de Supabase cuando está configurado en el servidor
+  // (en modo local/monousuario sin Supabase configurado, queda protegido por Same-Origin + rate limit por IP)
+  const auth = await requireAuthenticatedUser(req, { allowUnconfigured: true });
   if (!auth.ok) {
     return sendJson(res, auth.status, { error: auth.error });
   }
 
-  if (!checkRateLimit(req, auth.user.id)) {
+  if (!checkRateLimit(req, auth.user?.id || '')) {
     return sendJson(res, 429, {
       error: 'Demasiadas solicitudes seguidas. Espere un momento antes de intentar de nuevo.'
     });

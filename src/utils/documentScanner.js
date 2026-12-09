@@ -1,5 +1,5 @@
 import { COMMON_DRUGS_CATALOG } from '../data/drugFoodInteractions.js';
-import { getAuthSession } from '../lib/supabase.js';
+import { getValidAuthSession } from '../lib/supabase.js';
 
 export const MAX_IMAGE_WIDTH = 1600;
 export const MAX_IMAGE_HEIGHT = 3200;
@@ -86,7 +86,7 @@ export async function prepareDocumentForScan(file) {
     if (file.size > MAX_PDF_BYTES) {
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       throw new Error(
-        `El PDF pesa ${sizeMb} MB y supera el límite seguro de 3 MB (máx. 4.5 MB al codificar en Vercel). Comprímalo o tome una foto de la hoja.`
+        `El PDF pesa ${sizeMb} MB y supera el límite de 3 MB. Comprime el archivo o toma una foto de la hoja.`
       );
     }
     const dataUrl = await readFileAsDataUrl(file);
@@ -202,42 +202,86 @@ export async function prepareDocumentForScan(file) {
 
 /**
  * Comprime/valida el archivo en el cliente y consulta POST /api/escanear-documento.
+ * - Cuando Supabase Auth está configurado, obtiene un JWT vigente (renovándolo si está próximo a vencer)
+ *   y reintenta automáticamente una vez tras HTTP 401 con refreshSession() forzado.
+ * - Cuando Supabase no está configurado (modo local), permite usar el escáner sin sesión en la nube.
  */
 export async function scanClinicalDocument({ file, tipo, signal }) {
-  const session = await getAuthSession();
-  if (!session?.access_token) {
-    throw new Error('Tu sesión ha expirado o no está activa. Inicia sesión para utilizar el escáner clínico.');
+  const prepared = await prepareDocumentForScan(file);
+  if (signal?.aborted) {
+    const abortErr = new Error('Escaneo cancelado.');
+    abortErr.name = 'AbortError';
+    throw abortErr;
   }
 
-  const prepared = await prepareDocumentForScan(file);
+  const auth = await getValidAuthSession();
+  if (auth.configured && !auth.accessToken) {
+    const authErr = new Error(
+      auth.error || 'Tu sesión ha expirado o no está activa. Inicia sesión nuevamente para utilizar el escáner clínico.'
+    );
+    authErr.code = auth.networkError ? 'AUTH_NETWORK' : 'AUTH_EXPIRED';
+    throw authErr;
+  }
 
-  let res;
-  try {
-    res = await fetch('/api/escanear-documento', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({
-        archivoBase64: prepared.archivoBase64,
-        mimeType: prepared.mimeType,
-        tipo
-      }),
-      signal
-    });
-  } catch (err) {
-    if (err?.name === 'AbortError') throw err;
-    throw new Error('No se pudo conectar con el servidor de escáner. Verifique su conexión a internet.');
+  const payloadBody = JSON.stringify({
+    archivoBase64: prepared.archivoBase64,
+    mimeType: prepared.mimeType,
+    tipo
+  });
+
+  const postScan = async (accessToken) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    try {
+      return await fetch('/api/escanear-documento', {
+        method: 'POST',
+        headers,
+        body: payloadBody,
+        signal
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw new Error('No se pudo conectar con el servidor de escáner. Verifica tu conexión a internet e intenta nuevamente.');
+    }
+  };
+
+  let res = await postScan(auth.accessToken);
+
+  // Recuperación automática: si el servidor rechaza el JWT (p. ej. tras cámara en segundo plano), renovar y reintentar 1 vez
+  if (res.status === 401 && auth.configured && !signal?.aborted) {
+    const refreshed = await getValidAuthSession({ forceRefresh: true });
+    if (signal?.aborted) {
+      const abortErr = new Error('Escaneo cancelado.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    if (refreshed.accessToken) {
+      res = await postScan(refreshed.accessToken);
+    } else if (refreshed.networkError) {
+      const netErr = new Error(
+        refreshed.error || 'No se pudo renovar tu sesión por un problema de conexión. Verifica tu internet e intenta nuevamente.'
+      );
+      netErr.code = 'AUTH_NETWORK';
+      throw netErr;
+    }
   }
 
   const data = await res.json().catch(() => null);
 
   if (!res.ok) {
+    if (res.status === 401) {
+      const expErr = new Error(
+        data?.error || 'Tu sesión ha expirado o no es válida. Inicia sesión nuevamente para utilizar el escáner clínico.'
+      );
+      expErr.code = 'AUTH_EXPIRED';
+      throw expErr;
+    }
     if (res.status === 413) {
       throw new Error(
         data?.error ||
-          'El archivo excede el tamaño máximo permitido (3 MB binarios / 4.5 MB al enviar). Intente con un PDF más liviano o tome una foto.'
+          'El archivo supera el límite permitido de 3 MB. Intenta con un PDF más liviano o toma una foto de la hoja.'
       );
     }
     throw new Error(
