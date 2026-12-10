@@ -474,14 +474,26 @@ begin
   end loop;
 end $$;
 
--- Revocar permisos excesivos a anon (ningún usuario anónimo puede tocar datos clínicos)
-revoke all on public.profiles from anon;
-revoke all on public.patients from anon;
-revoke all on public.patient_consultations from anon;
-revoke all on public.patient_files from anon;
-revoke all on public.uso_ia_mensual from anon;
--- Defensa en profundidad: los usuarios autenticados solo leen su cuota IA (escritura exclusiva de service_role/RPC)
-revoke insert, update, delete on public.uso_ia_mensual from authenticated;
+-- Revocar todos los permisos heredados (incluyendo PUBLIC, anon y TRUNCATE/REFERENCES/TRIGGER)
+-- y otorgar únicamente permisos mínimos explícitos a authenticated (controlado por RLS) y service_role
+grant usage on schema public to authenticated, service_role;
+
+revoke all on table public.profiles from public, anon, authenticated;
+revoke all on table public.patients from public, anon, authenticated;
+revoke all on table public.patient_consultations from public, anon, authenticated;
+revoke all on table public.patient_files from public, anon, authenticated;
+revoke all on table public.uso_ia_mensual from public, anon, authenticated;
+
+grant select, insert, update, delete on table public.profiles to authenticated, service_role;
+grant select, insert, update, delete on table public.patients to authenticated, service_role;
+grant select, insert, update, delete on table public.patient_consultations to authenticated, service_role;
+grant select, insert, update, delete on table public.patient_files to authenticated, service_role;
+-- Defensa en profundidad: los usuarios autenticados solo leen su cuota IA (sin TRUNCATE ni escritura)
+grant select on table public.uso_ia_mensual to authenticated;
+grant select, insert, update, delete on table public.uso_ia_mensual to service_role;
+
+revoke all on all sequences in schema public from public, anon;
+grant usage, select on all sequences in schema public to authenticated, service_role;
 
 -- Activar RLS en TODAS las tablas
 alter table public.profiles enable row level security;
@@ -780,6 +792,9 @@ create policy "patient_files_storage_delete_own"
   );
 
 commit;
+
+-- Recargar caché de esquema de PostgREST tras actualizar permisos y políticas RLS
+notify pgrst, 'reload schema';
 
 -- ============================================================================
 -- BLOQUE OPCIONAL (solo si tenías registros MVP en public.patients ANTES de

@@ -16,10 +16,11 @@ Esta guía te permite activar las cuentas multiusuario, el inicio de sesión con
 ## Paso 2: Ejecutar la migración SQL y políticas RLS
 
 1. En tu panel de Supabase, ve al menú izquierdo **SQL Editor → New Query**.
-2. Abre el archivo `supabase/migrations/001_saas_multitenant.sql` de este repositorio y copia **todo** su contenido.
+2. Abre el archivo **`supabase/migrations/001_auth_rls_storage.sql`** *(migración completa recomendada: incluye `patient_files` y el bucket privado `patient-files` en Storage)* y copia **todo** su contenido.
 3. Pégalo en el editor SQL de Supabase y presiona **Run**.
 4. Verifica que responda `Success. No rows returned`.
-   - Esto crea las tablas `profiles`, `patients`, `patient_consultations` y `uso_ia_mensual`, con **Row Level Security (RLS)** habilitado en todas y triggers automáticos.
+   - Esto crea las tablas `profiles`, `patients`, `patient_consultations`, `patient_files` y `uso_ia_mensual`, con permisos mínimos `GRANT` explícitos para `authenticated`, bloqueo total a `PUBLIC`/`anon`, **Row Level Security (RLS)** habilitado en todas y triggers automáticos.
+   - Si ya tenías un proyecto previo creado y aparece `permission denied for table patients` (`42501`), ejecuta el parche idempotente **`supabase/migrations/002_fix_table_grants_and_rls.sql`** en el **SQL Editor**.
 
 ---
 

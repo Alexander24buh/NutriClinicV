@@ -159,11 +159,14 @@ function isTokenExpiringSoon(session, marginMs = ACCESS_TOKEN_REFRESH_MARGIN_MS)
 
 async function refreshSupabaseSessionDeduped(client) {
   if (!inFlightSessionRefresh) {
-    inFlightSessionRefresh = client.auth
+    const promise = client.auth
       .refreshSession()
       .finally(() => {
-        inFlightSessionRefresh = null;
+        if (inFlightSessionRefresh === promise) {
+          inFlightSessionRefresh = null;
+        }
       });
+    inFlightSessionRefresh = promise;
   }
   return inFlightSessionRefresh;
 }
@@ -335,21 +338,37 @@ export async function getVerifiedSession() {
   const client = getSupabaseClient();
   if (!client) return { session: null, user: null, expired: false };
 
+  let cachedSession = null;
   try {
     const { data: { session }, error: sessErr } = await client.auth.getSession();
     if (sessErr) {
+      if (isNetworkAuthError(sessErr)) {
+        return { session: null, user: null, expired: false, offline: true, error: translateAuthError(sessErr) };
+      }
       await client.auth.signOut().catch(() => {});
       return { session: null, user: null, expired: true, error: translateAuthError(sessErr) };
     }
     if (!session) {
       return { session: null, user: null, expired: false };
     }
+    cachedSession = session;
 
     const { data: { user }, error: userErr } = await client.auth.getUser();
     if (userErr || !user) {
       // Si es caída momentánea de red (incluye "Load failed" de iOS Safari), conservar sesión local en caché
       if (isNetworkAuthError(userErr)) {
         return { session, user: session.user, expired: false, offline: true };
+      }
+      // Si el access_token caducó pero existe refresh_token, intentar renovar 1 vez antes de cerrar sesión
+      if (session.refresh_token) {
+        const { data: refreshedData, error: refreshErr } = await refreshSupabaseSessionDeduped(client);
+        const refreshedSession = refreshedData?.session || null;
+        if (!refreshErr && refreshedSession?.user) {
+          return { session: refreshedSession, user: refreshedSession.user, expired: false };
+        }
+        if (refreshErr && isNetworkAuthError(refreshErr)) {
+          return { session, user: session.user, expired: false, offline: true };
+        }
       }
       await client.auth.signOut().catch(() => {});
       return {
@@ -362,6 +381,9 @@ export async function getVerifiedSession() {
 
     return { session: { ...session, user }, user, expired: false };
   } catch (e) {
+    if (isNetworkAuthError(e) && cachedSession?.user) {
+      return { session: cachedSession, user: cachedSession.user, expired: false, offline: true };
+    }
     console.warn('Error validando sesión de Supabase:', e);
     return { session: null, user: null, expired: false };
   }
@@ -553,21 +575,153 @@ export function onAuthStateChange(callback) {
 // PERFIL PROFESIONAL DEL NUTRICIONISTA (RLS)
 // ==========================================
 
+function isAuthOrPermissionDbError(error) {
+  if (!error) return false;
+  const code = String(error?.code || '').toUpperCase();
+  const status = typeof error?.status === 'number' ? error.status : 0;
+  const msg = String(error?.message || error?.details || error?.hint || '');
+  if (code === '42501' || code === 'PGRST301' || code === 'PGRST302') return true;
+  if (status === 401 || status === 403) return true;
+  return /permission denied|row-level security|jwt expired|invalid jwt|bad_jwt|not authenticated|auth session missing/i.test(msg);
+}
+
+const RAW_TECHNICAL_DB_ERROR_REGEX = /^(typeerror|syntaxerror|referenceerror|aborterror|error:|fetch|load failed|unexpected token|new row|duplicate key|null value|invalid input|relation |column |syntax error|violates |permission denied|cannot )/i;
+
+export function formatDbError(error, fallback = 'No se pudo completar la sincronización en la nube. Tus datos locales siguen intactos.') {
+  const code = String(error?.code || '').toUpperCase();
+  const msg = String(error?.message || error?.error_description || '').trim();
+
+  if (/permission denied for table/i.test(msg) || (code === '42501' && !/row-level security/i.test(msg))) {
+    return {
+      message: 'No se pudo sincronizar con la nube por permisos del servidor. Tus datos locales siguen intactos; descarga tu respaldo JSON o continúa en modo local y avisa a soporte.',
+      technicalError: `Código ${code || '42501'} · ${msg || 'permission denied for table patients'} · Ejecutar supabase/migrations/002_fix_table_grants_and_rls.sql en Supabase SQL Editor.`,
+    };
+  }
+  if (/row-level security/i.test(msg) || code === '42501') {
+    return {
+      message: 'No se pudo validar el acceso a tu cuenta en la nube. Tus datos locales siguen intactos; cierra sesión, vuelve a iniciar sesión o descarga tu respaldo JSON.',
+      technicalError: `Código ${code || '42501'} · ${msg || 'RLS policy violation'} · Verificar sesión y ejecutar supabase/migrations/002_fix_table_grants_and_rls.sql.`,
+    };
+  }
+  if (/no unique or exclusion constraint matching the on conflict/i.test(msg) || code === '42P10') {
+    return {
+      message: 'La base de datos en la nube requiere una actualización de esquema antes de migrar. Tus datos locales siguen intactos; descarga tu respaldo JSON y avisa a soporte.',
+      technicalError: `Código ${code || '42P10'} · Falta restricción única (id, user_id) · Ejecutar supabase/migrations/002_fix_table_grants_and_rls.sql en Supabase SQL Editor.`,
+    };
+  }
+  if (/jwt expired|invalid jwt|bad_jwt|not authenticated|auth session missing/i.test(msg) || code === 'PGRST301') {
+    return {
+      message: 'Tu sesión ha expirado o no se pudo validar. Tus datos locales siguen intactos; cierra sesión e inicia sesión nuevamente.',
+      technicalError: code ? `Código ${code} · ${msg || 'Sesión no válida'}` : msg,
+    };
+  }
+  if (NETWORK_ERROR_REGEX.test(msg)) {
+    return {
+      message: 'No se pudo conectar con la nube. Verifica tu conexión a internet e intenta nuevamente; tus datos locales siguen intactos.',
+      technicalError: msg,
+    };
+  }
+  if (!msg || RAW_TECHNICAL_DB_ERROR_REGEX.test(msg)) {
+    return {
+      message: fallback,
+      technicalError: code ? `Código ${code} · ${msg}` : msg,
+    };
+  }
+  return {
+    message: msg,
+    technicalError: code ? `Código ${code}` : '',
+  };
+}
+
+export function translateDbError(error, fallback = 'No se pudo completar la sincronización en la nube. Tus datos locales siguen intactos.') {
+  return formatDbError(error, fallback).message;
+}
+
+async function ensureCloudSession({ expectedUserId = null, forceRefresh = false } = {}) {
+  const auth = await getValidAuthSession({ forceRefresh });
+  if (!auth.configured) {
+    return { ok: false, unconfigured: true, error: 'Servicio en la nube no configurado.' };
+  }
+  if (auth.networkError) {
+    return { ok: false, networkError: true, error: auth.error || 'Error de conexión al verificar la sesión.' };
+  }
+  const userId = auth.session?.user?.id || null;
+  if (!userId || !auth.accessToken) {
+    return {
+      ok: false,
+      unauthenticated: true,
+      error: auth.error || 'Tu sesión ha expirado o no está activa. Inicia sesión nuevamente.',
+    };
+  }
+  if (expectedUserId && userId !== expectedUserId) {
+    return {
+      ok: false,
+      accountChanged: true,
+      error: 'Cambio de cuenta detectado; operación cancelada por seguridad.',
+    };
+  }
+  return {
+    ok: true,
+    session: auth.session,
+    userId,
+    accessToken: auth.accessToken,
+  };
+}
+
+/**
+ * Ejecuta una consulta autenticada a Supabase garantizando un JWT vigente.
+ * Si PostgREST responde error de permiso/JWT (42501/401/403/PGRST301),
+ * fuerza 1 renovación de sesión y reintenta la operación antes de reportar fallo.
+ * Si la renovación falla por sesión expirada, cambio de cuenta o red, propaga sessionError
+ * en lugar de enmascarar el fallo como un error 42501 de tabla.
+ */
+async function runWithCloudSessionRetry(expectedUserId, operation) {
+  const firstSession = await ensureCloudSession({ expectedUserId, forceRefresh: false });
+  if (!firstSession.ok) {
+    return { ok: false, sessionError: firstSession, data: null, error: null };
+  }
+
+  const firstResult = await operation(firstSession);
+  if (!firstResult?.error) {
+    return { ok: true, data: firstResult?.data ?? null, error: null, session: firstSession };
+  }
+
+  if (isAuthOrPermissionDbError(firstResult.error)) {
+    const refreshedSession = await ensureCloudSession({ expectedUserId, forceRefresh: true });
+    if (!refreshedSession.ok) {
+      return { ok: false, sessionError: refreshedSession, data: null, error: null };
+    }
+    const retryResult = await operation(refreshedSession);
+    if (!retryResult?.error) {
+      return { ok: true, data: retryResult?.data ?? null, error: null, session: refreshedSession };
+    }
+    return { ok: false, data: null, error: retryResult.error, session: refreshedSession };
+  }
+
+  return { ok: false, data: null, error: firstResult.error, session: firstSession };
+}
+
 export async function fetchUserProfile(userId) {
   const client = getSupabaseClient();
   if (!client || !userId) return { success: false, profile: null };
   try {
-    const { data, error } = await client
-      .from('profiles')
-      .select('id, email, full_name, license_number, clinic_name, specialty, role, plan_tier, created_at, updated_at')
-      .eq('id', userId)
-      .maybeSingle();
-
-    if (error) throw error;
-    return { success: true, profile: data || null };
+    const exec = await runWithCloudSessionRetry(userId, (sess) =>
+      client
+        .from('profiles')
+        .select('id, email, full_name, license_number, clinic_name, specialty, role, plan_tier, created_at, updated_at')
+        .eq('id', sess.userId)
+        .maybeSingle()
+    );
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return { success: false, profile: null, unauthenticated: Boolean(exec.sessionError.unauthenticated), error: exec.sessionError.error };
+      }
+      throw exec.error;
+    }
+    return { success: true, profile: exec.data || null };
   } catch (e) {
     console.warn('Advertencia leyendo perfil profesional:', e?.message);
-    return { success: false, profile: null, error: e?.message };
+    return { success: false, profile: null, error: translateDbError(e, 'No se pudo cargar el perfil profesional.') };
   }
 }
 
@@ -575,32 +729,33 @@ export async function updateUserProfile(userId, fields, userEmail = '') {
   const client = getSupabaseClient();
   if (!client || !userId) return { success: false, error: 'Sesión no válida.' };
 
-  const session = await getAuthSession();
-  if (!session?.user?.id || session.user.id !== userId) {
-    return { success: false, error: 'La sesión activa no coincide con el perfil solicitado.' };
-  }
-
-  const payload = {
-    id: userId,
-    email: userEmail || session.user.email || '',
-    full_name: String(fields.full_name || '').trim(),
-    license_number: String(fields.license_number || '').trim(),
-    clinic_name: String(fields.clinic_name || '').trim(),
-    specialty: String(fields.specialty || 'Nutrición Clínica').trim(),
-    updated_at: new Date().toISOString(),
-  };
-
   try {
-    const { data, error } = await client
-      .from('profiles')
-      .upsert(payload, { onConflict: 'id' })
-      .select('id, email, full_name, license_number, clinic_name, specialty, role, plan_tier, created_at, updated_at')
-      .single();
+    const exec = await runWithCloudSessionRetry(userId, (sess) => {
+      const payload = {
+        id: sess.userId,
+        email: userEmail || sess.session.user.email || '',
+        full_name: String(fields.full_name || '').trim(),
+        license_number: String(fields.license_number || '').trim(),
+        clinic_name: String(fields.clinic_name || '').trim(),
+        specialty: String(fields.specialty || 'Nutrición Clínica').trim(),
+        updated_at: new Date().toISOString(),
+      };
+      return client
+        .from('profiles')
+        .upsert(payload, { onConflict: 'id' })
+        .select('id, email, full_name, license_number, clinic_name, specialty, role, plan_tier, created_at, updated_at')
+        .single();
+    });
 
-    if (error) throw error;
-    return { success: true, profile: data };
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return { success: false, unauthenticated: Boolean(exec.sessionError.unauthenticated), error: exec.sessionError.error };
+      }
+      throw exec.error;
+    }
+    return { success: true, profile: exec.data };
   } catch (e) {
-    return { success: false, error: e?.message || 'No se pudo actualizar el perfil.' };
+    return { success: false, error: translateDbError(e, 'No se pudo actualizar el perfil.') };
   }
 }
 
@@ -608,37 +763,114 @@ export async function updateUserProfile(userId, fields, userEmail = '') {
 // PACIENTES MULTIUSUARIO (RLS ESTRICTO + SOFT DELETE)
 // ==========================================
 
-function buildPatientRecord(patient, userId) {
+function normalizePatientIdForDb(rawId) {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return '';
+  // Mantener intacto cualquier id seguro para evitar duplicados; limpiar solo caracteres prohibidos por chk_patients_id_safe
+  if (!trimmed.includes('/') && !trimmed.includes('\\') && !trimmed.includes('..')) {
+    return trimmed;
+  }
+  return trimmed
+    .replace(/\.\./g, '_')
+    .replace(/[\\/]+/g, '_')
+    .replace(/^_+|_+$/g, '') || '';
+}
+
+function generateFallbackPatientId(index = 0) {
+  const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().slice(0, 8)
+    : Math.random().toString(36).slice(2, 10);
+  return `p_mig_${Date.now().toString(36)}_${index}_${rand}`;
+}
+
+function buildPatientRecord(patient, userId, overrideId = null) {
+  const safeId = overrideId || normalizePatientIdForDb(patient?.id);
+  const normalizedData = safeId && safeId !== patient?.id ? { ...patient, id: safeId } : patient;
   return {
-    id: String(patient.id),
+    id: safeId,
     user_id: userId,
     full_name: String(patient?.gen?.nombre || '').trim(),
     record_number: String(patient?.gen?.expediente || '').trim(),
     is_example: Boolean(patient?.ejemplo),
-    data: patient,
+    data: normalizedData,
     updated_at: new Date().toISOString(),
     deleted_at: null,
   };
 }
 
-export async function fetchAllPatientsFromCloud() {
+/**
+ * Prepara un lote de pacientes para upsert compuesto (id, user_id) sin descartar
+ * ningún expediente válido:
+ * - Solo deduplica cuando el rawId original no vacío es idéntico.
+ * - Si un paciente carece de id o su id sanitizado queda vacío, genera un id seguro único.
+ * - Si dos rawId distintos colisionan tras sanitizar (ej. "a/b" y "a_b"), agrega sufijo único
+ *   para preservar ambos expedientes.
+ */
+function preparePatientBatchRecords(patients, userId) {
+  const rawIdToFinalId = new Map();
+  const usedFinalIds = new Set();
+  const finalRecordsById = new Map();
+
+  for (let i = 0; i < patients.length; i += 1) {
+    const p = patients[i];
+    if (!p || typeof p !== 'object') continue;
+
+    const rawId = p.id != null ? String(p.id).trim() : '';
+    let finalId;
+
+    if (rawId && rawIdToFinalId.has(rawId)) {
+      // Exactamente el mismo rawId repetido en el lote -> actualizar con la versión más reciente
+      finalId = rawIdToFinalId.get(rawId);
+    } else {
+      const baseId = normalizePatientIdForDb(rawId) || generateFallbackPatientId(i);
+      finalId = baseId;
+      let suffix = 2;
+      while (usedFinalIds.has(finalId)) {
+        finalId = `${baseId}_${suffix}`;
+        suffix += 1;
+      }
+      if (rawId) {
+        rawIdToFinalId.set(rawId, finalId);
+      }
+      usedFinalIds.add(finalId);
+    }
+
+    finalRecordsById.set(finalId, buildPatientRecord(p, userId, finalId));
+  }
+
+  return Array.from(finalRecordsById.values());
+}
+
+const SYNC_BATCH_SIZE = 50;
+
+export async function fetchAllPatientsFromCloud(expectedUserId = null) {
   const client = getSupabaseClient();
   if (!client) return { success: false, error: 'Servicio en la nube no configurado.', patients: [] };
 
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) return { success: false, unauthenticated: true, error: 'Inicia sesión para acceder a tus pacientes.', patients: [] };
-
   try {
-    const { data, error } = await client
-      .from('patients')
-      .select('id, data, updated_at')
-      .eq('user_id', userId)
-      .is('deleted_at', null)
-      .order('updated_at', { ascending: false })
-      .limit(500);
+    const exec = await runWithCloudSessionRetry(expectedUserId, (sess) =>
+      client
+        .from('patients')
+        .select('id, data, updated_at')
+        .eq('user_id', sess.userId)
+        .is('deleted_at', null)
+        .order('updated_at', { ascending: false })
+        .limit(500)
+    );
 
-    if (error) throw error;
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return {
+          success: false,
+          unauthenticated: Boolean(exec.sessionError.unauthenticated),
+          error: exec.sessionError.error,
+          patients: [],
+        };
+      }
+      throw exec.error;
+    }
+
+    const data = exec.data;
     if (!data || !data.length) return { success: true, patients: [] };
 
     const patients = data
@@ -651,85 +883,131 @@ export async function fetchAllPatientsFromCloud() {
 
     return { success: true, patients };
   } catch (e) {
-    return { success: false, error: e?.message || 'Error al cargar pacientes desde la nube.', patients: [] };
+    const formatted = formatDbError(e, 'No se pudieron cargar los pacientes desde la nube. Tus datos locales siguen intactos.');
+    return {
+      success: false,
+      error: formatted.message,
+      technicalError: formatted.technicalError,
+      patients: [],
+    };
   }
 }
 
 export async function savePatientToCloud(patient, expectedUserId = null) {
   const client = getSupabaseClient();
   if (!client) return { success: false, error: 'Servicio en la nube no configurado.' };
-  if (!patient || !patient.id) return { success: false, error: 'Paciente inválido (falta id).' };
-
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) return { success: false, unauthenticated: true, error: 'Sesión requerida para guardar en la nube.' };
-  if (expectedUserId && userId !== expectedUserId) {
-    return { success: false, error: 'Cambio de cuenta detectado; guardado cancelado por seguridad.' };
-  }
+  if (!patient || !normalizePatientIdForDb(patient.id)) return { success: false, error: 'Paciente inválido (falta id).' };
 
   try {
-    const record = buildPatientRecord(patient, userId);
-    const { error } = await client
-      .from('patients')
-      .upsert(record, { onConflict: 'id,user_id' });
+    let updatedAt = null;
+    const exec = await runWithCloudSessionRetry(expectedUserId, (sess) => {
+      const record = buildPatientRecord(patient, sess.userId);
+      updatedAt = record.updated_at;
+      return client
+        .from('patients')
+        .upsert(record, { onConflict: 'id,user_id' });
+    });
 
-    if (error) throw error;
-    return { success: true, updatedAt: record.updated_at };
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return { success: false, unauthenticated: Boolean(exec.sessionError.unauthenticated), error: exec.sessionError.error };
+      }
+      throw exec.error;
+    }
+    return { success: true, updatedAt };
   } catch (e) {
-    return { success: false, error: e?.message || 'Error al sincronizar paciente.' };
+    const formatted = formatDbError(e, 'No se pudo sincronizar el paciente en la nube. Tus datos locales siguen intactos.');
+    return { success: false, error: formatted.message, technicalError: formatted.technicalError };
   }
 }
 
 export async function syncAllPatientsToCloud(patients, expectedUserId = null) {
   const client = getSupabaseClient();
   if (!client) return { success: false, error: 'Servicio en la nube no configurado.' };
-  if (!Array.isArray(patients) || patients.length === 0) return { success: true, count: 0 };
-
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) return { success: false, unauthenticated: true, error: 'Sesión requerida para migrar pacientes.' };
-  if (expectedUserId && userId !== expectedUserId) {
-    return { success: false, error: 'Cambio de cuenta detectado; migración cancelada por seguridad.' };
+  if (!Array.isArray(patients) || patients.length === 0) {
+    return { success: true, count: 0, migratedPatients: [] };
   }
 
   try {
-    const records = patients
-      .filter(p => p && p.id)
-      .map(p => buildPatientRecord(p, userId));
+    // Preparar registros una sola vez para mantener IDs consistentes entre lotes y reintentos
+    let preparedRecords = null;
+    const initialSession = await ensureCloudSession({ expectedUserId, forceRefresh: false });
+    if (!initialSession.ok) {
+      return {
+        success: false,
+        unauthenticated: Boolean(initialSession.unauthenticated),
+        error: initialSession.error,
+      };
+    }
 
-    const { error } = await client
-      .from('patients')
-      .upsert(records, { onConflict: 'id,user_id' });
+    preparedRecords = preparePatientBatchRecords(patients, initialSession.userId);
+    if (preparedRecords.length === 0) {
+      return {
+        success: false,
+        error: 'No se encontraron expedientes válidos para migrar. Tus datos locales siguen intactos.',
+      };
+    }
 
-    if (error) throw error;
-    return { success: true, count: records.length };
+    for (let offset = 0; offset < preparedRecords.length; offset += SYNC_BATCH_SIZE) {
+      const chunk = preparedRecords.slice(offset, offset + SYNC_BATCH_SIZE);
+      const exec = await runWithCloudSessionRetry(expectedUserId || initialSession.userId, (sess) => {
+        const batchWithOwner = chunk.map(r => (r.user_id === sess.userId ? r : { ...r, user_id: sess.userId }));
+        return client
+          .from('patients')
+          .upsert(batchWithOwner, { onConflict: 'id,user_id' });
+      });
+
+      if (!exec.ok) {
+        if (exec.sessionError) {
+          return {
+            success: false,
+            unauthenticated: Boolean(exec.sessionError.unauthenticated),
+            error: exec.sessionError.error,
+          };
+        }
+        throw exec.error;
+      }
+    }
+
+    return {
+      success: true,
+      count: preparedRecords.length,
+      migratedPatients: preparedRecords.map(r => r.data),
+    };
   } catch (e) {
-    return { success: false, error: e?.message || 'Error al migrar pacientes a la nube.' };
+    const formatted = formatDbError(e, 'No se pudieron migrar los pacientes a la nube. Tus datos locales siguen intactos.');
+    return {
+      success: false,
+      error: formatted.message,
+      technicalError: formatted.technicalError,
+    };
   }
 }
 
 export async function softDeletePatientInCloud(patientId, expectedUserId = null) {
   const client = getSupabaseClient();
-  if (!client || !patientId) return { success: false, error: 'Parámetros inválidos.' };
-
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) return { success: false, unauthenticated: true, error: 'Sesión requerida.' };
-  if (expectedUserId && userId !== expectedUserId) {
-    return { success: false, error: 'Cambio de cuenta detectado; eliminación cancelada por seguridad.' };
-  }
+  const normalizedId = normalizePatientIdForDb(patientId);
+  if (!client || !normalizedId) return { success: false, error: 'Parámetros inválidos.' };
 
   try {
-    const { error } = await client
-      .from('patients')
-      .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq('id', String(patientId))
-      .eq('user_id', userId);
+    const exec = await runWithCloudSessionRetry(expectedUserId, (sess) =>
+      client
+        .from('patients')
+        .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq('id', normalizedId)
+        .eq('user_id', sess.userId)
+    );
 
-    if (error) throw error;
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return { success: false, unauthenticated: Boolean(exec.sessionError.unauthenticated), error: exec.sessionError.error };
+      }
+      throw exec.error;
+    }
     return { success: true };
   } catch (e) {
-    return { success: false, error: e?.message || 'No se pudo eliminar el paciente en la nube.' };
+    const formatted = formatDbError(e, 'No se pudo eliminar el paciente en la nube.');
+    return { success: false, error: formatted.message, technicalError: formatted.technicalError };
   }
 }
 
@@ -794,32 +1072,39 @@ export function validatePatientFile(file) {
   return { valid: true, mimeType: canonicalMime, extension: ext };
 }
 
-export async function listPatientFiles(patientId) {
+export async function listPatientFiles(patientId, expectedUserId = null) {
   const client = getSupabaseClient();
   if (!client) return { success: false, error: 'Servicio en la nube no configurado.', files: [] };
-  if (!patientId) return { success: true, files: [] };
-
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) {
-    return { success: false, unauthenticated: true, error: 'Inicia sesión para consultar los documentos del paciente.', files: [] };
-  }
+  const normalizedId = normalizePatientIdForDb(patientId);
+  if (!normalizedId) return { success: true, files: [] };
 
   try {
-    const { data, error } = await client
-      .from('patient_files')
-      .select('id, user_id, patient_id, file_name, file_path, mime_type, file_size, created_at')
-      .eq('user_id', userId)
-      .eq('patient_id', String(patientId))
-      .order('created_at', { ascending: false })
-      .limit(200);
+    const exec = await runWithCloudSessionRetry(expectedUserId, (sess) =>
+      client
+        .from('patient_files')
+        .select('id, user_id, patient_id, file_name, file_path, mime_type, file_size, created_at')
+        .eq('user_id', sess.userId)
+        .eq('patient_id', normalizedId)
+        .order('created_at', { ascending: false })
+        .limit(200)
+    );
 
-    if (error) throw error;
-    return { success: true, files: data || [] };
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return {
+          success: false,
+          unauthenticated: Boolean(exec.sessionError.unauthenticated),
+          error: exec.sessionError.error,
+          files: [],
+        };
+      }
+      throw exec.error;
+    }
+    return { success: true, files: exec.data || [] };
   } catch (e) {
     return {
       success: false,
-      error: e?.message || 'No se pudieron cargar los archivos del paciente.',
+      error: translateDbError(e, 'No se pudieron cargar los archivos del paciente.'),
       files: [],
     };
   }
@@ -835,14 +1120,11 @@ export async function uploadPatientFile(patient, file, expectedUserId = null) {
     return { success: false, error: validation.error };
   }
 
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) {
-    return { success: false, unauthenticated: true, error: 'Tu sesión ha expirado. Inicia sesión nuevamente.' };
+  const sess = await ensureCloudSession({ expectedUserId });
+  if (!sess.ok) {
+    return { success: false, unauthenticated: Boolean(sess.unauthenticated), error: sess.error };
   }
-  if (expectedUserId && userId !== expectedUserId) {
-    return { success: false, error: 'Cambio de cuenta detectado; carga cancelada por seguridad.' };
-  }
+  const userId = sess.userId;
 
   const safePatientId = String(patient.id).replace(/[^a-zA-Z0-9_-]/g, '');
   if (!safePatientId || safePatientId !== String(patient.id)) {
@@ -862,29 +1144,38 @@ export async function uploadPatientFile(patient, file, expectedUserId = null) {
   const filePath = `${userId}/${safePatientId}/${Date.now()}_${cleanName}`;
 
   try {
-    const { error: uploadError } = await client.storage
-      .from(PATIENT_FILES_BUCKET)
-      .upload(filePath, file, {
-        contentType: validation.mimeType,
-        upsert: false,
-      });
+    const uploadExec = await runWithCloudSessionRetry(userId, () =>
+      client.storage
+        .from(PATIENT_FILES_BUCKET)
+        .upload(filePath, file, {
+          contentType: validation.mimeType,
+          upsert: false,
+        })
+    );
 
-    if (uploadError) throw uploadError;
+    if (!uploadExec.ok) {
+      if (uploadExec.sessionError) {
+        return { success: false, unauthenticated: Boolean(uploadExec.sessionError.unauthenticated), error: uploadExec.sessionError.error };
+      }
+      throw uploadExec.error;
+    }
 
-    const { data: inserted, error: dbError } = await client
-      .from('patient_files')
-      .insert({
-        user_id: userId,
-        patient_id: safePatientId,
-        file_name: String(file.name || cleanName).trim().slice(0, 200),
-        file_path: filePath,
-        mime_type: validation.mimeType,
-        file_size: file.size,
-      })
-      .select('id, user_id, patient_id, file_name, file_path, mime_type, file_size, created_at')
-      .single();
+    const dbExec = await runWithCloudSessionRetry(userId, (activeSess) =>
+      client
+        .from('patient_files')
+        .insert({
+          user_id: activeSess.userId,
+          patient_id: safePatientId,
+          file_name: String(file.name || cleanName).trim().slice(0, 200),
+          file_path: filePath,
+          mime_type: validation.mimeType,
+          file_size: file.size,
+        })
+        .select('id, user_id, patient_id, file_name, file_path, mime_type, file_size, created_at')
+        .single()
+    );
 
-    if (dbError) {
+    if (!dbExec.ok) {
       // Rollback: eliminar el objeto recién subido para no dejar archivos huérfanos en Storage
       try {
         const { error: rmErr } = await client.storage.from(PATIENT_FILES_BUCKET).remove([filePath]);
@@ -894,47 +1185,55 @@ export async function uploadPatientFile(patient, file, expectedUserId = null) {
       } catch (rmEx) {
         console.error('Excepción eliminando objeto huérfano en Storage:', rmEx?.message || rmEx);
       }
-      throw dbError;
+      if (dbExec.sessionError) {
+        return { success: false, unauthenticated: Boolean(dbExec.sessionError.unauthenticated), error: dbExec.sessionError.error };
+      }
+      throw dbExec.error;
     }
 
-    return { success: true, file: inserted };
+    return { success: true, file: dbExec.data };
   } catch (e) {
     return {
       success: false,
-      error: e?.message || 'No se pudo subir el archivo clínico.',
+      error: translateDbError(e, 'No se pudo subir el archivo clínico.'),
     };
   }
 }
 
-export async function getSignedPatientFileUrl(fileRecord, { download = false } = {}) {
+export async function getSignedPatientFileUrl(fileRecord, { download = false, expectedUserId = null } = {}) {
   const client = getSupabaseClient();
   if (!client) return { success: false, error: 'Servicio en la nube no configurado.' };
   if (!fileRecord?.file_path) return { success: false, error: 'Archivo inválido.' };
 
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) {
-    return { success: false, unauthenticated: true, error: 'Tu sesión ha expirado. Inicia sesión nuevamente.' };
-  }
-  if (!String(fileRecord.file_path).startsWith(`${userId}/`)) {
-    return { success: false, error: 'Acceso denegado: este archivo no pertenece a tu cuenta.' };
-  }
-
+  const options = download ? { download: fileRecord.file_name || true } : undefined;
   try {
-    const options = download ? { download: fileRecord.file_name || true } : undefined;
-    const { data, error } = await client.storage
-      .from(PATIENT_FILES_BUCKET)
-      .createSignedUrl(fileRecord.file_path, SIGNED_URL_TTL_SECONDS, options);
+    const exec = await runWithCloudSessionRetry(expectedUserId, (sess) => {
+      if (!String(fileRecord.file_path).startsWith(`${sess.userId}/`)) {
+        return Promise.resolve({
+          data: null,
+          error: { message: 'Acceso denegado: este archivo no pertenece a tu cuenta.' },
+        });
+      }
+      return client.storage
+        .from(PATIENT_FILES_BUCKET)
+        .createSignedUrl(fileRecord.file_path, SIGNED_URL_TTL_SECONDS, options);
+    });
 
-    if (error || !data?.signedUrl) {
-      throw error || new Error('No se pudo generar el enlace temporal firmado.');
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return { success: false, unauthenticated: Boolean(exec.sessionError.unauthenticated), error: exec.sessionError.error };
+      }
+      throw exec.error;
+    }
+    if (!exec.data?.signedUrl) {
+      throw new Error('No se pudo generar el enlace temporal firmado.');
     }
 
-    return { success: true, signedUrl: data.signedUrl, expiresIn: SIGNED_URL_TTL_SECONDS };
+    return { success: true, signedUrl: exec.data.signedUrl, expiresIn: SIGNED_URL_TTL_SECONDS };
   } catch (e) {
     return {
       success: false,
-      error: e?.message || 'No se pudo generar el enlace temporal del archivo.',
+      error: translateDbError(e, 'No se pudo generar el enlace temporal del archivo.'),
     };
   }
 }
@@ -946,40 +1245,51 @@ export async function deletePatientFile(fileRecord, expectedUserId = null) {
     return { success: false, error: 'Referencia de archivo inválida.' };
   }
 
-  const session = await getAuthSession();
-  const userId = session?.user?.id;
-  if (!userId) {
-    return { success: false, unauthenticated: true, error: 'Tu sesión ha expirado. Inicia sesión nuevamente.' };
+  const sess = await ensureCloudSession({ expectedUserId });
+  if (!sess.ok) {
+    return { success: false, unauthenticated: Boolean(sess.unauthenticated), error: sess.error };
   }
-  if (expectedUserId && userId !== expectedUserId) {
-    return { success: false, error: 'Cambio de cuenta detectado; eliminación cancelada por seguridad.' };
-  }
+  const userId = sess.userId;
   if (!String(fileRecord.file_path).startsWith(`${userId}/`)) {
     return { success: false, error: 'Acceso denegado: no puedes eliminar archivos de otra cuenta.' };
   }
 
   try {
-    const { error: storageError } = await client.storage
-      .from(PATIENT_FILES_BUCKET)
-      .remove([fileRecord.file_path]);
+    const storageExec = await runWithCloudSessionRetry(userId, () =>
+      client.storage
+        .from(PATIENT_FILES_BUCKET)
+        .remove([fileRecord.file_path])
+    );
 
-    // Si el objeto ya no existía en Storage, continuar borrando el registro en BD; otro error sí detiene
-    if (storageError && !/not found/i.test(storageError.message || '')) {
-      throw storageError;
+    if (!storageExec.ok) {
+      if (storageExec.sessionError) {
+        return { success: false, unauthenticated: Boolean(storageExec.sessionError.unauthenticated), error: storageExec.sessionError.error };
+      }
+      // Si el objeto ya no existía en Storage, continuar borrando el registro en BD; otro error sí detiene
+      if (!/not found/i.test(storageExec.error?.message || '')) {
+        throw storageExec.error;
+      }
     }
 
-    const { error: dbError } = await client
-      .from('patient_files')
-      .delete()
-      .eq('id', fileRecord.id)
-      .eq('user_id', userId);
+    const dbExec = await runWithCloudSessionRetry(userId, (activeSess) =>
+      client
+        .from('patient_files')
+        .delete()
+        .eq('id', fileRecord.id)
+        .eq('user_id', activeSess.userId)
+    );
 
-    if (dbError) throw dbError;
+    if (!dbExec.ok) {
+      if (dbExec.sessionError) {
+        return { success: false, unauthenticated: Boolean(dbExec.sessionError.unauthenticated), error: dbExec.sessionError.error };
+      }
+      throw dbExec.error;
+    }
     return { success: true };
   } catch (e) {
     return {
       success: false,
-      error: e?.message || 'No se pudo eliminar el archivo.',
+      error: translateDbError(e, 'No se pudo eliminar el archivo.'),
     };
   }
 }
@@ -994,26 +1304,42 @@ export async function getMonthlyAiUsage() {
     return { success: false, unconfigured: true, usos_actuales: 0, limite_mensual: 20, usos_restantes: 20 };
   }
 
-  const session = await getAuthSession();
-  if (!session || !session.user) {
-    return { success: false, unauthenticated: true, usos_actuales: 0, limite_mensual: 20, usos_restantes: 0 };
-  }
-
   const periodo = new Date().toISOString().slice(0, 7);
 
   try {
-    const { data, error } = await client
-      .from('uso_ia_mensual')
-      .select('usos_actuales, limite_mensual')
-      .eq('user_id', session.user.id)
-      .eq('periodo', periodo)
-      .maybeSingle();
+    const exec = await runWithCloudSessionRetry(null, (sess) =>
+      client
+        .from('uso_ia_mensual')
+        .select('usos_actuales, limite_mensual')
+        .eq('user_id', sess.userId)
+        .eq('periodo', periodo)
+        .maybeSingle()
+    );
 
-    if (error) {
-      console.warn('Advertencia al consultar uso_ia_mensual:', error.message);
-      return { success: false, error: error.message, usos_actuales: 0, limite_mensual: 20, usos_restantes: 0, periodo };
+    if (!exec.ok) {
+      if (exec.sessionError) {
+        return {
+          success: false,
+          unauthenticated: Boolean(exec.sessionError.unauthenticated),
+          error: exec.sessionError.error,
+          usos_actuales: 0,
+          limite_mensual: 20,
+          usos_restantes: 0,
+          periodo,
+        };
+      }
+      console.warn('Advertencia al consultar uso_ia_mensual:', exec.error?.message);
+      return {
+        success: false,
+        error: translateDbError(exec.error, 'No se pudo consultar la cuota de IA.'),
+        usos_actuales: 0,
+        limite_mensual: 20,
+        usos_restantes: 0,
+        periodo,
+      };
     }
 
+    const data = exec.data;
     const usos_actuales = data?.usos_actuales ?? 0;
     const limite_mensual = data?.limite_mensual ?? 20;
     const usos_restantes = Math.max(0, limite_mensual - usos_actuales);
@@ -1026,6 +1352,12 @@ export async function getMonthlyAiUsage() {
       periodo,
     };
   } catch (e) {
-    return { success: false, error: e?.message, usos_actuales: 0, limite_mensual: 20, usos_restantes: 0 };
+    return {
+      success: false,
+      error: translateDbError(e, 'No se pudo consultar la cuota de IA.'),
+      usos_actuales: 0,
+      limite_mensual: 20,
+      usos_restantes: 0,
+    };
   }
 }

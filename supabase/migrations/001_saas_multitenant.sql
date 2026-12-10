@@ -120,6 +120,10 @@ create table if not exists public.patients (
 
 -- Migración segura si la tabla ya existía con esquema previo
 do $$
+declare
+  v_pk_name text;
+  v_pk_def text;
+  v_fk record;
 begin
   if not exists (
     select 1 from information_schema.columns
@@ -162,6 +166,32 @@ begin
     where table_schema = 'public' and table_name = 'patients' and column_name = 'deleted_at'
   ) then
     alter table public.patients add column deleted_at timestamptz default null;
+  end if;
+  -- Promover PK heredada (id) -> PK compuesta (id, user_id) cuando no queden filas sin propietario
+  if not exists (select 1 from public.patients where user_id is null) then
+    alter table public.patients alter column user_id set not null;
+
+    select conname, pg_get_constraintdef(oid)
+      into v_pk_name, v_pk_def
+    from pg_constraint
+    where conrelid = 'public.patients'::regclass
+      and contype = 'p'
+    limit 1;
+
+    if v_pk_name is not null and v_pk_def not like '%(id, user_id)%' then
+      for v_fk in
+        select conrelid::regclass as tbl, conname
+        from pg_constraint
+        where confrelid = 'public.patients'::regclass
+          and contype = 'f'
+          and array_length(confkey, 1) = 1
+      loop
+        execute format('alter table %s drop constraint if exists %I', v_fk.tbl, v_fk.conname);
+      end loop;
+
+      execute format('alter table public.patients drop constraint %I', v_pk_name);
+      alter table public.patients add primary key (id, user_id);
+    end if;
   end if;
   -- Asegurar restricción única compuesta (id, user_id) si la tabla provenía del esquema previo con PK solo en (id)
   if not exists (
@@ -355,9 +385,29 @@ begin
 end;
 $$;
 
+-- Blindaje de permisos mínimos de esquema, tablas y secuencias (sin PUBLIC/anon ni TRUNCATE)
+grant usage on schema public to authenticated, service_role;
+
+revoke all on table public.profiles from public, anon, authenticated;
+revoke all on table public.patients from public, anon, authenticated;
+revoke all on table public.patient_consultations from public, anon, authenticated;
+revoke all on table public.uso_ia_mensual from public, anon, authenticated;
+
+grant select, insert, update, delete on table public.profiles to authenticated, service_role;
+grant select, insert, update, delete on table public.patients to authenticated, service_role;
+grant select, insert, update, delete on table public.patient_consultations to authenticated, service_role;
+
+grant select on table public.uso_ia_mensual to authenticated;
+grant select, insert, update, delete on table public.uso_ia_mensual to service_role;
+
+revoke all on all sequences in schema public from public, anon;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+
 -- Blindaje de permisos RPC: solo el servidor (service_role) puede consumir o revertir cuotas de IA
 revoke all on function public.verificar_y_consumir_uso_ia(uuid, text, integer) from public, anon, authenticated;
 grant execute on function public.verificar_y_consumir_uso_ia(uuid, text, integer) to service_role;
 
 revoke all on function public.revertir_consumo_uso_ia(uuid, text) from public, anon, authenticated;
 grant execute on function public.revertir_consumo_uso_ia(uuid, text) to service_role;
+
+notify pgrst, 'reload schema';

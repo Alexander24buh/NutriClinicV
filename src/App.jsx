@@ -4536,7 +4536,11 @@ function getLegacyLocalPatientsForMigration(userId) {
         (x.gen?.expediente && x.gen.expediente.trim()) ||
         x.antro?.peso
       ))
-      .map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+      .map(x => {
+        const merged = migrateLegacyPlan(merge(blankPatient(), x));
+        const cleanId = merged?.id != null ? String(merged.id).trim() : '';
+        return cleanId ? { ...merged, id: cleanId } : { ...merged, id: uid() };
+      });
   } catch {
     return [];
   }
@@ -4692,7 +4696,7 @@ export default function App() {
     // 2. Cargar perfil y pacientes desde Supabase en paralelo
     const [profRes, cloudRes] = await Promise.all([
       fetchUserProfile(uidVal),
-      fetchAllPatientsFromCloud(),
+      fetchAllPatientsFromCloud(uidVal),
     ]);
 
     // Descartar respuesta si hubo un cambio de sesión o una hidratación más reciente
@@ -4737,6 +4741,8 @@ export default function App() {
       return;
     }
     let mounted = true;
+    let authEventReceived = false;
+    let hydrateTimerId = null;
     const { isRecoveryUrl, urlError } = readUrlAuthNotice();
     if (urlError) {
       setAuthNoticeError(urlError);
@@ -4744,6 +4750,11 @@ export default function App() {
 
     getVerifiedSession().then(({ session: verifiedSession, expired, error: sessError }) => {
       if (!mounted) return;
+      // Si onAuthStateChange ya entregó un evento más reciente (ej. callback OAuth/PKCE), no sobrescribir session
+      if (authEventReceived) {
+        setAuthLoading(false);
+        return;
+      }
       if (expired) {
         setAuthNoticeError(sessError || 'Tu sesión ha expirado. Por favor inicia sesión nuevamente.');
       }
@@ -4753,7 +4764,7 @@ export default function App() {
         if (isRecoveryUrl) {
           setRecoveryMode(true);
           navigateRoute('/reset-password', { replace: true });
-        } else {
+        } else if (activeUserIdRef.current !== verifiedSession.user.id) {
           hydrateUserAccount(verifiedSession);
         }
       }
@@ -4762,13 +4773,20 @@ export default function App() {
     const subAuth = onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
       if (event === 'PASSWORD_RECOVERY') {
+        authEventReceived = true;
         setSession(nextSession);
         setRecoveryMode(true);
         setAuthNoticeError('');
+        setAuthLoading(false);
         navigateRoute('/reset-password', { replace: true });
         return;
       }
       if (event === 'SIGNED_OUT') {
+        authEventReceived = true;
+        if (hydrateTimerId) {
+          clearTimeout(hydrateTimerId);
+          hydrateTimerId = null;
+        }
         const prevUid = activeUserIdRef.current;
         hydrationSeqRef.current += 1;
         activeUserIdRef.current = null;
@@ -4787,29 +4805,46 @@ export default function App() {
         setIsNoteModalOpen(false);
         setIsMigrationOpen(false);
         setMigrationPatients([]);
+        setAuthLoading(false);
         const empty = blankPatient();
         setState({ patients: [empty], activeId: empty.id });
         navigateRoute('/login', { replace: true });
         return;
       }
       if (event === 'SIGNED_IN' && nextSession?.user?.id) {
+        authEventReceived = true;
         const changedUser = activeUserIdRef.current !== nextSession.user.id;
         setSession(nextSession);
         setAuthNoticeError('');
+        setAuthLoading(false);
         if (normalizeRoutePath(window.location.pathname) === '/reset-password') {
           setRecoveryMode(true);
           return;
         }
         if (changedUser) {
-          hydrateUserAccount(nextSession);
+          // Diferir la hidratación fuera del callback onAuthStateChange para evitar bloqueos de sesión en supabase-js v2
+          const sessionToHydrate = nextSession;
+          activeUserIdRef.current = sessionToHydrate.user.id;
+          if (hydrateTimerId) clearTimeout(hydrateTimerId);
+          hydrateTimerId = setTimeout(() => {
+            hydrateTimerId = null;
+            if (mounted && activeUserIdRef.current === sessionToHydrate.user.id) {
+              hydrateUserAccount(sessionToHydrate);
+            }
+          }, 0);
         }
       } else if (event === 'TOKEN_REFRESHED' && nextSession) {
+        authEventReceived = true;
         setSession(nextSession);
       }
     });
 
     return () => {
       mounted = false;
+      if (hydrateTimerId) {
+        clearTimeout(hydrateTimerId);
+        hydrateTimerId = null;
+      }
       subAuth?.unsubscribe?.();
     };
   }, [envConfigured, hydrateUserAccount, navigateRoute]);
@@ -4915,7 +4950,7 @@ export default function App() {
         const res = await savePatientToCloud(patientToSync, expectedUid);
         if (activeUserIdRef.current !== expectedUid) return;
         if (res.success) {
-          if (pendingSyncRef.current?.id === patientToSync.id) {
+          if (pendingSyncRef.current === patientToSync) {
             pendingSyncRef.current = null;
           }
           setLastSavedAt(formatTimeHHMM());
@@ -5031,21 +5066,54 @@ export default function App() {
 
   // Migrar expedientes locales a la cuenta del nutricionista (sin duplicados y limpiando legado solo tras éxito confirmado)
   const handleConfirmMigration = async () => {
-    const res = await syncAllPatientsToCloud(migrationPatients, userId);
-    if (res.success && userId) {
-      try {
-        localStorage.setItem(`nutriclinica_migrated_${userId}`, 'done');
-        // Eliminar clave compartida heredada SOLO tras confirmar migración en Supabase para evitar fugas a otra cuenta
-        localStorage.removeItem(KEY);
-      } catch {}
-      const cloudRes = await fetchAllPatientsFromCloud();
-      if (cloudRes.success && cloudRes.patients.length > 0) {
-        const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
-        setState({ patients: valid, activeId: valid[0].id });
-      }
-      setLastSavedAt(formatTimeHHMM());
-      setSaveStatus('saved_cloud');
+    const targetUserId = userId || activeUserIdRef.current;
+    if (!targetUserId) {
+      return {
+        success: false,
+        error: 'Tu sesión no está activa. Inicia sesión nuevamente para migrar tus expedientes; tus datos locales siguen intactos.',
+      };
     }
+    const res = await syncAllPatientsToCloud(migrationPatients, targetUserId);
+    if (!res.success) return res;
+
+    // Verificar que la cuenta siga siendo la misma y que se hayan migrado expedientes antes de limpiar la clave legada
+    if (activeUserIdRef.current !== targetUserId) {
+      return {
+        success: false,
+        error: 'Se detectó un cambio de cuenta durante la migración. Tus datos locales siguen intactos.',
+      };
+    }
+    if (migrationPatients.length > 0 && (res.count ?? 0) === 0) {
+      return {
+        success: false,
+        error: 'No se pudo confirmar el guardado de tus expedientes en la nube. Tus datos locales siguen intactos.',
+      };
+    }
+
+    try {
+      localStorage.setItem(`nutriclinica_migrated_${targetUserId}`, 'done');
+      // Eliminar clave compartida heredada SOLO tras confirmar migración en Supabase para evitar fugas a otra cuenta
+      localStorage.removeItem(KEY);
+    } catch {}
+
+    const cloudRes = await fetchAllPatientsFromCloud(targetUserId);
+    if (activeUserIdRef.current !== targetUserId) return res;
+
+    if (cloudRes.success && cloudRes.patients.length > 0) {
+      const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+      setState({ patients: valid, activeId: valid[0].id });
+    } else {
+      // Fallback seguro si falla la lectura inmediata posterior: hidratar con los expedientes ya migrados
+      const migratedList = (Array.isArray(res.migratedPatients) && res.migratedPatients.length > 0
+        ? res.migratedPatients
+        : migrationPatients
+      ).map(x => migrateLegacyPlan(merge(blankPatient(), x)));
+      if (migratedList.length > 0) {
+        setState({ patients: migratedList, activeId: migratedList[0].id });
+      }
+    }
+    setLastSavedAt(formatTimeHHMM());
+    setSaveStatus('saved_cloud');
     return res;
   };
 
@@ -5061,7 +5129,7 @@ export default function App() {
         return;
       }
     }
-    const cloudRes = await fetchAllPatientsFromCloud();
+    const cloudRes = await fetchAllPatientsFromCloud(userId);
     if (cloudRes.success) {
       if (cloudRes.patients.length > 0) {
         const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
