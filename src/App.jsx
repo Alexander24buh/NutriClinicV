@@ -26,7 +26,6 @@ import Nrs2002Card from './components/Nrs2002Card.jsx';
 import GlimCard from './components/GlimCard.jsx';
 import MnaCard from './components/MnaCard.jsx';
 import DryWeightCalculator from './components/DryWeightCalculator.jsx';
-import ClinicalTextRewriteField from './components/ClinicalTextRewriteField.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
@@ -808,7 +807,7 @@ function suggestPlan(o) {
 const blankPatient = () => ({
   id: uid(),
   ejemplo: false,
-  gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', titularNota: '', responsable: '', orientacion: '', observacionEntrevista: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
+  gen: { nombre: '', edad: '', edadMeses: '', sexo: '', fecha: today(), expediente: '', dx: '', motivo: '', servicio: '', cama: '', deih: '', diaEvolucion: '', titularNota: '', responsable: '', orientacion: '', observacionEntrevista: '', narrativaClinica: '', obstetricos: '', modeloEvaluacion: 'auto', meds: '', medList: [], antecedentes: '', embarazada: false, semGestacional: '', pesoPregestacional: '' },
   antro: {
     peso: '',
     pesoSeco: '',
@@ -1243,7 +1242,7 @@ function Area({ path, rows = 3, placeholder }) {
   return (
     <textarea
       id={idOf(path)}
-      className="inp"
+      className="inp text-base lg:text-sm"
       rows={rows}
       value={v ?? ''}
       onChange={e => set(path, e.target.value)}
@@ -1619,16 +1618,9 @@ function TabPaciente({ removeP, userId, isCloudActive }) {
             </div>
             <Field label="Responsable de la nota" className="sm:col-span-2"><In path="gen.responsable" placeholder="Lic. / Nutricionista Clínico" /></Field>
             <Field label="Diagnóstico médico" className="sm:col-span-2"><In path="gen.dx" /></Field>
-            <div className="sm:col-span-2">
-              <ClinicalTextRewriteField
-                id="f-gen-motivo"
-                label="Motivo de consulta"
-                patientId={p.id}
-                value={p.gen.motivo}
-                onChange={v => set('gen.motivo', v)}
-                rows={3}
-              />
-            </div>
+            <Field label="Motivo de consulta" className="sm:col-span-2">
+              <Area path="gen.motivo" rows={3} placeholder="Ej. Control glucémico, pérdida de peso, valoración nutricional..." />
+            </Field>
             <Field label="Antecedentes personales y familiares" className="sm:col-span-2"><Area path="gen.antecedentes" rows={2} /></Field>
           </div>
         </section>

@@ -467,6 +467,12 @@ body {
     border-color: var(--low-border);
   }
 
+  @media (max-width: 1023px) {
+    .inp {
+      font-size: 1rem;
+    }
+  }
+
   @media (max-width: 639px) {
     .inp,
     .inp-sm,

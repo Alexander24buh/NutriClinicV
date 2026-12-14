@@ -7,6 +7,8 @@ import {
   ANTRO_ESTIMATION_PRESETS,
   DEFAULT_TITULAR_NOTA,
   DEFAULT_AUTHOR_NAME,
+  applyOrientacionPresetToNarrativa,
+  composeLegacyNarrativaClinica,
   getDefaultOrientacion,
   getOrientacionPresets,
   getClinicalNotePrefsKey,
@@ -15,6 +17,10 @@ import {
   parseRawClinicalNoteLines,
   splitLabelValue
 } from '../lib/clinicalNoteEngine.js';
+import ClinicalTextRewriteField from './ClinicalTextRewriteField.jsx';
+
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const asPlainObj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
 const asStr = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 
@@ -108,13 +114,14 @@ export default function ClinicalNoteModal({
   userId = null,
   defaultAuthorName = ''
 }) {
-  const g = p?.gen || {};
-  const a = p?.antro || {};
-  const b = p?.bio || {};
-  const d = p?.dieta || {};
+  const g = asPlainObj(p?.gen);
+  const a = asPlainObj(p?.antro);
+  const b = asPlainObj(p?.bio);
+  const d = asPlainObj(p?.dieta);
 
   const dialogRef = useRef(null);
   const closeBtnRef = useRef(null);
+  const narrativaTextareaRef = useRef(null);
   const previousFocusRef = useRef(null);
   const copiedTimerRef = useRef(null);
 
@@ -124,11 +131,11 @@ export default function ClinicalNoteModal({
   const [servicio, setServicio] = useState('');
   const [cama, setCama] = useState('');
   const [deih, setDeih] = useState('');
-  const [orientacion, setOrientacion] = useState('');
-  const [observacionEntrevista, setObservacionEntrevista] = useState('');
+  const [narrativaClinica, setNarrativaClinica] = useState('');
+  const [narrativaDirty, setNarrativaDirty] = useState(false);
+  const [isRewritingNarrativa, setIsRewritingNarrativa] = useState(false);
   const [obstetricos, setObstetricos] = useState('');
   const [fechaExamenes, setFechaExamenes] = useState('');
-  const [notasDieteticas, setNotasDieteticas] = useState('');
   const [metodoPreset, setMetodoPreset] = useState('');
   const [metodoCustom, setMetodoCustom] = useState('');
 
@@ -167,10 +174,19 @@ export default function ClinicalNoteModal({
     setServicio(asStr(g.servicio));
     setCama(asStr(g.cama));
     setDeih(asStr(g.deih));
-    setOrientacion(asStr(g.orientacion));
-    setObservacionEntrevista(asStr(g.observacionEntrevista));
+
+    const savedNarrativa = asStr(g.narrativaClinica);
+    const hydratedLegacyNarrativa = savedNarrativa
+      ? ''
+      : composeLegacyNarrativaClinica({
+          orientacion: asStr(g.orientacion),
+          observacionEntrevista: asStr(g.observacionEntrevista),
+          notasDieteticas: asStr(d.notas)
+        });
+    setNarrativaClinica(savedNarrativa || hydratedLegacyNarrativa);
+    setNarrativaDirty(false);
+    setIsRewritingNarrativa(false);
     setObstetricos(asStr(g.obstetricos));
-    setNotasDieteticas(asStr(d.notas));
 
     const savedMetodo = asStr(a.metodoEstimacion) || (a.esEstimado === true ? 'altura_rodilla_cmb' : '');
     if (!savedMetodo || PRESET_IDS.has(savedMetodo)) {
@@ -243,6 +259,12 @@ export default function ClinicalNoteModal({
 
     const savedMetodoBaseline = asStr(a.metodoEstimacion) || (a.esEstimado === true ? 'altura_rodilla_cmb' : '');
     const savedEsEstimadoBaseline = Boolean(savedMetodoBaseline);
+    const hasNarrativaChange =
+      narrativaDirty && (
+        asStr(g.narrativaClinica) !== narrativaClinica ||
+        Boolean(asStr(g.orientacion)) ||
+        Boolean(asStr(g.observacionEntrevista))
+      );
 
     const hasChanges =
       asStr(g.titularNota) !== titularNota ||
@@ -250,13 +272,11 @@ export default function ClinicalNoteModal({
       asStr(g.servicio) !== servicio ||
       asStr(g.cama) !== cama ||
       asStr(g.deih) !== deih ||
-      asStr(g.orientacion) !== orientacion ||
-      asStr(g.observacionEntrevista) !== observacionEntrevista ||
+      hasNarrativaChange ||
       asStr(g.obstetricos) !== obstetricos ||
       savedMetodoBaseline !== resolvedMetodoEstimacion ||
       savedEsEstimadoBaseline !== isEstimadoNext ||
-      asStr(b.fecha) !== fechaExamenes ||
-      asStr(d.notas) !== notasDieteticas;
+      asStr(b.fecha) !== fechaExamenes;
 
     if (!hasChanges || !upd) return;
 
@@ -269,8 +289,13 @@ export default function ClinicalNoteModal({
         cama,
         deih,
         responsable,
-        orientacion,
-        observacionEntrevista,
+        ...(hasNarrativaChange
+          ? {
+              narrativaClinica,
+              orientacion: '',
+              observacionEntrevista: ''
+            }
+          : {}),
         obstetricos
       },
       antro: {
@@ -281,17 +306,13 @@ export default function ClinicalNoteModal({
       bio: {
         ...(prev.bio || {}),
         fecha: fechaExamenes
-      },
-      dieta: {
-        ...(prev.dieta || {}),
-        notas: notasDieteticas
       }
     }));
   }, [
-    userId, upd, g, a, b, d, prefDefaults,
+    userId, upd, g, a, b, prefDefaults,
     titularNota, servicio, cama, deih,
-    responsable, orientacion, observacionEntrevista, obstetricos, resolvedMetodoEstimacion, isEstimadoNext,
-    fechaExamenes, notasDieteticas
+    responsable, narrativaClinica, narrativaDirty, obstetricos, resolvedMetodoEstimacion, isEstimadoNext,
+    fechaExamenes
   ]);
 
   const handleClose = useCallback(() => {
@@ -345,8 +366,13 @@ export default function ClinicalNoteModal({
         cama,
         deih,
         responsable: responsable || fallbackAuthor,
-        orientacion,
-        observacionEntrevista,
+        ...(narrativaDirty
+          ? {
+              narrativaClinica,
+              orientacion: '',
+              observacionEntrevista: ''
+            }
+          : {}),
         obstetricos
       },
       antro: {
@@ -357,16 +383,12 @@ export default function ClinicalNoteModal({
       bio: {
         ...b,
         fecha: fechaExamenes
-      },
-      dieta: {
-        ...d,
-        notas: notasDieteticas
       }
     };
   }, [
-    isOpen, p, g, a, b, d, fallbackTitular, fallbackAuthor, titularNota, servicio, cama, deih,
-    responsable, orientacion, observacionEntrevista, obstetricos, resolvedMetodoEstimacion, isEstimadoNext,
-    fechaExamenes, notasDieteticas
+    isOpen, p, g, a, b, fallbackTitular, fallbackAuthor, titularNota, servicio, cama, deih,
+    responsable, narrativaClinica, narrativaDirty, obstetricos, resolvedMetodoEstimacion, isEstimadoNext,
+    fechaExamenes
   ]);
 
   const noteData = useMemo(() => {
@@ -381,6 +403,11 @@ export default function ClinicalNoteModal({
     if (!isOpen || !hasRawEdits) return [];
     return parseRawClinicalNoteLines(customText);
   }, [isOpen, hasRawEdits, customText]);
+
+  const handleNarrativaChange = useCallback((nextVal) => {
+    setNarrativaClinica(nextVal);
+    setNarrativaDirty(true);
+  }, []);
 
   // Mantener sincronizado el texto editable mientras el modal está abierto y sin ediciones manuales
   useEffect(() => {
@@ -410,9 +437,11 @@ export default function ClinicalNoteModal({
     : (edadMeses != null ? edadMeses / 12 : null);
   const isEmbarazada = g.sexo === 'F' && Boolean(c?.isEmbarazada || g.embarazada === true || g.embarazada === 'true');
   const isInfantUnder2 = !isEmbarazada && edadTotalAnos != null && edadTotalAnos < 2;
-  const isPreschool2to4 = !isEmbarazada && edadTotalAnos != null && edadTotalAnos >= 2 && edadTotalAnos < 5;
+  const isChildUnder5 = !isEmbarazada && edadTotalAnos != null && edadTotalAnos < 5;
   const defaultOrientacionLabel = getDefaultOrientacion(g.sexo);
-  const orientacionPresets = getOrientacionPresets(g.sexo, { isInfantUnder2 });
+  const orientacionPresets = getOrientacionPresets(g.sexo, { isInfantUnder2, isChildUnder5 });
+  const safeNombre = asStr(g.nombre).trim();
+  const safeExpediente = asStr(g.expediente).trim();
   const activeTitularDisplay = titularNota.trim() || fallbackTitular;
   const activeAuthorDisplay = responsable.trim() || fallbackAuthor;
   const autoClinObsList = Array.isArray(noteData.clinObsItems) ? noteData.clinObsItems : [];
@@ -615,7 +644,7 @@ export default function ClinicalNoteModal({
         <head>
           <meta charset="UTF-8" />
           <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
-          <title>Nota Nutricional - ${escapeHtml(g.nombre || 'Paciente')}</title>
+          <title>Nota Nutricional - ${escapeHtml(safeNombre || 'Paciente')}</title>
           <style>
             body { font-family: Arial, sans-serif; font-size: 11pt; line-height: 1.3; color: #111; margin: 2.5cm; }
             p { margin-top: 0; margin-bottom: 0.7em; text-align: justify; }
@@ -660,6 +689,24 @@ export default function ClinicalNoteModal({
     }
   };
 
+  const handleOrientacionPresetClick = (presetValue) => {
+    if (isRewritingNarrativa) return;
+    const nextVal = applyOrientacionPresetToNarrativa(narrativaClinica, presetValue, orientacionPresets);
+    handleNarrativaChange(nextVal);
+    requestAnimationFrame(() => {
+      const ta = narrativaTextareaRef.current;
+      if (ta && typeof ta.focus === 'function') {
+        ta.focus();
+        const len = nextVal.length;
+        try {
+          ta.setSelectionRange(len, len);
+        } catch {
+          // Ignorar si el navegador no soporta setSelectionRange
+        }
+      }
+    });
+  };
+
   const handleRestoreClick = () => {
     if (!confirmRestore) {
       setConfirmRestore(true);
@@ -698,13 +745,13 @@ export default function ClinicalNoteModal({
                   Word (.docx) editable
                 </span>
               </div>
-              <p className="text-xs text-muted mt-0.5 truncate" title={`${g.nombre || 'Paciente sin nombre'} · ${edadHeaderLabel} · ${sexoHeaderLabel}${g.expediente ? ` · Exp. #${g.expediente}` : ''}`}>
-                <span className="font-medium text-ink">{g.nombre || 'Paciente sin nombre'}</span>
+              <p className="text-xs text-muted mt-0.5 truncate" title={`${safeNombre || 'Paciente sin nombre'} · ${edadHeaderLabel} · ${sexoHeaderLabel}${safeExpediente ? ` · Exp. #${safeExpediente}` : ''}`}>
+                <span className="font-medium text-ink">{safeNombre || 'Paciente sin nombre'}</span>
                 {' · '}
                 <span>{edadHeaderLabel}</span>
                 {' · '}
                 <span>{sexoHeaderLabel}</span>
-                {g.expediente ? ` · Exp. #${g.expediente}` : ''}
+                {safeExpediente ? ` · Exp. #${safeExpediente}` : ''}
               </p>
             </div>
           </div>
@@ -712,7 +759,7 @@ export default function ClinicalNoteModal({
           <button
             ref={closeBtnRef}
             type="button"
-            className="btn btn-sm min-h-[44px] min-w-[44px] xl:min-h-[38px] xl:min-w-[38px] shrink-0"
+            className="btn btn-sm min-h-[44px] min-w-[44px] lg:min-h-[38px] lg:min-w-[38px] shrink-0"
             onClick={handleClose}
             aria-label="Cerrar generador de nota clínica"
           >
@@ -732,7 +779,7 @@ export default function ClinicalNoteModal({
               onClick={() => setMobileTab('preview')}
             >
               <Eye className="w-3.5 h-3.5 shrink-0" />
-              <span>Vista previa / Editar</span>
+              <span>Vista previa</span>
             </button>
             <button
               type="button"
@@ -743,7 +790,7 @@ export default function ClinicalNoteModal({
               onClick={() => setMobileTab('params')}
             >
               <Building2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Datos hospitalarios</span>
+              <span>Datos y redacción</span>
               {pendingHospitalFields > 0 && mobileTab !== 'params' && (
                 <span className="pill na text-[10px] py-0 px-1.5 ml-0.5">{pendingHospitalFields}</span>
               )}
@@ -757,7 +804,7 @@ export default function ClinicalNoteModal({
             <div className="flex items-start gap-2 min-w-0 flex-1">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                Edición manual activa: los cambios en «Datos hospitalarios» u opciones adicionales no modifican este texto{hasAlteredLabs ? ' y el resaltado automático de laboratorios alterados queda pausado' : ''} hasta que pulses <strong>Restaurar</strong>.
+                Edición manual activa: los cambios en «Datos y redacción» u opciones adicionales no modifican este texto{hasAlteredLabs ? ' y el resaltado automático de laboratorios alterados queda pausado' : ''} hasta que pulses <strong>Restaurar</strong>.
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -772,7 +819,7 @@ export default function ClinicalNoteModal({
               )}
               <button
                 type="button"
-                className={`btn btn-sm min-h-[44px] xl:min-h-[32px] px-2.5 text-xs flex items-center gap-1 ${
+                className={`btn btn-sm min-h-[44px] lg:min-h-[32px] px-2.5 text-xs flex items-center gap-1 ${
                   confirmRestore ? 'btn-danger' : 'bg-surface border-warn-border text-warn font-semibold'
                 }`}
                 onClick={handleRestoreClick}
@@ -786,9 +833,9 @@ export default function ClinicalNoteModal({
         )}
 
         {/* Cuerpo del Modal (Columna única con scroll limpio en < lg / Doble Columna en >= lg) */}
-        <div className="flex-1 min-h-0 overflow-hidden p-3.5 sm:p-5 flex flex-col lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] gap-4 sm:gap-5">
+        <div className="flex-1 min-h-0 overflow-hidden p-3.5 sm:p-5 flex flex-col lg:grid lg:grid-cols-[24rem_minmax(0,1fr)] xl:grid-cols-[26rem_minmax(0,1fr)] gap-4 sm:gap-5">
 
-          {/* Columna Izquierda: Parámetros del Entorno Hospitalario */}
+          {/* Columna Izquierda: Parámetros del Entorno Hospitalario y Redacción Párrafo 2 */}
           <div className={`${mobileTab === 'params' ? 'flex-1 overflow-y-auto' : 'hidden'} lg:block lg:overflow-y-auto lg:pr-1.5 space-y-3.5 min-h-0`}>
             <div className="p-3.5 sm:p-4 rounded-xl bg-sunken border border-line">
               <div className="flex items-center gap-1.5 font-semibold text-xs text-brand mb-3">
@@ -809,7 +856,7 @@ export default function ClinicalNoteModal({
                       type="button"
                       aria-expanded={showAuthorFields}
                       onClick={() => setShowAuthorFields(prev => !prev)}
-                      className="btn btn-sm min-h-[44px] xl:min-h-[30px] px-2.5 text-xs xl:text-[11px] shrink-0 text-brand"
+                      className="btn btn-sm min-h-[44px] lg:min-h-[30px] px-2.5 text-xs lg:text-[11px] shrink-0 text-brand-dark"
                     >
                       {showAuthorFields ? 'Ocultar' : 'Cambiar'}
                     </button>
@@ -822,7 +869,7 @@ export default function ClinicalNoteModal({
                         <input
                           id="cn-titular"
                           type="text"
-                          className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
+                          className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
                           placeholder={fallbackTitular}
                           value={titularNota}
                           onChange={e => setTitularNota(e.target.value)}
@@ -837,7 +884,7 @@ export default function ClinicalNoteModal({
                         <input
                           id="cn-responsable"
                           type="text"
-                          className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
+                          className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
                           placeholder={fallbackAuthor}
                           value={responsable}
                           onChange={e => setResponsable(e.target.value)}
@@ -855,7 +902,7 @@ export default function ClinicalNoteModal({
                   <input
                     id="cn-servicio"
                     type="text"
-                    className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
+                    className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
                     placeholder="Servicio o unidad hospitalaria"
                     value={servicio}
                     onChange={e => setServicio(e.target.value)}
@@ -869,7 +916,7 @@ export default function ClinicalNoteModal({
                       id="cn-cama"
                       type="text"
                       inputMode="text"
-                      className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
+                      className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
                       placeholder="Cama"
                       value={cama}
                       onChange={e => setCama(e.target.value)}
@@ -880,8 +927,8 @@ export default function ClinicalNoteModal({
                     <input
                       id="cn-deih"
                       type="text"
-                      inputMode="text"
-                      className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
+                      inputMode="numeric"
+                      className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
                       placeholder="Días estancia"
                       value={deih}
                       onChange={e => setDeih(e.target.value)}
@@ -889,52 +936,57 @@ export default function ClinicalNoteModal({
                   </div>
                 </div>
 
-                <div>
-                  <label htmlFor="cn-fecha-labs" className="lbl text-xs flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-brand shrink-0" />
-                    Fecha de exámenes de laboratorio
-                  </label>
-                  <input
-                    id="cn-fecha-labs"
-                    type="date"
-                    className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
-                    value={fechaExamenes}
-                    onChange={e => {
-                      const v = e.target.value;
-                      setFechaExamenes(v);
-                      if (set) set('bio.fecha', v);
-                    }}
-                  />
-                  {!noteData.hasLabs && (
-                    <p className="text-[11px] text-muted mt-1">Se mostrará en la nota al registrar al menos un laboratorio.</p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="cn-metodo-antro" className="lbl text-xs">Método de datos antropométricos</label>
-                  <select
-                    id="cn-metodo-antro"
-                    className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
-                    value={metodoPreset}
-                    onChange={e => setMetodoPreset(e.target.value)}
-                  >
-                    {ANTRO_ESTIMATION_PRESETS.map(opt => (
-                      <option key={opt.id || 'directa'} value={opt.id}>{opt.label}</option>
-                    ))}
-                    <option value="__custom__">Otro método de estimación...</option>
-                  </select>
-                  {metodoPreset === '__custom__' && (
+                <div className="sm:col-span-2 lg:col-span-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="cn-fecha-labs" className="lbl text-xs flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-brand shrink-0" />
+                      Fecha de labs
+                    </label>
                     <input
-                      type="text"
-                      className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px] mt-2"
-                      placeholder="Describa el método de estimación"
-                      value={metodoCustom}
-                      onChange={e => setMetodoCustom(e.target.value)}
-                      aria-label="Descripción personalizada del método antropométrico"
+                      id="cn-fecha-labs"
+                      type="date"
+                      className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
+                      value={fechaExamenes}
+                      onChange={e => {
+                        const v = e.target.value;
+                        setFechaExamenes(v);
+                        if (set) set('bio.fecha', v);
+                      }}
                     />
-                  )}
-                  {!noteData.hasAntroSection && (
-                    <p className="text-[11px] text-muted mt-1">Se aplicará cuando haya peso, talla o diagnóstico nutricional.</p>
+                    {!noteData.hasLabs && (
+                      <p className="text-[11px] text-muted mt-1 leading-snug">Se muestra al registrar al menos un laboratorio.</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label htmlFor="cn-metodo-antro" className="lbl text-xs">Método antropométrico</label>
+                    <select
+                      id="cn-metodo-antro"
+                      className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
+                      value={metodoPreset}
+                      onChange={e => setMetodoPreset(e.target.value)}
+                    >
+                      {ANTRO_ESTIMATION_PRESETS.map(opt => (
+                        <option key={opt.id || 'directa'} value={opt.id}>{opt.label}</option>
+                      ))}
+                      <option value="__custom__">Otro método de estimación...</option>
+                    </select>
+                    {!noteData.hasAntroSection && (
+                      <p className="text-[11px] text-muted mt-1 leading-snug">Aplica cuando haya peso, talla o diagnóstico.</p>
+                    )}
+                  </div>
+
+                  {metodoPreset === '__custom__' && (
+                    <div className="sm:col-span-2">
+                      <input
+                        type="text"
+                        className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
+                        placeholder="Describa el método de estimación"
+                        value={metodoCustom}
+                        onChange={e => setMetodoCustom(e.target.value)}
+                        aria-label="Descripción personalizada del método antropométrico"
+                      />
+                    </div>
                   )}
                 </div>
 
@@ -946,102 +998,101 @@ export default function ClinicalNoteModal({
                 </div>
 
                 <div className="sm:col-span-2 lg:col-span-1">
-                  <label htmlFor="cn-orientacion" className="lbl text-xs">Estado general y colaboración</label>
-                  <input
-                    id="cn-orientacion"
-                    type="text"
-                    aria-describedby="cn-orientacion-help"
-                    className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
+                  <ClinicalTextRewriteField
+                    id="cn-narrativa-p2"
+                    label="Estado general, entrevista y anamnesis alimentaria"
+                    patientId={p?.id}
+                    resetKey={isOpen ? 'open' : 'closed'}
+                    value={narrativaClinica}
+                    onChange={handleNarrativaChange}
+                    onLoadingChange={setIsRewritingNarrativa}
+                    textareaRef={narrativaTextareaRef}
+                    rows={5}
+                    compact
+                    buttonLabel="Traducir a lenguaje clínico"
+                    ariaDescribedBy="cn-narrativa-help"
+                    textareaClassName="min-h-[124px] py-2"
+                    headerSlot={(
+                      <div>
+                        <span className="block text-[11px] text-muted mb-1.5">Inicio rápido · Estado general</span>
+                        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-1.5" role="group" aria-label="Opciones rápidas de estado general">
+                          {orientacionPresets.map((preset) => {
+                            const presetStartRe = new RegExp(`^(?:Paciente\\s+)?${escapeRegex(preset.value)}(?:[.;,\\s]|$)`, 'i');
+                            const isSelected = presetStartRe.test(narrativaClinica.trim());
+                            const isAutoDefault = !narrativaClinica.trim()
+                              && noteData.usedDefaultOrientacion
+                              && preset.value.toLowerCase() === defaultOrientacionLabel.toLowerCase();
+                            return (
+                              <button
+                                key={preset.value}
+                                type="button"
+                                disabled={isRewritingNarrativa}
+                                aria-pressed={isSelected}
+                                onClick={() => handleOrientacionPresetClick(preset.value)}
+                                className={`btn btn-sm min-h-[44px] lg:min-h-[32px] max-w-full whitespace-normal text-left justify-start px-2.5 py-1.5 text-xs lg:text-[11px] leading-snug disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  isSelected
+                                    ? 'btn-primary'
+                                    : isAutoDefault
+                                      ? 'border-brand/55 bg-brand-soft text-brand-dark font-medium'
+                                      : 'text-muted bg-surface'
+                                }`}
+                              >
+                                <span className="break-words">
+                                  {preset.label}
+                                  {isAutoDefault ? ' (auto)' : ''}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     placeholder={
-                      isInfantUnder2
-                        ? (g.sexo === 'F' ? 'Activa, reactiva, anamnesis indirecta...' : 'Activo, reactivo, anamnesis indirecta...')
-                        : defaultOrientacionLabel
+                      isChildUnder5
+                        ? (g.sexo === 'F'
+                            ? 'Ej. Activa, reactiva en brazos de su madre (anamnesis indirecta); alimentación complementaria/lactancia, buena tolerancia oral, sin alergias...'
+                            : 'Ej. Activo, reactivo en brazos de su madre (anamnesis indirecta); alimentación complementaria/lactancia, buena tolerancia oral, sin alergias...')
+                        : (g.sexo === 'F'
+                            ? 'Ej. Orientada y colaboradora; en cama, eupneica, acompañada de familiar; refiere poco apetito, 2 tiempos de comida, náuseas, sin alergias...'
+                            : 'Ej. Orientado y colaborador; en cama, eupneico, acompañado de familiar; refiere poco apetito, 2 tiempos de comida, náuseas, sin alergias...')
                     }
-                    value={orientacion}
-                    onChange={e => setOrientacion(e.target.value)}
                   />
-                  <p id="cn-orientacion-help" className={`text-[11px] mt-1 leading-snug ${noteData.hasContraindicatedDefaultOrientacion && !orientacion.trim() ? 'text-warn font-medium' : 'text-muted'}`}>
-                    {orientacion.trim()
-                      ? 'Estado personalizado activo. Pulse de nuevo el botón activo para limpiar.'
-                      : isInfantUnder2
-                        ? 'Lactante (< 2 años): indique el estado observado y si la anamnesis es indirecta con madre/cuidador.'
-                        : noteData.hasContraindicatedDefaultOrientacion
-                          ? 'Estado por defecto omitido (UCI o alerta de sedación/conciencia detectada): confirme estado o colaboración.'
-                          : isPreschool2to4
-                            ? `Por defecto en la nota: ${defaultOrientacionLabel}. Verifique en preescolares si la anamnesis fue indirecta.`
-                            : `Por defecto en la nota: ${defaultOrientacionLabel}. Edite o seleccione si el estado difiere.`}
-                  </p>
-                  <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2 mt-2" role="group" aria-label="Opciones rápidas de estado general">
-                    {orientacionPresets.map((preset) => {
-                      const isSelected = orientacion.trim().toLowerCase() === preset.value.toLowerCase();
-                      const isAutoDefault = !orientacion.trim()
-                        && noteData.usedDefaultOrientacion
-                        && preset.value.toLowerCase() === defaultOrientacionLabel.toLowerCase();
-                      return (
-                        <button
-                          key={preset.value}
-                          type="button"
-                          aria-pressed={isSelected || isAutoDefault}
-                          onClick={() => setOrientacion(isSelected ? '' : preset.value)}
-                          className={`btn btn-sm min-h-[44px] xl:min-h-[32px] max-w-full whitespace-normal text-left justify-start px-2.5 py-1.5 text-xs xl:text-[11px] leading-snug ${
-                            isSelected
-                              ? 'btn-primary'
-                              : isAutoDefault
-                                ? 'border-brand/60 bg-brand-soft text-brand font-medium'
-                                : 'text-muted bg-surface'
-                          }`}
-                        >
-                          <span className="break-words">
-                            {preset.label}
-                            {isAutoDefault ? ' (auto)' : ''}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
 
-                <div>
-                  <label htmlFor="cn-observacion-entrevista" className="lbl text-xs">Observaciones durante la entrevista</label>
-                  <textarea
-                    id="cn-observacion-entrevista"
-                    rows={2}
-                    aria-describedby="cn-observacion-help"
-                    className="inp text-base xl:text-sm min-h-[72px] py-2"
-                    placeholder={
-                      g.sexo === 'F'
-                        ? 'Ej. En cama, eupneica, acompañada de familiar, tolerando vía oral...'
-                        : 'Ej. En cama, eupneico, acompañado de familiar, tolerando vía oral...'
-                    }
-                    value={observacionEntrevista}
-                    onChange={e => setObservacionEntrevista(e.target.value)}
-                  />
-                  <p id="cn-observacion-help" className="text-[11px] text-muted mt-1 leading-snug">
-                    Se antepone «durante la entrevista se observa…» y se suman los hallazgos de Valoración → Clínica.
+                  <p id="cn-narrativa-help" className={`text-[11px] mt-2 leading-snug ${noteData.hasContraindicatedDefaultOrientacion && !narrativaClinica.trim() ? 'text-warn font-medium' : 'text-muted'}`}>
+                    {narrativaClinica.trim()
+                      ? 'Unifica estado general, entrevista y anamnesis alimentaria en un solo bloque. Los hallazgos clínicos o dietéticos no mencionados aquí se complementan automáticamente.'
+                      : isChildUnder5
+                        ? 'Menor de 5 años (lactante/preescolar): estado automático omitido. Indique estado observado, si la anamnesis es indirecta con madre/cuidador y resumen alimentario.'
+                        : noteData.hasContraindicatedDefaultOrientacion
+                          ? 'Estado por defecto omitido (UCI o alerta de sedación/conciencia detectada): redacte estado general, entrevista y anamnesis.'
+                          : `Por defecto en la nota: ${defaultOrientacionLabel}. Escriba aquí libremente y pulse «Traducir a lenguaje clínico».`}
                   </p>
+
                   {autoClinObsList.length > 0 && (
-                    <p className="text-[11px] text-brand mt-1 leading-snug">
+                    <p className="text-[11px] text-brand-dark mt-1.5 leading-snug">
                       Auto-incluidos desde Clínica: {autoClinObsList.join(', ')}.
                     </p>
                   )}
                 </div>
 
-                <div>
-                  <label htmlFor="cn-anamnesis" className="lbl text-xs">Anamnesis alimentaria (refiere)</label>
-                  <textarea
-                    id="cn-anamnesis"
-                    rows={2}
-                    className="inp text-base xl:text-sm min-h-[72px] py-2"
-                    placeholder="Apetito, tiempos de comida, masticación, síntomas GI..."
-                    value={notasDieteticas}
-                    onChange={e => setNotasDieteticas(e.target.value)}
-                  />
-                </div>
-
                 {/* Mini vista previa en vivo del Párrafo 2 en móvil/tablet (< lg) */}
                 {noteData.parrafoIntro2 && (
-                  <div className="lg:hidden sm:col-span-2 p-2.5 rounded-lg bg-surface border border-line text-xs space-y-1">
-                    <div className="text-[11px] font-semibold text-brand">Vista rápida · Párrafo 2</div>
+                  <div className={`lg:hidden sm:col-span-2 p-2.5 rounded-lg bg-surface border border-line text-xs space-y-1.5 ${hasRawEdits ? 'opacity-70' : ''}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="text-[11px] font-semibold text-brand-dark">Vista rápida · Párrafo 2</span>
+                        {hasRawEdits && (
+                          <span className="pill warn text-[10px] py-0 px-1.5">pausada por edición manual</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setMobileTab('preview')}
+                        className="btn btn-sm min-h-[44px] px-2.5 text-xs shrink-0 text-brand-dark"
+                      >
+                        Ver nota
+                      </button>
+                    </div>
                     <p className="text-ink leading-relaxed">{noteData.parrafoIntro2}</p>
                   </div>
                 )}
@@ -1052,7 +1103,7 @@ export default function ClinicalNoteModal({
                     <input
                       id="cn-obstetricos"
                       type="text"
-                      className="inp text-base xl:text-sm min-h-[44px] xl:min-h-[38px]"
+                      className="inp text-base lg:text-sm min-h-[44px] lg:min-h-[36px]"
                       placeholder="Opcional"
                       value={obstetricos}
                       onChange={e => setObstetricos(e.target.value)}
@@ -1145,21 +1196,19 @@ export default function ClinicalNoteModal({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {pendingHospitalFields > 0 && (
-                  <button
-                    type="button"
-                    className="lg:hidden btn btn-sm min-h-[44px] px-2.5 text-xs text-brand border-brand/30 bg-brand-soft/40"
-                    onClick={() => setMobileTab('params')}
-                  >
-                    + Datos hosp. ({pendingHospitalFields})
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="lg:hidden btn btn-sm min-h-[44px] px-2.5 text-xs text-brand-dark border-brand/35 bg-brand-soft/60 font-medium"
+                  onClick={() => setMobileTab('params')}
+                >
+                  Datos y redacción{pendingHospitalFields > 0 ? ` (${pendingHospitalFields})` : ''}
+                </button>
 
                 <div className="flex items-center gap-1.5" role="group" aria-label="Modo de visualización de la nota">
                   <button
                     type="button"
                     aria-pressed={!isEditingRaw}
-                    className={`btn btn-sm text-xs min-h-[44px] xl:min-h-[36px] px-3 flex items-center gap-1.5 ${
+                    className={`btn btn-sm text-xs min-h-[44px] lg:min-h-[36px] px-3 flex items-center gap-1.5 ${
                       !isEditingRaw ? 'btn-primary' : 'text-muted'
                     }`}
                     onClick={() => {
@@ -1172,7 +1221,7 @@ export default function ClinicalNoteModal({
                   <button
                     type="button"
                     aria-pressed={isEditingRaw}
-                    className={`btn btn-sm text-xs min-h-[44px] xl:min-h-[36px] px-3 flex items-center gap-1.5 ${
+                    className={`btn btn-sm text-xs min-h-[44px] lg:min-h-[36px] px-3 flex items-center gap-1.5 ${
                       isEditingRaw ? 'btn-primary' : 'text-muted'
                     }`}
                     onClick={() => {

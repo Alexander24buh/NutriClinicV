@@ -43,13 +43,14 @@ function checkRateLimit(req, userId = '') {
 }
 
 const SYSTEM_PROMPT = `Eres un editor de notas clínicas de nutrición hospitalaria y ambulatoria en español.
-Reescribe el texto coloquial del usuario en un párrafo técnico médico formal, claro y conciso.
+Reescribe el texto coloquial del usuario (estado general y colaboración, observaciones durante la entrevista y anamnesis alimentaria) en un solo párrafo técnico médico formal, claro, cohesionado y conciso para el Párrafo 2 de la nota nutricional.
 Reglas estrictas:
-1. Usa exclusivamente la información proporcionada. No agregues signos vitales, diagnósticos, hallazgos ni antecedentes no mencionados.
-2. Conserva con exactitud tiempos, cantidades, horas y días (ej. 'el lunes', '48 horas').
-3. Respeta literalmente todas las negaciones (ej. 'sin alergias' -> 'Niega alergias alimentarias').
-4. Identifica si la anamnesis es directa o indirecta cuando el texto mencione a un familiar o cuidador.
-5. Devuelve únicamente el párrafo final redactado, sin encabezados, viñetas ni comentarios.`;
+1. Usa exclusivamente la información proporcionada. Jamás asumas ni agregues "orientado", "colaborador", "consciente", "anamnesis directa", signos vitales, diagnósticos, hallazgos ni antecedentes que no consten en el texto de entrada.
+2. Conserva con exactitud tiempos, cantidades, horas y días (ej. 'el lunes', '48 horas', '3 tiempos de comida').
+3. Respeta literalmente todas las negaciones (ej. 'sin alergias' -> 'Niega alergias alimentarias' o 'sin alergias alimentarias referidas'; 'no vomita' -> 'niega vómitos').
+4. Identifica si la anamnesis es directa o indirecta cuando el texto mencione a un familiar o cuidador. Si el texto describe un lactante, niño pequeño, paciente sedado/intubado/inconsciente o entrevista con familiar/cuidador, NO atribuyas verbos de reporte directo al paciente ("refiere", "niega"); usa voz indirecta o impersonal ("madre/familiar refiere", "se documenta", "sin alergias referidas").
+5. No inventes género gramatical masculino ni femenino cuando el texto original no especifique el sexo del paciente; mantén redacción neutra si el sexo es ambiguo.
+6. Devuelve únicamente el párrafo final redactado en un solo bloque continuo, sin encabezados, títulos, viñetas ni comentarios.`;
 
 function sendJson(res, statusCode, data) {
   res.setHeader('Cache-Control', 'no-store');
@@ -138,15 +139,15 @@ export default async function handler(req, res) {
       return sendJson(res, 400, { error: 'Debe enviar un objeto JSON con el campo "texto".' });
     }
 
-    const texto = body.texto.trim();
-    if (!texto) {
-      return sendJson(res, 400, { error: 'El texto no puede estar vacío.' });
-    }
-
-    if (texto.length > MAX_INPUT_CHARS) {
+    if (body.texto.length > MAX_INPUT_CHARS) {
       return sendJson(res, 413, {
         error: `El texto excede el límite permitido de ${MAX_INPUT_CHARS} caracteres.`
       });
+    }
+
+    const texto = body.texto.trim();
+    if (!texto) {
+      return sendJson(res, 400, { error: 'El texto no puede estar vacío.' });
     }
 
     // Solo variables privadas de servidor (jamás leer claves VITE_* públicas)
@@ -203,8 +204,8 @@ export default async function handler(req, res) {
     }
 
     if (!geminiRes.ok) {
-      const errBody = await geminiRes.text().catch(() => '');
-      console.error('Gemini /api/formatear-nota error:', geminiRes.status, errBody.slice(0, 500));
+      await geminiRes.text().catch(() => '');
+      console.error('Gemini /api/formatear-nota error HTTP:', geminiRes.status);
       if (geminiRes.status === 429) {
         return sendJson(res, 429, {
           error: 'Límite de solicitudes alcanzado temporalmente. Espere unos segundos e intente de nuevo.'

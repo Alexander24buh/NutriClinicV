@@ -24,9 +24,9 @@ export function getDefaultOrientacion(sexo) {
   return sexo === 'F' ? 'orientada, colaboradora' : 'orientado, colaborador';
 }
 
-export function getOrientacionPresets(sexo, { isInfantUnder2 = false } = {}) {
+export function getOrientacionPresets(sexo, { isInfantUnder2 = false, isChildUnder5 = false } = {}) {
   const isFem = sexo === 'F';
-  if (isInfantUnder2) {
+  if (isInfantUnder2 || isChildUnder5) {
     return isFem
       ? [
           { label: 'Activa, reactiva (indirecta)', value: 'activa, reactiva, anamnesis indirecta con madre/cuidador' },
@@ -57,16 +57,26 @@ export function getOrientacionPresets(sexo, { isInfantUnder2 = false } = {}) {
 }
 
 const INCOMPATIBLE_OBS_RE = /\b(sedad[oa]|sedoanalgesi[aá]|intubad[oa]|ventilaci[oó]n\s+mec[aá]nica|vmi?\b|comatos[oa]|coma|estuporos[oa]|inconsciente|somnolient[oa]|let[aá]rgic[oa]|obnubilad[oa]|desorientad[oa]|confus[oa]|delirium|agitad[oa]|no\s+colabora(?:dor[a]?)?|poco\s+colabora(?:dor[a]?)?|no\s+verbal|af[aá]sic[oa]|mutismo|anamnesis\s+indirecta|no\s+responde)\b/i;
-const CRITICAL_DX_RE = /\b(coma|comatos[oa]|estado\s+vegetativo|sedaci[oó]n|sedoanalgesi[aá]|ventilaci[oó]n\s+mec[aá]nica|intubaci[oó]n\s+orotraqueal|encefalopat[ií]a\s+(?:hep[aá]tica\s+grado\s+(?:iii|iv|3|4)|hip[oó]xic[oa]|severa))\b/i;
-const ICU_SERVICE_RE = /\b(uci[anp]?|cuidados\s+intensivos|terapia\s+intensiva|unidad\s+de\s+cuidados\s+cr[ií]ticos)\b/i;
+const CRITICAL_DX_RE = /\b(coma|comatos[oa]|estado\s+vegetativo|sedaci[oó]n|sedoanalgesi[aá]|ventilaci[oó]n\s+mec[aá]nica|intubaci[oó]n\s+orotraqueal|encefalopat[ií]a\s+(?:hep[aá]tica\s+grado\s+(?:iii|iv|3|4)|hip[oó]xic[oa]|severa)|tce\s+(?:grave|severo)|estatus\s+epil[eé]ptico|choque\s+s[eé]ptico|glasgow\s*(?:<=|≤|<)\s*8)\b/i;
+const ICU_SERVICE_RE = /\b(uci[anpc]?|uti|cuidados\s+intensivos|terapia\s+intensiva|unidad\s+de\s+cuidados\s+cr[ií]ticos)\b/i;
 const GENERIC_NORMAL_CLIN_RE = /^(?:normal(?:es)?|ningun[oa]?|ning[uú]n|sin\s+(?:alteraciones|hallazgos|particularidades)|s\/p|n\/a|no\s+aplica)$/i;
 
-export function hasContraindicatedDefaultOrientacion({ observacionEntrevista = '', dx = '', servicio = '' } = {}) {
+export function hasContraindicatedDefaultOrientacion({
+  observacionEntrevista = '',
+  narrativaClinica = '',
+  notasDieteticas = '',
+  dx = '',
+  servicio = ''
+} = {}) {
   const obs = typeof observacionEntrevista === 'string' ? observacionEntrevista : '';
+  const narr = typeof narrativaClinica === 'string' ? narrativaClinica : '';
+  const diet = typeof notasDieteticas === 'string' ? notasDieteticas : '';
   const dxStr = typeof dx === 'string' ? dx : '';
   const servStr = typeof servicio === 'string' ? servicio : '';
   return Boolean(
     INCOMPATIBLE_OBS_RE.test(obs) ||
+    INCOMPATIBLE_OBS_RE.test(narr) ||
+    INCOMPATIBLE_OBS_RE.test(diet) ||
     CRITICAL_DX_RE.test(dxStr) ||
     ICU_SERVICE_RE.test(servStr)
   );
@@ -379,6 +389,88 @@ function normalizeSentenceSpacing(paragraph) {
   return /[.!?]$/.test(clean) ? clean : `${clean}.`;
 }
 
+// Compone en un solo párrafo los campos heredados (estado general, observación y notas dietéticas)
+// para hidratar el cuadro unificado del Párrafo 2 sin perder información de expedientes previos.
+export function composeLegacyNarrativaClinica({
+  orientacion = '',
+  observacionEntrevista = '',
+  notasDieteticas = ''
+} = {}) {
+  const estadoRaw = safeText(orientacion).replace(/[.;,\s]+$/, '');
+  const estadoClean = lowerFirstIfNotAcronym(stripLeadingPaciente(estadoRaw));
+
+  const obsRaw = safeText(observacionEntrevista).replace(/[.;,\s]+$/, '');
+  const obsClean = lowerFirstIfNotAcronym(stripLeadingObservacionPrefix(obsRaw));
+
+  const dietRaw = safeText(notasDieteticas).replace(/[.;,\s]+$/, '');
+  const dietClean = lowerFirstIfNotAcronym(stripLeadingAnamnesisPrefix(dietRaw));
+
+  let combined = '';
+  if (estadoClean && obsClean && dietClean) {
+    combined = `Paciente ${estadoClean}; durante la entrevista se observa ${obsClean}. En la anamnesis alimentaria refiere ${dietClean}.`;
+  } else if (estadoClean && obsClean) {
+    combined = `Paciente ${estadoClean}; durante la entrevista se observa ${obsClean}.`;
+  } else if (estadoClean && dietClean) {
+    combined = `Paciente ${estadoClean}, en la anamnesis alimentaria refiere ${dietClean}.`;
+  } else if (estadoClean) {
+    combined = `Paciente ${estadoClean}.`;
+  } else if (obsClean && dietClean) {
+    combined = `Durante la entrevista se observa ${obsClean}. En la anamnesis alimentaria refiere ${dietClean}.`;
+  } else if (obsClean) {
+    combined = `Durante la entrevista se observa ${obsClean}.`;
+  } else if (dietClean) {
+    combined = `En la anamnesis alimentaria refiere ${dietClean}.`;
+  }
+
+  return combined ? normalizeSentenceSpacing(combined) : '';
+}
+
+const escapeRegExp = (str) => String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const LEADING_ORIENTACION_CLAUSE_RE = /^(?:(?:el|la)\s+)?pacientes?\s+(?:(?:orientad[oa]|despiert[oa]|consciente|activ[oa]|poco\s+colaborador[a]?|no\s+colaborador[a]?|colaborador[a]?|somnolient[oa]|no\s+verbal|irritable|deca[ií]d[oa]|hipoactiv[oa]|sedad[oa]|let[aá]rgic[oa]|desorientad[oa]|confus[oa]|agitad[oa])[^.;\n]*?)(?:([.;]+)\s*|$)/i;
+
+// Aplica, alterna o reemplaza un preset de estado general al inicio de la narrativa unificada
+// sin generar contradicciones clínicas ni duplicar "Paciente ...; Paciente ...".
+export function applyOrientacionPresetToNarrativa(currentText = '', presetValue = '', allPresets = []) {
+  const current = String(currentText ?? '').trim();
+  const cleanPreset = String(presetValue ?? '').trim();
+  if (!cleanPreset) return current;
+
+  const ownRe = new RegExp(`^(?:(?:el|la)\\s+)?(?:pacientes?\\s+)?${escapeRegExp(cleanPreset)}(?:[.;,]+\\s*|\\s+|$)`, 'i');
+  if (ownRe.test(current)) {
+    return current.replace(ownRe, '').trim();
+  }
+
+  const presetList = Array.isArray(allPresets) ? allPresets : [];
+  for (const preset of presetList) {
+    const pVal = typeof preset === 'string' ? preset : preset?.value;
+    if (!pVal) continue;
+    const otherRe = new RegExp(`^(?:(?:el|la)\\s+)?(?:pacientes?\\s+)?${escapeRegExp(pVal)}([.;,]*)\\s*`, 'i');
+    const m = current.match(otherRe);
+    if (m) {
+      const rest = current.slice(m[0].length).trim();
+      const sep = m[1]?.includes('.') ? '.' : ';';
+      return rest ? `Paciente ${cleanPreset}${sep} ${rest}` : `Paciente ${cleanPreset}.`;
+    }
+  }
+
+  // Reemplaza cláusulas iniciales previas de estado general/orientación (ej. texto heredado o ya traducido por IA)
+  const genericStateMatch = current.match(LEADING_ORIENTACION_CLAUSE_RE);
+  if (genericStateMatch) {
+    const rest = current.slice(genericStateMatch[0].length).trim();
+    const sep = genericStateMatch[1]?.includes('.') ? '.' : ';';
+    return rest ? `Paciente ${cleanPreset}${sep} ${rest}` : `Paciente ${cleanPreset}.`;
+  }
+
+  if (!current) {
+    return `Paciente ${cleanPreset}. `;
+  }
+
+  const withoutLeadingPac = stripLeadingPaciente(current);
+  const restNormalized = lowerFirstIfNotAcronym(withoutLeadingPac || current);
+  return `Paciente ${cleanPreset}; ${restNormalized}`;
+}
+
 function lowerFirstIfNotAcronym(str) {
   if (!str) return '';
   if (/^[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ]/.test(str)) {
@@ -679,24 +771,29 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     }
   }
 
-  // C. Párrafo 2: Paciente orientado, colaborador, observaciones durante la entrevista y anamnesis alimentaria
+  // C. Párrafo 2: Narrativa clínica unificada (estado general, entrevista y anamnesis) o campos heredados
+  const narrativaClinicaRaw = safeText(g.narrativaClinica);
+  const hasUnifiedNarrativa = Boolean(narrativaClinicaRaw);
+  const narrativaLower = narrativaClinicaRaw.toLowerCase();
+
   const estadoGeneralRaw = safeText(g.orientacion).replace(/[.;,\s]+$/, '');
   const customEstadoGeneral = lowerFirstIfNotAcronym(stripLeadingPaciente(estadoGeneralRaw));
 
   const obsFreeRaw = safeText(g.observacionEntrevista).replace(/[.;,\s]+$/, '');
   const obsFreeClean = lowerFirstIfNotAcronym(stripLeadingObservacionPrefix(obsFreeRaw));
   const obsFreeLower = obsFreeClean.toLowerCase();
+  const obsDedupLower = hasUnifiedNarrativa ? narrativaLower : obsFreeLower;
 
   const clinObsItems = [];
   const pushClinObs = (text, skipPattern, ignoreGenericNormal = false) => {
     if (!text) return;
-    if (skipPattern && skipPattern.test(obsFreeLower)) return;
+    if (skipPattern && skipPattern.test(obsDedupLower)) return;
     const normalized = lowerFirstIfNotAcronym(
       stripLeadingPaciente(String(text).replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim())
     ).replace(/[.;,\s]+$/, '');
     if (!normalized) return;
     if (ignoreGenericNormal && GENERIC_NORMAL_CLIN_RE.test(normalized)) return;
-    if (obsFreeLower && obsFreeLower.includes(normalized.toLowerCase())) return;
+    if (obsDedupLower && obsDedupLower.includes(normalized.toLowerCase())) return;
     clinObsItems.push(normalized);
   };
 
@@ -706,10 +803,10 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     pushClinObs('signos de sobrecarga de líquidos', /sobrecarga/i);
   }
   if (typeof cl.musculo === 'string' && ['leve', 'moderada', 'severa'].includes(cl.musculo)) {
-    pushClinObs(`pérdida ${cl.musculo} de masa muscular`, /masa\s+muscular/i);
+    pushClinObs(`pérdida ${cl.musculo} de masa muscular`, /masa\s+muscular|depleci[oó]n\s+muscular|atrofia\s+muscular|sarcopenia/i);
   }
   if (typeof cl.grasa === 'string' && ['leve', 'moderada', 'severa'].includes(cl.grasa)) {
-    pushClinObs(`pérdida ${cl.grasa} de grasa subcutánea`, /grasa\s+subcut/i);
+    pushClinObs(`pérdida ${cl.grasa} de grasa subcutánea`, /grasa\s+subcut|tejido\s+adiposo|pan[ií]culo\s+adiposo/i);
   }
   const edemaLabel = ownGet(EDEMA_NOTE_LABELS, cl.edema);
   if (edemaLabel) {
@@ -719,7 +816,7 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     pushClinObs('ascitis', /\bascitis/i);
   }
   if (cl.fuerza === 'disminuida') {
-    pushClinObs('fuerza de prensión disminuida', /prensi[oó]n/i);
+    pushClinObs('fuerza de prensión disminuida', /prensi[oó]n|dinamometr[ií]a|fuerza\s+muscular/i);
   }
   if (safeText(cl.piel)) pushClinObs(safeText(cl.piel), null, true);
   if (safeText(cl.oral)) pushClinObs(safeText(cl.oral), null, true);
@@ -736,14 +833,17 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
 
   const anamnesisClauses = [];
 
-  const notasDietRaw = safeText(d.notas).replace(/[.;,\s]+$/, '');
-  const notasDietClean = lowerFirstIfNotAcronym(stripLeadingAnamnesisPrefix(notasDietRaw));
-  if (notasDietClean) {
-    anamnesisClauses.push(notasDietClean);
+  if (!hasUnifiedNarrativa) {
+    const notasDietRaw = safeText(d.notas).replace(/[.;,\s]+$/, '');
+    const notasDietClean = lowerFirstIfNotAcronym(stripLeadingAnamnesisPrefix(notasDietRaw));
+    if (notasDietClean) {
+      anamnesisClauses.push(notasDietClean);
+    }
   }
 
   const apetitoText = safeText(d.apetito);
-  if (apetitoText) {
+  const skipApetito = hasUnifiedNarrativa && /\b(apetit[a-záéíóúüñ]*|hipor[eé]xi[a-záéíóúüñ]*|anor[eé]xi[a-záéíóúüñ]*|inapetent[a-záéíóúüñ]*|inapetenci[a-záéíóúüñ]*|disminuci[oó]n\s+del\s+apetito)\b/i.test(narrativaLower);
+  if (apetitoText && !skipApetito) {
     const apRaw = apetitoText.replace(/[.;,\s]+$/, '');
     const apClean = apRaw.replace(/^apetito\s+/i, '').trim().toLowerCase();
     if (apClean) {
@@ -757,7 +857,12 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     }
   }
 
-  if (d.ingesta) {
+  const narrativaSinIngestaNoAlimentaria = narrativaLower.replace(
+    /\bingesta\s+(?:h[ií]drica|de\s+(?:agua|l[ií]quidos?|medicamentos?|f[aá]rmacos?|alcohol))\b/gi,
+    ''
+  );
+  const skipIngesta = hasUnifiedNarrativa && /\bingesta\b/i.test(narrativaSinIngestaNoAlimentaria);
+  if (d.ingesta && !skipIngesta) {
     if (d.ingesta === '>75') anamnesisClauses.push('ingesta oral adecuada (> 75 % de lo requerido)');
     else if (d.ingesta === '50-75') anamnesisClauses.push('ingesta oral disminuida (50–75 % de lo requerido)');
     else if (d.ingesta === '<50') anamnesisClauses.push('ingesta oral deficiente (< 50 % de lo requerido)');
@@ -766,12 +871,14 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
   const recallFilledCount = isPlainObject(d.rec)
     ? Object.values(d.rec).filter(meal => isPlainObject(meal) && safeText(meal.txt)).length
     : 0;
-  if (recallFilledCount > 0) {
+  const skipRecall = hasUnifiedNarrativa && /\btiempos?\s+de\s+comida\b/i.test(narrativaLower);
+  if (recallFilledCount > 0 && !skipRecall) {
     anamnesisClauses.push(`realizar ${recallFilledCount} ${recallFilledCount === 1 ? 'tiempo' : 'tiempos'} de comida habituales`);
   }
 
   const aguaText = safeTextOrNum(d.agua);
-  if (aguaText) {
+  const skipAgua = hasUnifiedNarrativa && /\b(agua|h[ií]dric\w*|l[ií]quidos?)\b/i.test(narrativaLower);
+  if (aguaText && !skipAgua) {
     const aguaClean = aguaText
       .replace(/^(?:consumo\s+de\s+agua\s*(?:de\s*)?|agua\s*(?:de\s*)?)/i, '')
       .replace(/[.;,\s]+$/, '');
@@ -797,9 +904,31 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     masticacion: 'dificultad para la masticación'
   };
 
+  const SINT_DEDUP_PATTERNS = {
+    nauseas: /n[aá]usea/i,
+    vomito: /v[oó]mit|emesis/i,
+    diarrea: /diarre/i,
+    estrenimiento: /estre[nñ]imient|constipaci/i,
+    disfagia: /disfagi/i,
+    odinofagia: /odinofagi/i,
+    dolor: /dolor\s+abdominal|epigastralgi/i,
+    distension: /distensi[oó]n|flatulenci|meteorismo/i,
+    pirosis: /pirosis|reflujo|erge\b/i,
+    hiporexia: /hipor[eé]xi|apetit[a-záéíóúüñ]*\s+disminuid|disminuci[oó]n\s+del\s+apetito|poco\s+apetito|inapetenci/i,
+    saciedad: /saciedad/i,
+    disgeusia: /disgeusi/i,
+    mucositis: /mucositis/i,
+    masticacion: /masticaci[oó]n|masticar/i
+  };
+
   const sintObj = isPlainObject(cl.sint) ? cl.sint : {};
   const sintActivos = Object.entries(sintObj)
     .filter(([_, v]) => Boolean(v))
+    .filter(([k]) => {
+      if (!hasUnifiedNarrativa) return true;
+      const pat = ownGet(SINT_DEDUP_PATTERNS, k);
+      return !(pat && pat.test(narrativaLower));
+    })
     .map(([k]) => ownGet(SINT_NOTE_LABELS, k) || '')
     .filter(Boolean);
 
@@ -808,7 +937,8 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
   }
 
   const supText = safeText(d.suplementos);
-  if (supText && !/^(ningun|ningún|no\b|niega)/i.test(supText)) {
+  const skipSup = hasUnifiedNarrativa && /\bsuplement/i.test(narrativaLower);
+  if (supText && !skipSup && !/^(ningun|ningún|no\b|niega)/i.test(supText)) {
     const supClean = supText.replace(/[.;,\s]+$/, '');
     if (supClean) {
       anamnesisClauses.push(`uso de suplementos (${supClean})`);
@@ -820,19 +950,36 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
   const alergiasText = safeText(d.alergias);
   if (alergiasText) {
     const algRaw = alergiasText.replace(/[.;,\s]+$/, '');
-    if (/^(ningun|ningún|no\b|niega|sin\b)/i.test(algRaw)) {
-      alergiasClause = 'Niega alergias alimentarias.';
-      alergiasStandalone = 'niega alergias alimentarias';
+    const isNegatedAlergia = /^(ningun|ningún|no\b|niega|sin\b)/i.test(algRaw);
+    if (isNegatedAlergia) {
+      const skipNegatedAlergia = hasUnifiedNarrativa && /\bal[eé]rgi/i.test(narrativaLower);
+      if (!skipNegatedAlergia) {
+        alergiasClause = 'Niega alergias alimentarias.';
+        alergiasStandalone = 'niega alergias alimentarias';
+      }
     } else {
       const algClean = algRaw.replace(/^(?:refiere\s+)?(?:alergias?\s*(?:o\s*intolerancias?\s*)?(?:alimentarias?\s*)?(?:a\s+|:\s*)?)/i, '').trim() || algRaw;
-      alergiasClause = `Refiere alergia o intolerancia alimentaria a ${algClean}.`;
-      alergiasStandalone = `refiere alergia o intolerancia alimentaria a ${algClean}`;
+      const algTokens = algClean
+        .toLowerCase()
+        .split(/[\s,;/]+|\b(?:y|e|o|de|del|la|el|los|las)\b/)
+        .map(t => t.trim())
+        .filter(t => t.length >= 4);
+      const mentionsAllergen = algTokens.length > 0 && algTokens.every(tok => narrativaLower.includes(tok));
+      // Nunca suprimir una alergia positiva solo por "intolerancia" (ej. "intolerancia a la vía oral")
+      const skipPositiveAlergia = hasUnifiedNarrativa && (
+        mentionsAllergen || /\bal[eé]rgi[a-záéíóúüñ]*\s+alimentari/i.test(narrativaLower)
+      );
+      if (!skipPositiveAlergia) {
+        alergiasClause = `Refiere alergia o intolerancia alimentaria a ${algClean}.`;
+        alergiasStandalone = `refiere alergia o intolerancia alimentaria a ${algClean}`;
+      }
     }
   }
 
   let obstetricosSentence = '';
   const obstetricosText = isFem ? safeText(g.obstetricos) : '';
-  if (obstetricosText) {
+  const skipObstetricos = hasUnifiedNarrativa && /(?:\bgineco(?:l[oó]gic|obst[eé]tric)?|\bobst[eé]tric|\bg\d+\s*[,;/]?\s*(?:p|c|a|v)\d+|\b(?:primi|multi|nuli)gesta)/i.test(narrativaLower);
+  if (obstetricosText && !skipObstetricos) {
     const obsClean = stripLeadingPaciente(obstetricosText).replace(/[.;,\s]+$/, '');
     if (obsClean) {
       obstetricosSentence = ` Antecedentes gineco-obstétricos: ${obsClean}.`;
@@ -842,54 +989,94 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
   const anamnesisBody = anamnesisClauses.length > 0 ? anamnesisClauses.join(', ') : '';
   const trailingSentences = `${alergiasClause ? ` ${alergiasClause}` : ''}${obstetricosSentence}`;
 
-  const isInfantUnder2 = !isEmbarazada && edadTotalAnos != null && edadTotalAnos < 2;
   const contraindicatedDefaultOrientacion = hasContraindicatedDefaultOrientacion({
     observacionEntrevista: obsFreeClean,
+    narrativaClinica: narrativaClinicaRaw,
+    notasDieteticas: safeText(d.notas),
     dx: resolvedDx,
     servicio
   });
-  const hasPatientInterviewContext = Boolean(
-    parrafoIntro1 ||
-    customEstadoGeneral ||
-    observacionBody ||
-    anamnesisBody ||
-    alergiasStandalone ||
-    obstetricosSentence.trim()
-  );
-  const estadoGeneralClean = customEstadoGeneral
-    || (hasPatientInterviewContext && !isInfantUnder2 && !contraindicatedDefaultOrientacion
-      ? getDefaultOrientacion(g.sexo)
-      : '');
-  const usedDefaultOrientacion = !customEstadoGeneral && Boolean(estadoGeneralClean);
 
-  let rawNarrativa = '';
-  let forceLeadingPaciente = true;
-  if (estadoGeneralClean && observacionBody && anamnesisBody) {
-    rawNarrativa = `Paciente ${estadoGeneralClean}; durante la entrevista se observa ${observacionBody}. En la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
-  } else if (estadoGeneralClean && observacionBody) {
-    rawNarrativa = `Paciente ${estadoGeneralClean}; durante la entrevista se observa ${observacionBody}.${trailingSentences}`;
-  } else if (estadoGeneralClean && anamnesisBody) {
-    rawNarrativa = `Paciente ${estadoGeneralClean}, en la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
-  } else if (estadoGeneralClean) {
-    const suffix = usedDefaultOrientacion ? ' durante la entrevista' : '';
-    rawNarrativa = `Paciente ${estadoGeneralClean}${suffix}.${trailingSentences}`;
-  } else if (observacionBody && anamnesisBody) {
-    forceLeadingPaciente = false;
-    rawNarrativa = `Durante la entrevista se observa ${observacionBody}. En la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
-  } else if (observacionBody) {
-    forceLeadingPaciente = false;
-    rawNarrativa = `Durante la entrevista se observa ${observacionBody}.${trailingSentences}`;
-  } else if (anamnesisBody) {
-    rawNarrativa = `Paciente refiere en la anamnesis alimentaria ${anamnesisBody}.${trailingSentences}`;
-  } else if (alergiasStandalone) {
-    rawNarrativa = `Paciente ${alergiasStandalone}.${obstetricosSentence}`;
-  } else if (obstetricosSentence.trim()) {
-    rawNarrativa = `Paciente con ${lowerFirstIfNotAcronym(obstetricosSentence.trim())}`;
+  let usedDefaultOrientacion = false;
+  let parrafoIntro2 = '';
+
+  if (hasUnifiedNarrativa) {
+    // Evitar duplicación literal "Paciente ...; Paciente ..." si ocurrió al combinar fragmentos
+    const cleanedNarrativa = narrativaClinicaRaw.replace(
+      /(^\s*Paciente\b[^.;\n]*?[.;]\s*)(?:(?:el|la)\s+)?pacientes?\b[\s,:-]*/i,
+      '$1'
+    );
+    const useImpersonalAnamnesis = Boolean(
+      isChildUnder5 ||
+      contraindicatedDefaultOrientacion ||
+      /\b(anamnesis\s+indirecta|madre|padre|familiar|cuidador[a]?)\b/i.test(narrativaLower)
+    );
+    const unifiedParts = [normalizeSentenceSpacing(cleanedNarrativa)];
+    if (clinObsItems.length > 0) {
+      unifiedParts.push(
+        normalizeSentenceSpacing(`Durante la valoración clínica se observa ${joinSpanishList(clinObsItems)}`)
+      );
+    }
+    if (anamnesisBody) {
+      const anamLead = useImpersonalAnamnesis
+        ? 'En la anamnesis alimentaria se refiere'
+        : 'En la anamnesis alimentaria refiere';
+      unifiedParts.push(
+        normalizeSentenceSpacing(`${anamLead} ${anamnesisBody}`)
+      );
+    }
+    if (alergiasClause) {
+      unifiedParts.push(alergiasClause);
+    }
+    if (obstetricosSentence.trim()) {
+      unifiedParts.push(obstetricosSentence.trim());
+    }
+    parrafoIntro2 = normalizeSentenceSpacing(unifiedParts.filter(Boolean).join(' '));
+  } else {
+    const hasPatientInterviewContext = Boolean(
+      parrafoIntro1 ||
+      customEstadoGeneral ||
+      observacionBody ||
+      anamnesisBody ||
+      alergiasStandalone ||
+      obstetricosSentence.trim()
+    );
+    // Bloquear estado automático "orientado, colaborador" en menores de 5 años (lactantes y preescolares)
+    const estadoGeneralClean = customEstadoGeneral
+      || (hasPatientInterviewContext && !isChildUnder5 && !contraindicatedDefaultOrientacion
+        ? getDefaultOrientacion(g.sexo)
+        : '');
+    usedDefaultOrientacion = !customEstadoGeneral && Boolean(estadoGeneralClean);
+
+    let rawNarrativa = '';
+    let forceLeadingPaciente = true;
+    if (estadoGeneralClean && observacionBody && anamnesisBody) {
+      rawNarrativa = `Paciente ${estadoGeneralClean}; durante la entrevista se observa ${observacionBody}. En la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
+    } else if (estadoGeneralClean && observacionBody) {
+      rawNarrativa = `Paciente ${estadoGeneralClean}; durante la entrevista se observa ${observacionBody}.${trailingSentences}`;
+    } else if (estadoGeneralClean && anamnesisBody) {
+      rawNarrativa = `Paciente ${estadoGeneralClean}, en la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
+    } else if (estadoGeneralClean) {
+      const suffix = usedDefaultOrientacion ? ' durante la entrevista' : '';
+      rawNarrativa = `Paciente ${estadoGeneralClean}${suffix}.${trailingSentences}`;
+    } else if (observacionBody && anamnesisBody) {
+      forceLeadingPaciente = false;
+      rawNarrativa = `Durante la entrevista se observa ${observacionBody}. En la anamnesis alimentaria refiere ${anamnesisBody}.${trailingSentences}`;
+    } else if (observacionBody) {
+      forceLeadingPaciente = false;
+      rawNarrativa = `Durante la entrevista se observa ${observacionBody}.${trailingSentences}`;
+    } else if (anamnesisBody) {
+      rawNarrativa = `Paciente refiere en la anamnesis alimentaria ${anamnesisBody}.${trailingSentences}`;
+    } else if (alergiasStandalone) {
+      rawNarrativa = `Paciente ${alergiasStandalone}.${obstetricosSentence}`;
+    } else if (obstetricosSentence.trim()) {
+      rawNarrativa = `Paciente con ${lowerFirstIfNotAcronym(obstetricosSentence.trim())}`;
+    }
+
+    parrafoIntro2 = rawNarrativa
+      ? (forceLeadingPaciente ? ensureSingleLeadingPaciente(rawNarrativa) : normalizeSentenceSpacing(rawNarrativa))
+      : '';
   }
-
-  const parrafoIntro2 = rawNarrativa
-    ? (forceLeadingPaciente ? ensureSingleLeadingPaciente(rawNarrativa) : normalizeSentenceSpacing(rawNarrativa))
-    : '';
 
   // D. Datos de laboratorio (solo parámetros con valor numérico válido; omite sección completa si está vacía)
   const bioFlagByKey = {};
@@ -1519,37 +1706,54 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
   const safeLabEntries = Array.isArray(note.labEntries)
     ? note.labEntries.filter(entry => isPlainObject(entry) && typeof entry.text === 'string' && entry.text.trim())
     : [];
+  const safeReqLines = Array.isArray(note.reqLines)
+    ? note.reqLines.filter(line => typeof line === 'string' && line.trim())
+    : [];
+  const safeEduParagraphs = Array.isArray(note.eduParagraphs)
+    ? note.eduParagraphs.filter(parr => typeof parr === 'string' && parr.trim())
+    : [];
+
+  const headerLine1 = safeText(note.headerLine1);
+  const headerLine2 = safeText(note.headerLine2);
+  const headerLine3 = safeText(note.headerLine3) || 'NUTRICIÓN';
+  const parrafoIntro1 = safeText(note.parrafoIntro1);
+  const parrafoIntro2 = safeText(note.parrafoIntro2);
+  const labDateShort = safeText(note.labDateShort);
+  const labHeaderTitle = safeText(note.labHeaderTitle) || 'Datos de laboratorio:';
+  const antroMethodText = safeText(note.antroMethodText);
+  const diagNutri = safeText(note.diagNutri);
+  const prescripcionTexto = safeText(note.prescripcionTexto);
 
   const children = [
     // A. Encabezado hospitalario (3 líneas)
     new Paragraph({
       spacing: { after: 40 },
-      children: [new TextRun({ text: sanitizeXmlText(note.headerLine1), bold: true, size: 22 })]
+      children: [new TextRun({ text: sanitizeXmlText(headerLine1), bold: true, size: 22 })]
     }),
     new Paragraph({
       spacing: { after: 40 },
-      children: [new TextRun({ text: sanitizeXmlText(note.headerLine2), bold: true, size: 21 })]
+      children: [new TextRun({ text: sanitizeXmlText(headerLine2), bold: true, size: 21 })]
     }),
     new Paragraph({
       spacing: { after: 140 },
-      children: [new TextRun({ text: sanitizeXmlText(note.headerLine3 || 'NUTRICIÓN'), bold: true, size: 22 })]
+      children: [new TextRun({ text: sanitizeXmlText(headerLine3), bold: true, size: 22 })]
     })
   ];
 
   // B. Identificación y narrativa clínica
-  if (note.parrafoIntro1) {
+  if (parrafoIntro1) {
     children.push(
       new Paragraph({
         spacing: { after: 120 },
-        children: [new TextRun({ text: sanitizeXmlText(note.parrafoIntro1) })]
+        children: [new TextRun({ text: sanitizeXmlText(parrafoIntro1) })]
       })
     );
   }
-  if (note.parrafoIntro2) {
+  if (parrafoIntro2) {
     children.push(
       new Paragraph({
         spacing: { after: 140 },
-        children: [new TextRun({ text: sanitizeXmlText(note.parrafoIntro2) })]
+        children: [new TextRun({ text: sanitizeXmlText(parrafoIntro2) })]
       })
     );
   }
@@ -1557,7 +1761,7 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
   // C. Datos de laboratorio (solo si existen laboratorios con valores válidos)
   if (note.hasLabs && safeLabEntries.length > 0) {
     const labRuns = [
-      ...(note.labDateShort ? [new TextRun({ text: `${sanitizeXmlText(note.labDateShort)} ` })] : []),
+      ...(labDateShort ? [new TextRun({ text: `${sanitizeXmlText(labDateShort)} ` })] : []),
       ...safeLabEntries.flatMap((entry, idx) => [
         new TextRun({ text: sanitizeXmlText(entry.text), bold: Boolean(entry.isAltered) }),
         new TextRun({ text: idx < safeLabEntries.length - 1 ? ', ' : '.' })
@@ -1566,7 +1770,7 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
     children.push(
       new Paragraph({
         spacing: { after: 40 },
-        children: [new TextRun({ text: sanitizeXmlText(note.labHeaderTitle || 'Datos de laboratorio:'), bold: true, size: 22 })]
+        children: [new TextRun({ text: sanitizeXmlText(labHeaderTitle), bold: true, size: 22 })]
       }),
       new Paragraph({
         spacing: { after: 140 },
@@ -1577,10 +1781,10 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
 
   // D. Datos antropométricos + Diagnóstico nutricional
   if (note.hasAntroSection) {
-    const antroTitleRuns = note.antroMethodText
+    const antroTitleRuns = antroMethodText
       ? [
           new TextRun({ text: 'Datos antropométricos: ', bold: true, size: 22 }),
-          new TextRun({ text: `(${sanitizeXmlText(note.antroMethodText)}).`, size: 21 })
+          new TextRun({ text: `(${sanitizeXmlText(antroMethodText)}).`, size: 21 })
         ]
       : [new TextRun({ text: 'Datos antropométricos:', bold: true, size: 22 })];
 
@@ -1594,7 +1798,7 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
     safeAntroLines.forEach((line, idx) => {
       const safeLine = sanitizeXmlText(line);
       const { label, value } = splitLabelValue(safeLine);
-      const isLast = !note.diagNutri && idx === safeAntroLines.length - 1;
+      const isLast = !diagNutri && idx === safeAntroLines.length - 1;
       children.push(
         new Paragraph({
           bullet: { level: 0 },
@@ -1606,14 +1810,14 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
       );
     });
 
-    if (note.diagNutri) {
+    if (diagNutri) {
       children.push(
         new Paragraph({
           bullet: { level: 0 },
           spacing: { after: 140 },
           children: [
             new TextRun({ text: 'Diagnóstico nutricional: ', bold: true }),
-            new TextRun({ text: sanitizeXmlText(note.diagNutri) })
+            new TextRun({ text: sanitizeXmlText(diagNutri) })
           ]
         })
       );
@@ -1621,20 +1825,20 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
   }
 
   // E. Requerimientos nutricionales
-  if (note.hasReqSection && Array.isArray(note.reqLines) && note.reqLines.length > 0) {
+  if (note.hasReqSection && safeReqLines.length > 0) {
     children.push(
       new Paragraph({
         spacing: { after: 40 },
         children: [new TextRun({ text: 'Requerimientos nutricionales:', bold: true, size: 22 })]
       })
     );
-    note.reqLines.forEach((line, idx) => {
+    safeReqLines.forEach((line, idx) => {
       const safeLine = sanitizeXmlText(line);
       const { label, value } = splitLabelValue(safeLine);
       children.push(
         new Paragraph({
           bullet: { level: 0 },
-          spacing: { after: idx === note.reqLines.length - 1 ? 120 : 40 },
+          spacing: { after: idx === safeReqLines.length - 1 ? 120 : 40 },
           children: label
             ? [new TextRun({ text: label, bold: true }), new TextRun({ text: value })]
             : [new TextRun({ text: safeLine })]
@@ -1644,7 +1848,7 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
   }
 
   // F. Prescripción dietoterapéutica
-  if (note.hasPrescripcion && note.prescripcionTexto) {
+  if (note.hasPrescripcion && prescripcionTexto) {
     children.push(
       new Paragraph({
         spacing: { before: 40, after: 40 },
@@ -1653,19 +1857,19 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
       new Paragraph({
         bullet: { level: 0 },
         spacing: { after: 140 },
-        children: [new TextRun({ text: sanitizeXmlText(note.prescripcionTexto) })]
+        children: [new TextRun({ text: sanitizeXmlText(prescripcionTexto) })]
       })
     );
   }
 
   // G. Educación alimentaria y nutricional (solo si el switch opcional está activado)
-  if (note.includeEducation && Array.isArray(note.eduParagraphs) && note.eduParagraphs.length > 0) {
+  if (note.includeEducation && safeEduParagraphs.length > 0) {
     children.push(
       new Paragraph({
         spacing: { after: 60 },
         children: [new TextRun({ text: 'Educación alimentaria y nutricional:', bold: true, size: 22 })]
       }),
-      ...note.eduParagraphs.map(pText => new Paragraph({
+      ...safeEduParagraphs.map(pText => new Paragraph({
         spacing: { after: 120 },
         children: [new TextRun({ text: sanitizeXmlText(pText) })]
       }))

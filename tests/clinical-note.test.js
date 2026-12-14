@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   generateClinicalNoteData,
   generateClinicalNoteDocx,
+  applyOrientacionPresetToNarrativa,
+  composeLegacyNarrativaClinica,
   formatMedicalDiagnosis,
   formatCleanDietPrescription,
   formatDateShortES,
@@ -688,5 +690,163 @@ describe('Nota Clínica de Nutrición — Refactorización Dinámica Estricta', 
 
     // 4) rawTextOverride que queda vacío tras sanitizar XML debe lanzar error controlado
     await expect(generateClinicalNoteDocx({}, {}, null, '\x00\x0B\uD800')).rejects.toThrow(/vacía/i);
+  });
+
+  it('soporta narrativaClinica unificada en Párrafo 2 sin duplicar estado por defecto ni hallazgos ya mencionados', () => {
+    // 1) Narrativa unificada que ya cubre estado general, entrevista, apetito, náuseas y alergias;
+    //    solo complementa hallazgos clínicos/dietéticos no mencionados (edema, tiempos de comida, obstétricos)
+    const unified = generateClinicalNoteData(
+      {
+        gen: {
+          nombre: 'Sofía Morales',
+          sexo: 'F',
+          edad: '46',
+          dx: 'p1. Litiasis biliar',
+          orientacion: 'valor heredado que debe ignorarse',
+          observacionEntrevista: 'observación heredada que debe ignorarse',
+          narrativaClinica: 'Paciente orientada y colaboradora; en cama, eupneica. Refiere hiporexia y náuseas, niega alergias alimentarias.',
+          obstetricos: 'G2, P2, A0, V2'
+        },
+        clin: {
+          edema: '+',
+          sint: { nauseas: true, distension: true }
+        },
+        dieta: {
+          notas: 'nota dietética heredada que debe ignorarse',
+          apetito: 'disminuido',
+          rec: { des: { txt: 'Avena' }, alm: { txt: 'Pollo' } },
+          alergias: 'ninguna'
+        }
+      },
+      {}
+    );
+
+    expect(unified.usedDefaultOrientacion).toBe(false);
+    expect(unified.parrafoIntro2).toBe(
+      'Paciente orientada y colaboradora; en cama, eupneica. Refiere hiporexia y náuseas, niega alergias alimentarias. Durante la valoración clínica se observa edema leve (+). En la anamnesis alimentaria refiere realizar 2 tiempos de comida habituales, presentar distensión abdominal. Antecedentes gineco-obstétricos: G2, P2, A0, V2.'
+    );
+    expect(unified.parrafoIntro2).not.toContain('valor heredado');
+    expect(unified.parrafoIntro2).not.toContain('observación heredada');
+    expect(unified.parrafoIntro2).not.toContain('nota dietética heredada');
+    expect(unified.parrafoIntro2).not.toContain('apetito disminuido');
+    expect(unified.parrafoIntro2).not.toContain('presentar náuseas');
+    expect(unified.parrafoIntro2.match(/niega alergias alimentarias/gi)).toHaveLength(1);
+
+    // 2) Lactante / UCI con narrativaClinica redactada en el cuadro unificado: jamás antepone "Paciente orientado, colaborador"
+    const infantUnified = generateClinicalNoteData(
+      {
+        gen: {
+          sexo: 'M',
+          edad: '0',
+          edadMeses: '6',
+          servicio: 'UCIP',
+          dx: 'p1. Neumonía grave',
+          narrativaClinica: 'Lactante sedado bajo ventilación mecánica invasiva; nutrición enteral por sonda orogástrica.'
+        }
+      },
+      {}
+    );
+    expect(infantUnified.usedDefaultOrientacion).toBe(false);
+    expect(infantUnified.hasContraindicatedDefaultOrientacion).toBe(true);
+    expect(infantUnified.parrafoIntro2).toBe(
+      'Lactante sedado bajo ventilación mecánica invasiva; nutrición enteral por sonda orogástrica.'
+    );
+    expect(infantUnified.parrafoIntro2).not.toMatch(/orientad|colaborador/i);
+
+    // 3) Helper composeLegacyNarrativaClinica migra limpiamente los 3 campos previos a un solo párrafo
+    expect(
+      composeLegacyNarrativaClinica({
+        orientacion: 'Paciente orientada, colaboradora',
+        observacionEntrevista: 'Durante la entrevista se observa en cama, eupneica',
+        notasDieteticas: 'Refiere buena tolerancia a dieta blanda'
+      })
+    ).toBe(
+      'Paciente orientada, colaboradora; durante la entrevista se observa en cama, eupneica. En la anamnesis alimentaria refiere buena tolerancia a dieta blanda.'
+    );
+    expect(composeLegacyNarrativaClinica({})).toBe('');
+
+    // 4) Entradas corruptas en narrativaClinica no crashean ni producen "[object Object]"
+    for (const badVal of [null, 42, {}, []]) {
+      const n = generateClinicalNoteData({ gen: { sexo: 'F', edad: '35', narrativaClinica: badVal } }, {});
+      expect(n.parrafoIntro2).toBe('Paciente orientada, colaboradora durante la entrevista.');
+      expect(n.fullRawText).not.toContain('[object Object]');
+    }
+  });
+
+  it('protege seguridad clínica en narrativa unificada: alergia positiva + intolerancia oral, ingesta <50% + ingesta hídrica, preescolares <5a, presets sin contradicción y customNoteData corrupto en .docx', async () => {
+    // 1) Alergia alimentaria positiva NO se suprime si narrativa menciona "intolerancia a la vía oral"
+    //    Ingesta oral deficiente (< 50 %) NO se suprime si narrativa menciona "ingesta hídrica adecuada"
+    const safetyNote = generateClinicalNoteData(
+      {
+        gen: {
+          sexo: 'F',
+          edad: '55',
+          dx: 'p1. Pancreatitis aguda',
+          narrativaClinica: 'Paciente consciente en cama con intolerancia a la vía oral e ingesta hídrica fraccionada.'
+        },
+        dieta: {
+          ingesta: '<50',
+          alergias: 'alergia a mariscos y maní'
+        }
+      },
+      {}
+    );
+    expect(safetyNote.parrafoIntro2).toContain('ingesta oral deficiente (< 50 % de lo requerido)');
+    expect(safetyNote.parrafoIntro2).toContain('Refiere alergia o intolerancia alimentaria a mariscos y maní.');
+
+    // 2) Preescolar de 3 años (< 5 años): NO recibe "orientado, colaborador" automático y usa presets pediátricos
+    const preschoolNote = generateClinicalNoteData(
+      {
+        gen: { sexo: 'M', edad: '3', dx: 'p1. Neumonía comunitaria' },
+        dieta: { apetito: 'disminuido' }
+      },
+      {}
+    );
+    expect(preschoolNote.usedDefaultOrientacion).toBe(false);
+    expect(preschoolNote.parrafoIntro2).not.toMatch(/orientado|colaborador/i);
+    const preschoolPresets = getOrientacionPresets('M', { isChildUnder5: true });
+    expect(preschoolPresets.some(p => /orientad|colaborador/i.test(p.value))).toBe(false);
+
+    // 3) Presets de estado general reemplazan cláusulas heredadas/reescritas sin contradicción ni doble "Paciente"
+    const presetsF = getOrientacionPresets('F');
+    const replacedLegacy = applyOrientacionPresetToNarrativa(
+      'Paciente orientada y colaboradora durante la evaluación nutricional. Refiere poco apetito.',
+      'somnolienta, anamnesis indirecta',
+      presetsF
+    );
+    expect(replacedLegacy).toBe('Paciente somnolienta, anamnesis indirecta. Refiere poco apetito.');
+    expect(replacedLegacy).not.toMatch(/orientada/i);
+    expect(replacedLegacy.match(/\bpaciente\b/gi)).toHaveLength(1);
+
+    // 4) Voz impersonal cuando la narrativa indica anamnesis indirecta
+    const indirectNote = generateClinicalNoteData(
+      {
+        gen: {
+          sexo: 'M',
+          edad: '78',
+          narrativaClinica: 'Paciente somnoliento, anamnesis indirecta con hija.'
+        },
+        dieta: { apetito: 'disminuido' }
+      },
+      {}
+    );
+    expect(indirectNote.parrafoIntro2).toContain('En la anamnesis alimentaria se refiere apetito disminuido.');
+
+    // 5) generateClinicalNoteDocx filtra reqLines y eduParagraphs corruptos sin crashear
+    const corruptReqEduBlob = await generateClinicalNoteDocx(
+      { gen: { sexo: 'M', edad: '50' } },
+      {},
+      {
+        headerLine1: 'Nota',
+        headerLine2: 'Hecho por: Test',
+        headerLine3: 'NUTRICIÓN',
+        hasReqSection: true,
+        reqLines: [null, { bad: true }, 'Calóricos: 1,500 kcal/día.'],
+        includeEducation: true,
+        eduParagraphs: [undefined, 123, 'Recomendación válida.']
+      }
+    );
+    expect(corruptReqEduBlob).toBeInstanceOf(Blob);
+    expect(corruptReqEduBlob.size).toBeGreaterThan(0);
   });
 });
