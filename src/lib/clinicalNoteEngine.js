@@ -57,7 +57,7 @@ export function getOrientacionPresets(sexo, { isInfantUnder2 = false, isChildUnd
 }
 
 const INCOMPATIBLE_OBS_RE = /\b(sedad[oa]|sedoanalgesi[aá]|intubad[oa]|ventilaci[oó]n\s+mec[aá]nica|vmi?\b|comatos[oa]|coma|estuporos[oa]|inconsciente|somnolient[oa]|let[aá]rgic[oa]|obnubilad[oa]|desorientad[oa]|confus[oa]|delirium|agitad[oa]|no\s+colabora(?:dor[a]?)?|poco\s+colabora(?:dor[a]?)?|no\s+verbal|af[aá]sic[oa]|mutismo|anamnesis\s+indirecta|no\s+responde)\b/i;
-const CRITICAL_DX_RE = /\b(coma|comatos[oa]|estado\s+vegetativo|sedaci[oó]n|sedoanalgesi[aá]|ventilaci[oó]n\s+mec[aá]nica|intubaci[oó]n\s+orotraqueal|encefalopat[ií]a\s+(?:hep[aá]tica\s+grado\s+(?:iii|iv|3|4)|hip[oó]xic[oa]|severa)|tce\s+(?:grave|severo)|estatus\s+epil[eé]ptico|choque\s+s[eé]ptico|glasgow\s*(?:<=|≤|<)\s*8)\b/i;
+const CRITICAL_DX_RE = /\b(coma|comatos[oa]|estado\s+vegetativo|sedaci[oó]n|sedoanalgesi[aá]|ventilaci[oó]n\s+mec[aá]nica|intubaci[oó]n\s+orotraqueal|encefalopat[ií]a\s+(?:hep[aá]tica\s+(?:grado\s+(?:iii|iv|3|4)|grave|severa)|hip[oó]xic[oa]|severa)|(?:tce|trauma(?:tismo)?\s+craneoencef[aá]lico)\s+(?:grave|severo)|(?:e?status|estado)\s+epil[eé]ptico|(?:choque|shock)\s+s[eé]ptico|glasgow\s*(?:<=|≤|<)\s*8)\b/i;
 const ICU_SERVICE_RE = /\b(uci[anpc]?|uti|cuidados\s+intensivos|terapia\s+intensiva|unidad\s+de\s+cuidados\s+cr[ií]ticos)\b/i;
 const GENERIC_NORMAL_CLIN_RE = /^(?:normal(?:es)?|ningun[oa]?|ning[uú]n|sin\s+(?:alteraciones|hallazgos|particularidades)|s\/p|n\/a|no\s+aplica)$/i;
 

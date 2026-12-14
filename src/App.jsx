@@ -26,6 +26,7 @@ import Nrs2002Card from './components/Nrs2002Card.jsx';
 import GlimCard from './components/GlimCard.jsx';
 import MnaCard from './components/MnaCard.jsx';
 import DryWeightCalculator from './components/DryWeightCalculator.jsx';
+import ClinicalTextRewriteField from './components/ClinicalTextRewriteField.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
@@ -1487,10 +1488,11 @@ function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAcc
   const filteredPatients = useMemo(() => {
     if (!search.trim()) return state.patients;
     const q = search.toLowerCase();
+    const matchesQuery = (val) => typeof val === 'string' && val.toLowerCase().includes(q);
     return state.patients.filter(p =>
-      (p.gen.nombre && p.gen.nombre.toLowerCase().includes(q)) ||
-      (p.gen.expediente && p.gen.expediente.toLowerCase().includes(q)) ||
-      (p.gen.dx && p.gen.dx.toLowerCase().includes(q))
+      matchesQuery(p?.gen?.nombre) ||
+      matchesQuery(p?.gen?.expediente) ||
+      matchesQuery(p?.gen?.dx)
     );
   }, [state.patients, search]);
 
@@ -1617,7 +1619,30 @@ function TabPaciente({ removeP, userId, isCloudActive }) {
               <Field label="Día Evol."><In path="gen.diaEvolucion" inputMode="numeric" placeholder="6°" /></Field>
             </div>
             <Field label="Responsable de la nota" className="sm:col-span-2"><In path="gen.responsable" placeholder="Lic. / Nutricionista Clínico" /></Field>
-            <Field label="Diagnóstico médico" className="sm:col-span-2"><In path="gen.dx" /></Field>
+            <div className="sm:col-span-2">
+              <ClinicalTextRewriteField
+                id="f-gen-dx"
+                label="Diagnóstico médico"
+                patientId={p.id}
+                value={p.gen.dx}
+                onChange={v => set('gen.dx', v)}
+                mode="diagnostico"
+                rows={4}
+                textareaClassName="min-h-[104px] sm:min-h-[88px]"
+                buttonLabel="Ordenar y limpiar diagnósticos"
+                loadingLabel="Ordenando..."
+                successBadgeLabel="Diagnósticos ordenados"
+                undoTitle="Volver al texto original de diagnósticos"
+                placeholder="Ej. - DM2 DESCOMPENSADA - HTA / ERC E4 - NAC (puede pegar texto desordenado o con abreviaturas)"
+                helpText="Ordena los diagnósticos, limpia guiones y mayúsculas irregulares, y expande abreviaturas médicas inequívocas."
+                statusMessages={{
+                  loading: 'Ordenando y limpiando diagnósticos médicos...',
+                  success: 'Diagnósticos médicos ordenados y estandarizados. Puedes pulsar Deshacer para volver al texto original.',
+                  undone: 'Texto original de diagnósticos restaurado.',
+                  cancelled: 'Ordenamiento de diagnósticos cancelado.'
+                }}
+              />
+            </div>
             <Field label="Motivo de consulta" className="sm:col-span-2">
               <Area path="gen.motivo" rows={3} placeholder="Ej. Control glucémico, pérdida de peso, valoración nutricional..." />
             </Field>
@@ -4524,8 +4549,9 @@ function getLegacyLocalPatientsForMigration(userId) {
     if (!parsed || !Array.isArray(parsed.patients)) return [];
     return parsed.patients
       .filter(x => x && !x.ejemplo && (
-        (x.gen?.nombre && x.gen.nombre.trim()) ||
-        (x.gen?.expediente && x.gen.expediente.trim()) ||
+        (typeof x.gen?.nombre === 'string' && x.gen.nombre.trim()) ||
+        (typeof x.gen?.expediente === 'string' && x.gen.expediente.trim()) ||
+        (typeof x.gen?.dx === 'string' && x.gen.dx.trim()) ||
         x.antro?.peso
       ))
       .map(x => {
@@ -4918,11 +4944,11 @@ export default function App() {
     );
     const hasMeaningfulData = Boolean(
       p && !p.ejemplo && (
-        (p.gen?.nombre && p.gen.nombre.trim()) ||
-        (p.gen?.expediente && p.gen.expediente.trim()) ||
+        (typeof p.gen?.nombre === 'string' && p.gen.nombre.trim()) ||
+        (typeof p.gen?.expediente === 'string' && p.gen.expediente.trim()) ||
+        (typeof p.gen?.dx === 'string' && p.gen.dx.trim()) ||
         p.antro?.peso ||
         p.antro?.talla ||
-        p.gen?.dx ||
         hasBioData
       )
     );
@@ -5113,7 +5139,12 @@ export default function App() {
   const handleForceSync = async () => {
     if (!isCloudActive || !userId) return;
     setSaveStatus('syncing_cloud');
-    const meaningful = state.patients.filter(x => !x.ejemplo && (x.gen?.nombre || x.gen?.expediente || x.antro?.peso));
+    const meaningful = state.patients.filter(x => !x.ejemplo && (
+      (typeof x.gen?.nombre === 'string' && x.gen.nombre.trim()) ||
+      (typeof x.gen?.expediente === 'string' && x.gen.expediente.trim()) ||
+      (typeof x.gen?.dx === 'string' && x.gen.dx.trim()) ||
+      x.antro?.peso
+    ));
     if (meaningful.length > 0) {
       const pushRes = await syncAllPatientsToCloud(meaningful, userId);
       if (!pushRes.success) {

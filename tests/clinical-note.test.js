@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import formatearNotaHandler from '../api/formatear-nota.js';
+import { requestClinicalTextRewrite } from '../src/components/ClinicalTextRewriteField.jsx';
 import {
   generateClinicalNoteData,
   generateClinicalNoteDocx,
@@ -848,5 +850,376 @@ describe('Nota Clínica de Nutrición — Refactorización Dinámica Estricta', 
     );
     expect(corruptReqEduBlob).toBeInstanceOf(Blob);
     expect(corruptReqEduBlob.size).toBeGreaterThan(0);
+
+    // 6) hasContraindicatedDefaultOrientacion detecta formas expandidas de diagnósticos críticos
+    expect(hasContraindicatedDefaultOrientacion({ dx: 'Traumatismo craneoencefálico grave' })).toBe(true);
+    expect(hasContraindicatedDefaultOrientacion({ dx: 'Shock séptico de origen pulmonar' })).toBe(true);
+    expect(hasContraindicatedDefaultOrientacion({ dx: 'Estado epiléptico refractario' })).toBe(true);
+    expect(hasContraindicatedDefaultOrientacion({ dx: 'Status epiléptico' })).toBe(true);
+    expect(hasContraindicatedDefaultOrientacion({ dx: 'Encefalopatía hepática severa' })).toBe(true);
+
+    // 7) generateClinicalNoteData integra diagnósticos ordenados y estandarizados en Párrafo 1
+    const orderedDxNote = generateClinicalNoteData(
+      {
+        gen: {
+          nombre: 'Lucía Fernández',
+          sexo: 'F',
+          edad: '63',
+          dx: 'Neumonía adquirida en la comunidad, hipertensión arterial y diabetes mellitus tipo 2'
+        }
+      },
+      {}
+    );
+    expect(orderedDxNote.parrafoIntro1).toBe(
+      'Paciente Lucía Fernández, del sexo femenino de 63 años de edad, con diagnóstico médico de Neumonía adquirida en la comunidad, hipertensión arterial y diabetes mellitus tipo 2.'
+    );
+  });
+});
+
+const FORMATEAR_ENV_KEYS = [
+  'SUPABASE_URL',
+  'VITE_SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+  'VITE_SUPABASE_ANON_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'GEMINI_MODEL',
+  'VERCEL'
+];
+
+function createMockRes() {
+  const res = {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    setHeader(k, v) {
+      this.headers[k] = v;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(data) {
+      this.body = data;
+      return this;
+    },
+    end(payload) {
+      if (typeof payload === 'string') {
+        try {
+          this.body = JSON.parse(payload);
+        } catch {
+          this.body = payload;
+        }
+      }
+      return this;
+    }
+  };
+  return res;
+}
+
+describe('api/formatear-nota.js — Modos narrativa y diagnostico', () => {
+  let savedEnv = {};
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    savedEnv = {};
+    for (const k of FORMATEAR_ENV_KEYS) {
+      savedEnv[k] = process.env[k];
+      delete process.env[k];
+    }
+    process.env.VERCEL = '1';
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+  });
+
+  afterEach(() => {
+    for (const k of FORMATEAR_ENV_KEYS) {
+      if (savedEnv[k] === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = savedEnv[k];
+      }
+    }
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('usa prompt clínico de diagnósticos y temperature 0.1 en modo "diagnostico", limpiando viñetas/saltos residuales', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        steps: [
+          {
+            type: 'model_output',
+            content: [
+              {
+                type: 'text',
+                text: 'Diagnósticos médicos:\n- Neumonía adquirida en la comunidad,\n- hipertensión arterial y diabetes mellitus tipo 2.'
+              }
+            ]
+          }
+        ]
+      })
+    });
+    globalThis.fetch = fetchMock;
+
+    const req = {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'x-vercel-forwarded-for': '203.0.113.10'
+      },
+      body: {
+        texto: '- DM2 DESCOMPENSADA - HTA / NAC',
+        modo: 'diagnostico'
+      }
+    };
+    const res = createMockRes();
+
+    await formatearNotaHandler(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.textoFormateado).toBe(
+      'Neumonía adquirida en la comunidad, hipertensión arterial y diabetes mellitus tipo 2'
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const [, fetchOpts] = fetchMock.mock.calls[0];
+    const sentPayload = JSON.parse(fetchOpts.body);
+    expect(sentPayload.generation_config.temperature).toBe(0.1);
+    expect(sentPayload.system_instruction).toContain('abreviaturas médicas');
+    expect(sentPayload.system_instruction).toContain('"DM" -> "diabetes mellitus"');
+    expect(sentPayload.system_instruction).toContain('"IRA" aislada');
+    expect(sentPayload.system_instruction).not.toContain('Párrafo 2');
+  });
+
+  it('limpia guiones tipográficos, encabezados sin dos puntos y conjunción en salto de línea en modo "diagnostico"', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        outputs: [
+          {
+            type: 'text',
+            text: 'Diagnósticos médicos\n– Neumonía adquirida en la comunidad.\n— Hipertensión arterial,\ny diabetes mellitus tipo 2.'
+          }
+        ]
+      })
+    });
+    globalThis.fetch = fetchMock;
+
+    const req = {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'x-vercel-forwarded-for': '203.0.113.101'
+      },
+      body: {
+        texto: 'NAC HTA DM2',
+        modo: 'diagnostico'
+      }
+    };
+    const res = createMockRes();
+    await formatearNotaHandler(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.textoFormateado).toBe(
+      'Neumonía adquirida en la comunidad, Hipertensión arterial y diabetes mellitus tipo 2'
+    );
+  });
+
+  it('usa modo "narrativa" por defecto (y cuando se envía explícito) con temperature 0.2', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        outputs: [
+          {
+            type: 'text',
+            text: 'Paciente refiere hiporexia desde hace 3 días; niega alergias alimentarias.'
+          }
+        ]
+      })
+    });
+    globalThis.fetch = fetchMock;
+
+    for (const body of [
+      { texto: 'poco apetito hace 3 dias, sin alergias' },
+      { texto: 'poco apetito hace 3 dias, sin alergias', modo: 'narrativa' }
+    ]) {
+      const req = {
+        method: 'POST',
+        headers: {
+          host: 'localhost:3000',
+          origin: 'http://localhost:3000',
+          'x-vercel-forwarded-for': '203.0.113.11'
+        },
+        body
+      };
+      const res = createMockRes();
+
+      await formatearNotaHandler(req, res);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.textoFormateado).toBe(
+        'Paciente refiere hiporexia desde hace 3 días; niega alergias alimentarias.'
+      );
+    }
+
+    const [, fetchOpts] = fetchMock.mock.calls[0];
+    const sentPayload = JSON.parse(fetchOpts.body);
+    expect(sentPayload.generation_config.temperature).toBe(0.2);
+    expect(sentPayload.system_instruction).toContain('Párrafo 2');
+  });
+
+  it('rechaza con HTTP 400 valores inválidos/vacíos de "modo", JSON malformado y arreglos sin consultar a Gemini', async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock;
+
+    for (const badMode of ['', '   ', null, 'invalido', 123, { a: 1 }]) {
+      const req = {
+        method: 'POST',
+        headers: {
+          host: 'localhost:3000',
+          origin: 'http://localhost:3000',
+          'x-vercel-forwarded-for': '203.0.113.12'
+        },
+        body: {
+          texto: 'DM2 e HTA',
+          modo: badMode
+        }
+      };
+      const res = createMockRes();
+      await formatearNotaHandler(req, res);
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toMatch(/Modo de formateo no válido/i);
+    }
+
+    // Body como arreglo o getter lanzando SyntaxError -> HTTP 400
+    const arrayReq = {
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-vercel-forwarded-for': '203.0.113.13' },
+      body: []
+    };
+    const arrayRes = createMockRes();
+    await formatearNotaHandler(arrayReq, arrayRes);
+    expect(arrayRes.statusCode).toBe(400);
+
+    const brokenJsonReq = {
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-vercel-forwarded-for': '203.0.113.14' },
+      get body() {
+        throw new SyntaxError('Unexpected token');
+      }
+    };
+    const brokenJsonRes = createMockRes();
+    await formatearNotaHandler(brokenJsonReq, brokenJsonRes);
+    expect(brokenJsonRes.statusCode).toBe(400);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('valida MAX_INPUT_CHARS (413), respuesta vacía/solo-prefijos (502) y rechazo 401 con Supabase configurado', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        outputs: [{ type: 'text', text: 'Dx:\n—\nDiagnósticos médicos:' }]
+      })
+    });
+    globalThis.fetch = fetchMock;
+
+    // 1) Excede MAX_INPUT_CHARS en modo diagnostico -> HTTP 413
+    const longRes = createMockRes();
+    await formatearNotaHandler(
+      {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-vercel-forwarded-for': '203.0.113.15' },
+        body: { texto: 'A'.repeat(4001), modo: 'diagnostico' }
+      },
+      longRes
+    );
+    expect(longRes.statusCode).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // 2) Salida vacía tras limpiar prefijos en modo diagnostico -> HTTP 502
+    const emptyOutRes = createMockRes();
+    await formatearNotaHandler(
+      {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-vercel-forwarded-for': '203.0.113.16' },
+        body: { texto: 'DM2', modo: 'diagnostico' }
+      },
+      emptyOutRes
+    );
+    expect(emptyOutRes.statusCode).toBe(502);
+
+    // 3) Supabase configurado sin Authorization Bearer -> HTTP 401
+    process.env.SUPABASE_URL = 'https://demo.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key-123';
+    const unauthRes = createMockRes();
+    await formatearNotaHandler(
+      {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-vercel-forwarded-for': '203.0.113.17' },
+        body: { texto: 'DM2', modo: 'diagnostico' }
+      },
+      unauthRes
+    );
+    expect(unauthRes.statusCode).toBe(401);
+  });
+
+  it('requestClinicalTextRewrite envía solo { texto, modo }, renueva JWT en 401 y respeta AbortSignal', async () => {
+    const getAuthSession = vi
+      .fn()
+      .mockResolvedValueOnce({ configured: true, accessToken: 'expired-jwt' })
+      .mockResolvedValueOnce({ configured: true, accessToken: 'fresh-jwt' });
+
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: 'expired' })
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ textoFormateado: 'Hipertensión arterial y diabetes mellitus tipo 2' })
+      });
+
+    const formatted = await requestClinicalTextRewrite({
+      texto: 'HTA - DM2',
+      modo: 'diagnostico',
+      getAuthSession,
+      fetchImpl
+    });
+
+    expect(formatted).toBe('Hipertensión arterial y diabetes mellitus tipo 2');
+    expect(getAuthSession).toHaveBeenNthCalledWith(2, { forceRefresh: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+      texto: 'HTA - DM2',
+      modo: 'diagnostico'
+    });
+    expect(fetchImpl.mock.calls[1][1].headers.Authorization).toBe('Bearer fresh-jwt');
+
+    // AbortSignal previo cancela inmediatamente sin llamar a fetch
+    const abortCtrl = new AbortController();
+    abortCtrl.abort();
+    const fetchAfterAbort = vi.fn();
+    await expect(
+      requestClinicalTextRewrite({
+        texto: 'DM2',
+        modo: 'diagnostico',
+        signal: abortCtrl.signal,
+        getAuthSession: async () => ({ configured: false, accessToken: null }),
+        fetchImpl: fetchAfterAbort
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchAfterAbort).not.toHaveBeenCalled();
   });
 });
