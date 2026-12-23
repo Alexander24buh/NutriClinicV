@@ -11,6 +11,7 @@ import {
   updateUserPassword,
   validateStrongPassword,
 } from '../lib/supabase.js';
+import VLogo from './VLogo.jsx';
 
 function GoogleIcon() {
   return (
@@ -240,12 +241,9 @@ export default function AuthScreen({
             </div>
           )}
           <div className="card w-full p-6 grid gap-4">
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-6 h-6 text-brand shrink-0" />
-              <div>
-                <div className="brandname">NutriClínica</div>
-                <div className="text-xs text-muted">Plataforma de Nutrición Clínica</div>
-              </div>
+            <div className="flex items-center gap-3">
+              <VLogo size={42} className="shrink-0" decorative />
+              <h1 className="sr-only">V</h1>
             </div>
 
             <div className="space-y-2">
@@ -306,12 +304,12 @@ export default function AuthScreen({
 
         <div className="card w-full p-6 sm:p-7 grid gap-5">
           {/* Marca */}
-          <div className="text-center grid gap-1">
-            <div className="brandname text-2xl">NutriClínica</div>
+          <div className="text-center grid gap-2">
+            <div className="flex justify-center pb-0.5">
+              <VLogo size={78} decorative />
+            </div>
+            <h1 className="sr-only">V</h1>
             <h2 className="text-sm font-semibold text-ink">{pageSubtitle}</h2>
-            <p className="text-xs text-muted leading-relaxed">
-              Espacio clínico privado para profesionales de la nutrición · Expedientes protegidos en la nube
-            </p>
           </div>
 
           {/* Alertas */}
@@ -562,7 +560,7 @@ export default function AuthScreen({
                     {mode === 'login' && (
                       <button
                         type="button"
-                        className="text-xs text-brand hover:underline font-medium py-1 px-1"
+                        className="text-xs text-brand hover:underline font-medium min-h-[44px] sm:min-h-0 inline-flex items-center px-1"
                         onClick={() => switchMode('forgot')}
                       >
                         ¿Olvidaste tu contraseña?

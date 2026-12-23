@@ -43,10 +43,11 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
   const contentWidth = pageWidth - margin * 2;
   let y = 16;
 
-  const brandColor = [11, 98, 119]; // #0b6277
-  const inkColor = [16, 39, 45];    // #10272d
-  const mutedColor = [83, 104, 110]; // #53686e
-  const softBg = [238, 243, 244];
+  const brandColor = [41, 84, 54]; // #295436 verde bosque acorde al logo V
+  const goldAccent = [192, 170, 96]; // #C0AA60 dorado suave del logo V
+  const inkColor = [19, 30, 25];    // #131E19
+  const mutedColor = [62, 73, 67];  // #3E4943
+  const softBg = [231, 244, 235];   // #E7F4EB
 
   const checkPageBreak = (neededHeight = 25) => {
     if (y + neededHeight > pageHeight - 18) {
@@ -73,15 +74,17 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
   // ==== ENCABEZADO DEL DOCUMENTO ====
   doc.setFillColor(...brandColor);
   doc.rect(0, 0, pageWidth, 26, 'F');
+  doc.setFillColor(...goldAccent);
+  doc.rect(0, 26, pageWidth, 1.2, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
+  doc.setFontSize(22);
   doc.setTextColor(255, 255, 255);
-  doc.text('NutriClínica', margin, 11);
+  doc.text('V', margin, 12.2);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
-  doc.text('FICHA CLÍNICA DE VALORACIÓN Y PLAN NUTRICIONAL', margin, 17);
+  doc.text('FICHA CLÍNICA DE VALORACIÓN Y PLAN NUTRICIONAL', margin, 18.2);
 
   const g = p.gen || {};
   const fechaTexto = `Fecha: ${g.fecha || '—'}`;
@@ -103,11 +106,11 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
       fontSize: 8.5,
       cellPadding: 2.2,
       textColor: inkColor,
-      lineColor: [211, 224, 226],
+      lineColor: [217, 230, 221],
       lineWidth: 0.2
     },
     headStyles: {
-      fillColor: [243, 247, 248],
+      fillColor: [240, 253, 244],
       textColor: mutedColor,
       fontStyle: 'bold'
     },
@@ -664,7 +667,7 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
         margin: { left: margin, right: margin },
         theme: 'grid',
         styles: { fontSize: 8.2, cellPadding: 2.5, textColor: inkColor },
-        headStyles: { fillColor: [243, 247, 248], textColor: brandColor, fontStyle: 'bold' },
+        headStyles: { fillColor: [240, 253, 244], textColor: brandColor, fontStyle: 'bold' },
         head: [['Recomendaciones Nutricionales Personalizadas']],
         body: [[recsList]]
       });
@@ -672,7 +675,7 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
     }
   }
 
-  // ==== 9. SEGUIMIENTO Y FIRMA ====
+  // ==== 10. SEGUIMIENTO Y FIRMA ====
   checkPageBreak(35);
   y += 14;
   doc.setDrawColor(160, 175, 180);
@@ -700,16 +703,19 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
     doc.setFontSize(7.5);
     doc.setTextColor(...mutedColor);
     doc.text(
-      `NutriClínica v2.0 · Reporte Clínico Confidencial · Página ${i} de ${pageCount}`,
+      `V · Reporte Clínico Confidencial · Página ${i} de ${pageCount}`,
       pageWidth / 2,
       pageHeight - 8,
       { align: 'center' }
     );
   }
 
-  const safeName = (g.nombre || 'Paciente')
+  const safeName = (String(g.nombre || 'Paciente'))
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9_-]/g, '_');
-  doc.save(`Reporte_NutriClinica_${safeName}_${g.fecha || 'consulta'}.pdf`);
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '') || 'Paciente';
+  const safeDate = String(g.fecha || 'consulta').replace(/[^a-zA-Z0-9_-]/g, '-');
+  doc.save(`Reporte_V_${safeName}_${safeDate}.pdf`);
 }

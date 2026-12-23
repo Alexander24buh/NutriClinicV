@@ -209,7 +209,7 @@ export default function MigrationModal({
               className="btn btn-primary min-h-[44px] w-full"
               onClick={onSkip}
             >
-              Continuar a NutriClínica
+              Continuar a V
             </button>
           </div>
         ) : (

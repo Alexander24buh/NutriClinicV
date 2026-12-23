@@ -33,6 +33,8 @@ import MigrationModal from './components/MigrationModal.jsx';
 import PatientFilesSection from './components/PatientFilesSection.jsx';
 import StickyPatientSummary from './components/StickyPatientSummary.jsx';
 import HemogramaSection from './components/HemogramaSection.jsx';
+import VLogo from './components/VLogo.jsx';
+import VSplashScreen from './components/VSplashScreen.jsx';
 import {
   HEMOGRAMA_DEFAULT_STATE,
   HEMOGRAMA_PARAM_KEYS,
@@ -1311,7 +1313,9 @@ function SaveStatusBadge({ saveStatus, lastSavedAt, isCloudActive }) {
   if (saveStatus === 'syncing_cloud') {
     return (
       <span className="pill low" role="status">
-        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> Sincronizando...
+        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+        <span className="sm:hidden">Sync</span>
+        <span className="hidden sm:inline">Sincronizando...</span>
       </span>
     );
   }
@@ -1331,7 +1335,7 @@ function SaveStatusBadge({ saveStatus, lastSavedAt, isCloudActive }) {
   }
   return (
     <span className="pill ok" role="status" title="Datos guardados en el almacenamiento local de este navegador">
-      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Local{lastSavedAt ? ` · ${lastSavedAt}` : ''}
+      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Local{lastSavedAt ? <span className="hidden sm:inline"> · {lastSavedAt}</span> : null}
     </span>
   );
 }
@@ -1361,8 +1365,8 @@ function Header({
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
     >
       <div className={`w-full mx-auto ${isWideMode ? 'max-w-screen-2xl' : 'max-w-7xl'} px-4 sm:px-6 transition-all duration-200`}>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 py-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex flex-nowrap items-center justify-between gap-x-2 py-2 sm:flex-wrap sm:gap-x-4 sm:gap-y-2.5 sm:py-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {/* Botón para colapsar/expandir barra lateral de pacientes en escritorio */}
             <button
               type="button"
@@ -1378,12 +1382,14 @@ function Header({
             </button>
 
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="brandname">NutriClínica</h1>
-                <span className="pill ok hidden sm:inline-flex">v2.0 Clínico</span>
+              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                <div className="flex items-center shrink-0" title="V">
+                  <VLogo size={40} className="h-9 sm:h-10 w-auto shrink-0" decorative />
+                  <h1 className="sr-only">V</h1>
+                </div>
                 <SaveStatusBadge saveStatus={saveStatus} lastSavedAt={lastSavedAt} isCloudActive={isCloudActive} />
               </div>
-              <div className="text-xs text-muted truncate mt-0.5">
+              <div className="hidden xl:block text-xs text-muted truncate mt-0.5">
                 {[
                   p.gen.nombre || 'Paciente sin nombre',
                   p.gen.edad && `${p.gen.edad} a`,
@@ -1394,11 +1400,11 @@ function Header({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Botón de Modo Pantalla Ancha */}
             <button
               type="button"
-              className={`btn btn-sm hidden md:inline-flex items-center gap-1.5 min-h-[42px] transition-colors ${
+              className={`btn btn-sm hidden md:inline-flex items-center gap-1.5 min-h-[44px] xl:min-h-[40px] transition-colors ${
                 isWideMode ? 'btn-secondary font-semibold' : ''
               }`}
               onClick={toggleWideMode}
@@ -1410,7 +1416,7 @@ function Header({
             </button>
 
             <button
-              className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[44px] xl:min-h-[40px] px-3.5 touch-manipulation"
+              className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[44px] w-11 px-0 sm:w-auto sm:px-3.5 xl:min-h-[40px] touch-manipulation"
               onClick={onOpenNoteModal}
               title="Generar nota de atención nutricional hospitalaria editable en Word (.docx)"
               aria-label="Generar nota nutricional"
@@ -1428,7 +1434,7 @@ function Header({
               {isCloudActive ? (
                 accountLabel ? (
                   <span className="w-6 h-6 rounded-full bg-brand-soft text-brand-dark text-[11px] font-bold flex items-center justify-center shrink-0">
-                    {accountLabel.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || 'NC'}
+                    {accountLabel.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || 'V'}
                   </span>
                 ) : (
                   <User className="w-4 h-4 text-brand shrink-0" />
@@ -4083,9 +4089,12 @@ function TabReporte({ onOpenNoteModal }) {
       )}
       <article className="paper rep p-6 sm:p-8 grid gap-7">
         <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
-          <div>
-            <div className="eyebrow">Ficha clínica nutricional</div>
-            <h2 className="serif text-3xl" style={{ fontWeight: 600, lineHeight: 1.15 }}>Valoración y plan nutricional</h2>
+          <div className="flex items-center gap-3 min-w-0">
+            <VLogo size={38} className="shrink-0" decorative />
+            <div className="min-w-0">
+              <div className="eyebrow">V · Ficha clínica nutricional</div>
+              <h2 className="serif text-3xl" style={{ fontWeight: 600, lineHeight: 1.15 }}>Valoración y plan nutricional</h2>
+            </div>
           </div>
           <div className="text-sm text-muted text-right">
             Fecha de consulta
@@ -4514,6 +4523,9 @@ function TabReporte({ onOpenNoteModal }) {
           <div className="border-t border-line pt-2 text-sm text-muted">Nutricionista</div>
           <div className="border-t border-line pt-2 text-sm text-muted">Firma y sello</div>
         </footer>
+        <div className="hidden print:block text-[9pt] text-muted text-center pt-4 border-t border-line">
+          V · Reporte Clínico Confidencial
+        </div>
       </article>
     </div>
   );
@@ -4659,8 +4671,23 @@ export default function App() {
     }
   });
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+      return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
   });
+  const [showSplash, setShowSplash] = useState(true);
+  const handleSplashFinish = useCallback(() => setShowSplash(false), []);
+  const contentWrapRef = useRef(null);
+
+  useEffect(() => {
+    const el = contentWrapRef.current;
+    if (!el) return;
+    el.inert = showSplash;
+  }, [showSplash]);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isSignOutConfirmOpen, setIsSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -4906,7 +4933,15 @@ export default function App() {
   // Gestión del tema (Modo claro / oscuro)
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem(THEME_KEY, theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+    const meta = document.getElementById('theme-color-meta');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0B1410' : '#F0FDF4');
+    }
   }, [theme]);
 
   const toggleTheme = () => {
@@ -5064,7 +5099,7 @@ export default function App() {
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state, null, 2));
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `nutriclinica_respaldo_${today()}.json`);
+    downloadAnchor.setAttribute("download", `v_respaldo_${today()}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
@@ -5076,7 +5111,7 @@ export default function App() {
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `nutriclinica_respaldo_pre_migracion_${today()}.json`);
+    downloadAnchor.setAttribute("download", `v_respaldo_pre_migracion_${today()}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
@@ -5235,24 +5270,24 @@ export default function App() {
 
   const accountEmail = session?.user?.email || profile?.email || '';
 
+  let content;
+
   // Pantalla de carga inicial de sesión
   if (authLoading) {
-    return (
+    content = (
       <div className="min-h-screen bg-bg flex items-center justify-center p-4">
-        <div className="card p-6 text-center grid gap-2">
-          <div className="brandname">NutriClínica</div>
-          <div className="text-xs text-muted flex items-center justify-center gap-2">
-            <RefreshCw className="w-4 h-4 animate-spin text-brand" />
+        <div className="card p-6 text-center grid gap-3">
+          <VLogo size={54} className="mx-auto" decorative />
+          <div className="text-xs text-muted flex items-center justify-center gap-2" role="status">
+            <RefreshCw className="w-4 h-4 animate-spin text-brand" aria-hidden="true" />
             <span>Verificando sesión segura...</span>
           </div>
         </div>
       </div>
     );
-  }
-
-  // Modo recuperación de contraseña (/reset-password)
-  if (envConfigured && (recoveryMode || routePath === '/reset-password')) {
-    return (
+  } else if (envConfigured && (recoveryMode || routePath === '/reset-password')) {
+    // Modo recuperación de contraseña (/reset-password)
+    content = (
       <AuthScreen
         initialMode="recovery"
         routePath="/reset-password"
@@ -5279,12 +5314,10 @@ export default function App() {
         }}
       />
     );
-  }
-
-  // Auth Guard: cualquier usuario no autenticado ve /login, /register o /forgot-password
-  if (envConfigured && !session && !localFallbackMode) {
+  } else if (envConfigured && !session && !localFallbackMode) {
+    // Auth Guard: cualquier usuario no autenticado ve /login, /register o /forgot-password
     const safeAuthPath = AUTH_ROUTES.has(routePath) ? routePath : '/login';
-    return (
+    content = (
       <AuthScreen
         initialMode="login"
         routePath={safeAuthPath}
@@ -5300,11 +5333,9 @@ export default function App() {
         toggleTheme={toggleTheme}
       />
     );
-  }
-
-  // Pantalla informativa si las variables de entorno de Supabase aún no están cargadas (con opción temporal de modo local)
-  if (!envConfigured && !localFallbackMode) {
-    return (
+  } else if (!envConfigured && !localFallbackMode) {
+    // Pantalla informativa si las variables de entorno de Supabase aún no están cargadas (con opción temporal de modo local)
+    content = (
       <AuthScreen
         isEnvConfigured={false}
         theme={theme}
@@ -5315,9 +5346,8 @@ export default function App() {
         }}
       />
     );
-  }
-
-  return (
+  } else {
+    content = (
     <Ctx.Provider value={ctx}>
       <Header
         tab={tab}
@@ -5342,17 +5372,15 @@ export default function App() {
       <StickyPatientSummary p={p} c={c} isWideMode={isWideMode} />
 
       <div className={`print-layout w-full mx-auto ${isWideMode ? 'max-w-screen-2xl' : 'max-w-7xl'} px-4 sm:px-6 py-6 grid gap-6 ${sidebarVisible ? 'xl:grid-cols-[16.5rem_minmax(0,1fr)]' : 'grid-cols-1'} transition-all duration-200`}>
-        {/* En móvil / tablet (< xl): Barra colapsable de paciente activo para no quitar ancho a tablas y formularios */}
+        {/* En móvil / tablet (< xl): Barra colapsable compacta de pacientes para no quitar espacio vertical ni ancho */}
         <div className="xl:hidden no-print col-span-full min-w-0">
-          <div className="card p-4 flex items-center justify-between gap-3">
-            <div className="min-w-0 flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-brand shrink-0" />
-              <div className="min-w-0">
-                <div className="text-[11px] text-muted">Paciente activo</div>
-                <div className="font-semibold text-ink text-sm truncate">{p.gen.nombre || 'Paciente sin nombre'}</div>
-                <div className="text-xs text-muted truncate tabular-nums">
-                  {[p.gen.expediente && `Exp: ${p.gen.expediente}`, p.gen.edad && `${p.gen.edad} a`, p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : ''].filter(Boolean).join(' · ')}
-                </div>
+          <div className="card px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-brand shrink-0" aria-hidden="true" />
+              <div className="min-w-0 text-xs text-muted truncate tabular-nums">
+                <span className="font-semibold text-ink">{state.patients.length}</span>{' '}
+                {state.patients.length === 1 ? 'paciente' : 'pacientes'}
+                {p.gen.expediente ? ` · Exp: ${p.gen.expediente}` : ''}
               </div>
             </div>
             <button
@@ -5516,5 +5544,15 @@ export default function App() {
         </div>
       )}
     </Ctx.Provider>
+    );
+  }
+
+  return (
+    <>
+      <div ref={contentWrapRef} aria-hidden={showSplash || undefined}>
+        {content}
+      </div>
+      {showSplash && <VSplashScreen theme={theme} onFinish={handleSplashFinish} />}
+    </>
   );
 }

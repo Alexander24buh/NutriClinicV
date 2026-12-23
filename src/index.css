@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   NutriClínica — Sistema de Diseño (Google Stitch MCP + Reglas Clínicas)
+   V — Sistema de Diseño (Google Stitch MCP + Reglas Clínicas)
    Blanco (#FFFFFF) · Verde Salvia (#F0FDF4) · Verde Bosque (#15803D)
    Tokens en canales RGB para translucidez nativa en Tailwind v3 y WCAG dark mode.
    ========================================================================== */
@@ -76,6 +76,16 @@
   --m1: #15803D;
   --m2: #0F766E;
   --m3: #D97706;
+
+  --v-green-top: #79AD50;
+  --v-green-mid: #5E9549;
+  --v-green-bot: #3A6D3C;
+  --v-gold-top: #CBB559;
+  --v-gold-mid: #B09843;
+  --v-gold-bot: #87712D;
+  --v-vein-tip: #F5F6EC;
+  --v-vein-mid: #EDE1AC;
+  --v-vein-low: #CBB86E;
 }
 
 html {
@@ -124,6 +134,15 @@ html {
     --m1: #34D399;
     --m2: #2DD4BF;
     --m3: #FBBF24;
+    --v-green-top: #A3D474;
+    --v-green-mid: #76B25E;
+    --v-green-bot: #4B8850;
+    --v-gold-top: #EFE094;
+    --v-gold-mid: #D4BD6A;
+    --v-gold-bot: #AD9643;
+    --v-vein-tip: #F7F3DE;
+    --v-vein-mid: #EEE2A8;
+    --v-vein-low: #D4C37A;
     color-scheme: dark;
   }
 }
@@ -162,6 +181,15 @@ html {
   --m1: #34D399;
   --m2: #2DD4BF;
   --m3: #FBBF24;
+  --v-green-top: #A3D474;
+  --v-green-mid: #76B25E;
+  --v-green-bot: #4B8850;
+  --v-gold-top: #EFE094;
+  --v-gold-mid: #D4BD6A;
+  --v-gold-bot: #AD9643;
+  --v-vein-tip: #F7F3DE;
+  --v-vein-mid: #EEE2A8;
+  --v-vein-low: #D4C37A;
   color-scheme: dark;
 }
 
@@ -185,15 +213,6 @@ body {
 
 .num {
   font-family: 'Reddit Mono', ui-monospace, Menlo, monospace;
-}
-
-.brandname {
-  font-family: 'Red Hat Display', system-ui, sans-serif;
-  font-weight: 700;
-  font-size: 1.4rem;
-  letter-spacing: -0.02em;
-  color: var(--brand);
-  line-height: 1.1;
 }
 
 .serif {
@@ -763,7 +782,162 @@ body {
   }
 }
 
+/* ==========================================================================
+   Animación de entrada: formación botánica del emblema V
+   ========================================================================== */
+.v-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 48%, #FAFBF5 0%, #F4F9F2 56%, #F0FDF4 100%);
+  cursor: pointer;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), visibility 420ms;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-splash[data-theme-mode="dark"] {
+  background: radial-gradient(circle at 50% 48%, #162920 0%, #0F1E17 56%, #0B1410 100%);
+}
+
+.v-splash--exit {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.v-splash--skip {
+  transition-duration: 240ms;
+}
+
+.v-splash__glow {
+  position: absolute;
+  width: min(72vw, 380px);
+  height: min(72vw, 380px);
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(120, 178, 86, 0.2) 0%, rgba(202, 184, 96, 0.1) 42%, rgba(255, 255, 255, 0) 72%);
+  opacity: 0;
+  transform: scale(0.65);
+  animation: v-glow-bloom 1200ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
+  pointer-events: none;
+}
+
+.v-splash[data-theme-mode="dark"] .v-splash__glow {
+  background: radial-gradient(circle, rgba(137, 198, 98, 0.22) 0%, rgba(224, 202, 118, 0.12) 45%, rgba(0, 0, 0, 0) 74%);
+}
+
+.v-splash__stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  animation: v-splash-settle 1400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v-splash--exit .v-splash__stage {
+  transform: scale(1.045);
+}
+
+.v-splash__svg {
+  width: clamp(150px, 36vw, 224px);
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 14px 28px rgba(48, 77, 59, 0.12));
+}
+
+.v-splash[data-theme-mode="dark"] .v-splash__svg {
+  filter: drop-shadow(0 16px 32px rgba(0, 0, 0, 0.42));
+}
+
+/* 0. Pulso semilla en el vértice de nacimiento */
+.v-anim-vertex {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  transform: scale(0.2);
+  animation: v-vertex-bloom 620ms cubic-bezier(0.22, 1, 0.36, 1) 0ms forwards;
+}
+
+/* 1 & 4. Trazos de crecimiento progresivo desde el vértice inferior hacia arriba */
+.v-anim-draw {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.v-anim-draw--green {
+  animation: v-draw-stroke 640ms cubic-bezier(0.25, 0.85, 0.25, 1) 60ms forwards;
+}
+
+.v-anim-draw--green-leaf {
+  animation: v-draw-stroke 600ms cubic-bezier(0.22, 1, 0.36, 1) 390ms forwards;
+}
+
+.v-anim-draw--gold {
+  animation: v-draw-stroke 720ms cubic-bezier(0.25, 0.85, 0.25, 1) 140ms forwards;
+}
+
+.v-anim-draw--gold-small {
+  animation: v-draw-stroke 540ms cubic-bezier(0.22, 1, 0.36, 1) 480ms forwards;
+}
+
+/* Reflejo champán continuo en el tallo y hoja dorada mayor */
+.v-anim-ribbon {
+  opacity: 0;
+  animation: v-fade-in 480ms ease-out 600ms forwards;
+}
+
+/* 3. Destello luminoso diagonal final sobre la V ya formada */
+.v-anim-sheen {
+  opacity: 0;
+  transform: translateX(0) skewX(-24deg);
+  animation: v-shimmer-sweep 580ms cubic-bezier(0.22, 1, 0.36, 1) 960ms forwards;
+}
+
+@keyframes v-vertex-bloom {
+  0% { opacity: 0; transform: scale(0.15); }
+  45% { opacity: 0.85; transform: scale(1.1); }
+  100% { opacity: 0; transform: scale(2.4); }
+}
+
+@keyframes v-glow-bloom {
+  0% { opacity: 0; transform: scale(0.6); }
+  55% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0.85; transform: scale(1.04); }
+}
+
+@keyframes v-draw-stroke {
+  0% { stroke-dashoffset: 100; }
+  100% { stroke-dashoffset: 0; }
+}
+
+@keyframes v-fade-in {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes v-shimmer-sweep {
+  0% { transform: translateX(0) skewX(-24deg); opacity: 0; }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateX(460px) skewX(-24deg); opacity: 0; }
+}
+
+@keyframes v-splash-settle {
+  0% { transform: scale(0.92); opacity: 0.9; }
+  72% { transform: scale(1.015); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
 @media print {
+  .v-splash {
+    display: none !important;
+  }
   @page {
     size: letter portrait;
     margin: 12mm;

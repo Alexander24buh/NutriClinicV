@@ -21,13 +21,34 @@ class ErrorBoundary extends React.Component {
     try {
       localStorage.removeItem('nutriclinica.v1');
     } catch (e) {
-      // ignore
+      console.warn('No se pudo limpiar la caché local:', e);
     }
     window.location.reload();
   };
 
   render() {
     if (this.state.hasError) {
+      let isDark = false;
+      try {
+        const savedTheme = localStorage.getItem('nutriclinica_theme');
+        isDark = savedTheme === 'dark' || (
+          savedTheme !== 'light' &&
+          Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches)
+        );
+      } catch {
+        isDark = false;
+      }
+      const fallbackBg = isDark ? '#0B1410' : '#F0FDF4';
+      const fallbackSurface = isDark ? '#122019' : '#FFFFFF';
+      const fallbackInk = isDark ? '#E8F3EC' : '#131E19';
+      const fallbackMuted = isDark ? '#9CB2A5' : '#3E4943';
+      const fallbackLine = isDark ? '#243A2F' : '#D9E6DD';
+      const fallbackBrand = isDark ? '#34D399' : '#15803D';
+      const fallbackBrandInk = isDark ? '#042F1A' : '#FFFFFF';
+      const fallbackCritBg = isDark ? '#3B151B' : '#FFF1F2';
+      const fallbackCrit = isDark ? '#FDA4AF' : '#BA1A1A';
+      const fallbackCodeBg = isDark ? '#16261E' : '#F6FFF2';
+
       return (
         <div style={{
           minHeight: '100vh',
@@ -35,48 +56,52 @@ class ErrorBoundary extends React.Component {
           alignItems: 'center',
           justifyContent: 'center',
           padding: '1.5rem',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          background: '#f8fafc',
-          color: '#0f172a'
+          fontFamily: "'Commissioner', system-ui, -apple-system, sans-serif",
+          background: `var(--bg, ${fallbackBg})`,
+          color: `var(--ink, ${fallbackInk})`
         }}>
           <div style={{
             maxWidth: '32rem',
             width: '100%',
-            background: '#ffffff',
+            background: `var(--surface, ${fallbackSurface})`,
             padding: '2rem',
-            borderRadius: '0.75rem',
-            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-            border: '1px solid #e2e8f0',
+            borderRadius: '1rem',
+            boxShadow: isDark ? '0 10px 25px -5px rgba(0, 0, 0, 0.45)' : '0 10px 25px -5px rgba(19, 30, 25, 0.08)',
+            border: `1px solid var(--line, ${fallbackLine})`,
             textAlign: 'center'
           }}>
             <div style={{
               width: '3.5rem',
               height: '3.5rem',
               borderRadius: '50%',
-              background: '#fee2e2',
-              color: '#dc2626',
+              background: `var(--crit-soft, ${fallbackCritBg})`,
+              color: `var(--crit, ${fallbackCrit})`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              margin: '0 auto 1rem',
-              fontSize: '1.5rem'
-            }}>
-              ⚠️
+              margin: '0 auto 1rem'
+            }} aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+              </svg>
             </div>
-            <h1 style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '0.5rem', color: '#0f172a' }}>
-              NutriClínica encontró una dificultad al cargar
+            <h1 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem', color: `var(--ink, ${fallbackInk})` }}>
+              V encontró una dificultad al cargar
             </h1>
-            <p style={{ fontSize: '0.875rem', color: '#64748b', marginBottom: '1.25rem', lineHeight: '1.5' }}>
+            <p style={{ fontSize: '0.875rem', color: `var(--muted, ${fallbackMuted})`, marginBottom: '1.25rem', lineHeight: '1.5' }}>
               Se ha prevenido la pantalla en blanco. Puedes intentar recargar la aplicación o restaurar los datos iniciales de forma segura.
             </p>
             {this.state.error && (
               <pre style={{
                 textAlign: 'left',
-                background: '#f1f5f9',
+                background: `var(--sunken, ${fallbackCodeBg})`,
+                border: `1px solid var(--line, ${fallbackLine})`,
                 padding: '0.75rem',
-                borderRadius: '0.5rem',
+                borderRadius: '0.75rem',
                 fontSize: '0.75rem',
-                color: '#dc2626',
+                color: `var(--crit, ${fallbackCrit})`,
                 overflowX: 'auto',
                 marginBottom: '1.25rem',
                 maxHeight: '7rem'
@@ -84,16 +109,18 @@ class ErrorBoundary extends React.Component {
                 {String(this.state.error.message || this.state.error)}
               </pre>
             )}
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center' }}>
               <button
+                type="button"
                 onClick={() => window.location.reload()}
                 style={{
-                  padding: '0.5rem 1rem',
-                  borderRadius: '0.375rem',
-                  background: '#0b6277',
-                  color: '#ffffff',
+                  minHeight: '44px',
+                  padding: '0.625rem 1.125rem',
+                  borderRadius: '0.75rem',
+                  background: `var(--brand, ${fallbackBrand})`,
+                  color: `var(--brand-ink, ${fallbackBrandInk})`,
                   border: 'none',
-                  fontWeight: '500',
+                  fontWeight: 600,
                   cursor: 'pointer',
                   fontSize: '0.875rem'
                 }}
@@ -101,14 +128,16 @@ class ErrorBoundary extends React.Component {
                 Recargar página
               </button>
               <button
+                type="button"
                 onClick={this.handleReset}
                 style={{
-                  padding: '0.5rem 1rem',
-                  borderRadius: '0.375rem',
-                  background: '#f8fafc',
-                  color: '#475569',
-                  border: '1px solid #cbd5e1',
-                  fontWeight: '500',
+                  minHeight: '44px',
+                  padding: '0.625rem 1.125rem',
+                  borderRadius: '0.75rem',
+                  background: `var(--sunken, ${fallbackCodeBg})`,
+                  color: `var(--muted, ${fallbackMuted})`,
+                  border: `1px solid var(--line, ${fallbackLine})`,
+                  fontWeight: 500,
                   cursor: 'pointer',
                   fontSize: '0.875rem'
                 }}
