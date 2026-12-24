@@ -38,16 +38,16 @@ class ErrorBoundary extends React.Component {
       } catch {
         isDark = false;
       }
-      const fallbackBg = isDark ? '#0B1410' : '#F0FDF4';
-      const fallbackSurface = isDark ? '#122019' : '#FFFFFF';
-      const fallbackInk = isDark ? '#E8F3EC' : '#131E19';
-      const fallbackMuted = isDark ? '#9CB2A5' : '#3E4943';
-      const fallbackLine = isDark ? '#243A2F' : '#D9E6DD';
-      const fallbackBrand = isDark ? '#34D399' : '#15803D';
-      const fallbackBrandInk = isDark ? '#042F1A' : '#FFFFFF';
-      const fallbackCritBg = isDark ? '#3B151B' : '#FFF1F2';
-      const fallbackCrit = isDark ? '#FDA4AF' : '#BA1A1A';
-      const fallbackCodeBg = isDark ? '#16261E' : '#F6FFF2';
+      const fallbackBg = isDark ? '#0F1A14' : '#F0FDF4';
+      const fallbackSurface = isDark ? '#15231B' : '#FFFFFF';
+      const fallbackInk = isDark ? '#E6F2EB' : '#131E19';
+      const fallbackMuted = isDark ? '#A8C2B3' : '#3E4943';
+      const fallbackLine = isDark ? '#2B4235' : '#D9E6DD';
+      const fallbackBrand = isDark ? '#4CD47D' : '#15803D';
+      const fallbackBrandInk = isDark ? '#052E16' : '#FFFFFF';
+      const fallbackCritBg = isDark ? '#451A1A' : '#FFF1F2';
+      const fallbackCrit = isDark ? '#F87171' : '#BA1A1A';
+      const fallbackCodeBg = isDark ? '#1B2C22' : '#F6FFF2';
 
       return (
         <div style={{

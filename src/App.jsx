@@ -4940,7 +4940,7 @@ export default function App() {
     }
     const meta = document.getElementById('theme-color-meta');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0B1410' : '#F0FDF4');
+      meta.setAttribute('content', theme === 'dark' ? '#0F1A14' : '#F0FDF4');
     }
   }, [theme]);
 

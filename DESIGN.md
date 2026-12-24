@@ -34,6 +34,29 @@ La paleta parte de tres colores base de marca: **Blanco** (`#FFFFFF`) como super
 | `warning` | `#B45309` | Ámbar clínico para alertas de precaución (en píldoras suaves `bg-amber-50 text-amber-800 border-amber-200`) |
 | `error` / `error-container` | `#BA1A1A` / `#FFDAD6` | Coral/rojo suave para alertas clínicas críticas (`bg-rose-50 text-rose-800 border-rose-200` / `#410002`) |
 
+### Modo Oscuro — Oscuro Botánico (Stitch `node_588508800205632623`)
+
+Implementado en `:root[data-theme="dark"]` y `@media (prefers-color-scheme: dark)` (`src/index.css`), con interruptor claro/oscuro persistido en `localStorage` (`nutriclinica_theme`).
+
+| Token | Hex | Uso clínico / UI |
+| :--- | :--- | :--- |
+| `bg` / `surface-dim` / `surface-container` | `#0F1A14` | Fondo principal botánico oscuro y cabeceras de tabla |
+| `surface` | `#15231B` | Tarjetas modulares, barra lateral y paneles elevados |
+| `sunken` / `surface-container-low` | `#1B2C22` | Filas alternas suaves (*zebra striping*) y contenedores internos |
+| `surface-high` / `surface-container-high` | `#22362B` | Superficies destacadas y pie de tabla |
+| `ink` / `on-surface` | `#E6F2EB` | Texto principal |
+| `muted` / `on-surface-variant` | `#A8C2B3` | Texto secundario, etiquetas y subtítulos |
+| `line` / `outline-variant` | `#2B4235` | Bordes sutiles y divisores |
+| `outline` | `#6B8A78` | Contornos interactivos |
+| `brand` / `primary` / `success` | `#4CD47D` | Botones primarios, indicadores activos y adecuación normal |
+| `brand-ink` / `on-primary` | `#052E16` | Texto e íconos sobre `brand` |
+| `brand-soft` / `primary-container` | `#163824` | Ítems activos de navegación, botones secundarios y píldoras óptimas |
+| `brand-dark` / `on-primary-container` | `#B8F5CC` | Texto de alto contraste sobre `brand-soft` |
+| `ok-border` | `#2E5E42` | Borde sutil para píldoras óptimas (`bg-ok-soft`) |
+| `warning` / `warn-soft` / `warn-border` | `#FBBF24` / `#33250B` / `#593E11` | Ámbar clínico para alertas de precaución |
+| `crit` / `crit-soft` / `crit-border` | `#F87171` / `#451A1A` / `#7F1D1D` | Alertas clínicas críticas |
+| `low` / `low-soft` / `low-border` | `#93C5FD` / `#142544` / `#1E3A6D` | Indicadores informativos / déficit bajo |
+
 ---
 
 ## 3. Tipografía
