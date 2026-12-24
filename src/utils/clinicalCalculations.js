@@ -127,7 +127,8 @@ export function calculateHeymsfieldAMBc(cbCm, pctMm, sexo) {
   if (cbCm == null || pctMm == null) return { cmb: null, amb: null, ambc: null };
   const pctCm = pctMm / 10;
   const cmb = cbCm - (Math.PI * pctCm);
-  const amb = (cmb * cmb) / (4 * Math.PI);
+  const safeCmb = Math.max(0, cmb);
+  const amb = (safeCmb * safeCmb) / (4 * Math.PI);
   let ambc = null;
   if (sexo === 'M') {
     ambc = Math.max(0, amb - 10);

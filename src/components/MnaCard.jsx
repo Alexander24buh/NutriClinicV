@@ -12,6 +12,7 @@ import {
   MNA_DEFAULT_STATE,
   suggestMnaFromPatientData
 } from '../utils/clinicalCalculations.js';
+import { FxBtn, FxLine } from './FormulaTrace.jsx';
 
 const SCREEN_QUESTIONS = [
   {
@@ -428,7 +429,7 @@ export default function MnaCard({ p, c, set }) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setField(item.k, active ? null : opt.v)}
-                className={`btn btn-sm text-xs min-h-[42px] px-3 flex-1 min-w-28 justify-between gap-1.5 text-left ${
+                className={`btn btn-sm text-xs min-h-[44px] sm:min-h-[42px] px-3 flex-1 min-w-28 justify-between gap-1.5 text-left ${
                   active ? 'btn-primary shadow-sm' : ''
                 }`}
               >
@@ -476,6 +477,7 @@ export default function MnaCard({ p, c, set }) {
             {isOlderAdult && (
               <span className="pill ok num tabular-nums">Indicado (≥ 65 años · {Math.floor(effectiveAgeYears)} a)</span>
             )}
+            <FxBtn id="mna" variant="chip" label="Reglas y origen" />
           </div>
           <p className="text-xs text-muted leading-relaxed">
             Tamizaje MNA-SF (0–14 pts) y Evaluación Completa MNA (0–30 pts) — estándar Nestlé Nutrition Institute / ESPEN para adultos mayores (≥ 65 años).
@@ -486,7 +488,7 @@ export default function MnaCard({ p, c, set }) {
           {expandedCard && canAutoFill && (
             <button
               type="button"
-              className="btn btn-sm btn-secondary text-xs min-h-[42px]"
+              className="btn btn-sm btn-secondary text-xs min-h-[44px] sm:min-h-[42px]"
               onClick={handleAutoFill}
               title="Sugerir ítems objetivos desde IMC/peso seco, pérdida de peso, ingesta, fármacos y CB"
             >
@@ -498,7 +500,7 @@ export default function MnaCard({ p, c, set }) {
           {isUnder65 && (
             <button
               type="button"
-              className="btn btn-sm text-xs min-h-[42px]"
+              className="btn btn-sm text-xs min-h-[44px] sm:min-h-[42px]"
               onClick={() => setExpandedCard(v => !v)}
               aria-expanded={expandedCard}
             >
@@ -510,7 +512,7 @@ export default function MnaCard({ p, c, set }) {
           {hasAnyAnswer && !confirmReset && (
             <button
               type="button"
-              className="btn btn-sm btn-danger text-xs min-h-[42px]"
+              className="btn btn-sm btn-danger text-xs min-h-[44px] sm:min-h-[42px]"
               onClick={() => setConfirmReset(true)}
               aria-label="Reiniciar cuestionario MNA"
             >
@@ -523,14 +525,14 @@ export default function MnaCard({ p, c, set }) {
             <div className="flex items-center gap-2" role="group" aria-label="Confirmar reinicio MNA">
               <button
                 type="button"
-                className="btn btn-sm btn-danger text-xs min-h-[42px] font-semibold"
+                className="btn btn-sm btn-danger text-xs min-h-[44px] sm:min-h-[42px] font-semibold"
                 onClick={handleResetConfirmed}
               >
                 ¿Confirmar limpieza?
               </button>
               <button
                 type="button"
-                className="btn btn-sm text-xs min-h-[42px]"
+                className="btn btn-sm text-xs min-h-[44px] sm:min-h-[42px]"
                 onClick={() => setConfirmReset(false)}
               >
                 Cancelar
@@ -609,7 +611,7 @@ export default function MnaCard({ p, c, set }) {
                       type="button"
                       aria-pressed={fMode !== 'cp'}
                       onClick={() => handleChangeFMode('imc')}
-                      className={`btn btn-sm text-xs min-h-[42px] justify-center ${
+                      className={`btn btn-sm text-xs min-h-[44px] sm:min-h-[42px] justify-center ${
                         fMode !== 'cp' ? 'btn-primary shadow-sm' : 'border-transparent bg-surface text-muted'
                       }`}
                     >
@@ -619,7 +621,7 @@ export default function MnaCard({ p, c, set }) {
                       type="button"
                       aria-pressed={fMode === 'cp'}
                       onClick={() => handleChangeFMode('cp')}
-                      className={`btn btn-sm text-xs min-h-[42px] justify-center ${
+                      className={`btn btn-sm text-xs min-h-[44px] sm:min-h-[42px] justify-center ${
                         fMode === 'cp' ? 'btn-primary shadow-sm' : 'border-transparent bg-surface text-muted'
                       }`}
                     >
@@ -650,7 +652,7 @@ export default function MnaCard({ p, c, set }) {
                         type="button"
                         aria-pressed={active}
                         onClick={() => setField('f', active ? null : opt.v)}
-                        className={`btn btn-sm text-xs min-h-[42px] px-3 flex-1 min-w-28 justify-between gap-1.5 text-left ${
+                        className={`btn btn-sm text-xs min-h-[44px] sm:min-h-[42px] px-3 flex-1 min-w-28 justify-between gap-1.5 text-left ${
                           active ? 'btn-primary shadow-sm' : ''
                         }`}
                       >
@@ -695,7 +697,7 @@ export default function MnaCard({ p, c, set }) {
                 )}
                 <button
                   type="button"
-                  className="btn btn-sm text-xs min-h-[42px]"
+                  className="btn btn-sm text-xs min-h-[44px] sm:min-h-[42px]"
                   onClick={() => setShowFullAssessment(v => !v)}
                   aria-expanded={showFullAssessment}
                 >
@@ -757,7 +759,7 @@ export default function MnaCard({ p, c, set }) {
                               type="button"
                               aria-pressed={val === true}
                               onClick={() => setField(mk.k, val === true ? null : true)}
-                              className={`btn btn-sm text-xs min-h-[42px] min-w-12 justify-center px-3 ${
+                              className={`btn btn-sm text-xs min-h-[44px] sm:min-h-[42px] min-w-12 justify-center px-3 ${
                                 val === true ? 'btn-primary shadow-sm' : ''
                               }`}
                             >
@@ -767,7 +769,7 @@ export default function MnaCard({ p, c, set }) {
                               type="button"
                               aria-pressed={val === false}
                               onClick={() => setField(mk.k, val === false ? null : false)}
-                              className={`btn btn-sm text-xs min-h-[42px] min-w-12 justify-center px-3 ${
+                              className={`btn btn-sm text-xs min-h-[44px] sm:min-h-[42px] min-w-12 justify-center px-3 ${
                                 val === false ? 'btn-primary shadow-sm' : ''
                               }`}
                             >
@@ -814,6 +816,7 @@ export default function MnaCard({ p, c, set }) {
             {res.action && (
               <p className="text-xs sm:text-sm text-ink leading-relaxed">{res.action}</p>
             )}
+            <FxLine id="mna" />
           </div>
         </div>
       )}

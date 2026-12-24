@@ -72,10 +72,10 @@ export default function StickyPatientSummary({ p, c }) {
       role="region"
       aria-label="Resumen clínico fijo del paciente activo"
     >
-      <div className="w-full mx-auto max-w-screen-2xl px-3 sm:px-6 py-1 sm:py-2 transition-all duration-200">
-        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-1.5 sm:gap-2 xl:gap-4">
+      <div className="w-full mx-auto max-w-screen-2xl px-3 sm:px-6 py-1 sm:py-1.5 transition-all duration-200">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 sm:gap-2 lg:gap-4">
           {/* Identidad clínica del paciente activo: visible en TODOS los dispositivos; plegable en móvil (<640px) */}
-          <div className="flex items-center justify-between gap-2 min-w-0 xl:max-w-xs shrink-0 sm:pb-1.5 xl:pb-0 sm:border-b sm:border-line/60 xl:border-b-0">
+          <div className="flex items-center justify-between gap-2 min-w-0 lg:max-w-[260px] xl:max-w-xs shrink-0 sm:pb-1.5 lg:pb-0 sm:border-b sm:border-line/60 lg:border-b-0">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <span className="text-xs sm:text-sm font-semibold text-ink truncate">
@@ -115,7 +115,7 @@ export default function StickyPatientSummary({ p, c }) {
           {/* 4 Indicadores Clínicos Clave en tiempo real */}
           <div
             id="sticky-kpi-grid"
-            className={`${mobileExpanded ? 'grid pb-1.5 pt-1 border-t border-line/60' : 'hidden'} sm:grid sm:pb-0 sm:pt-0 sm:border-t-0 grid-cols-2 md:grid-cols-4 gap-1.5 sm:gap-2.5 w-full xl:flex-1 xl:max-w-5xl min-w-0`}
+            className={`${mobileExpanded ? 'grid pb-1.5 pt-1 border-t border-line/60' : 'hidden'} sm:grid sm:pb-0 sm:pt-0 sm:border-t-0 grid-cols-2 md:grid-cols-4 gap-1.5 sm:gap-2.5 w-full lg:flex-1 lg:max-w-5xl min-w-0`}
           >
             {/* 1. Peso (Actual / Seco) */}
             <div className="flex items-center gap-2 rounded-xl bg-sunken/85 border border-line px-2.5 sm:px-3 py-1 sm:py-1.5 min-w-0">

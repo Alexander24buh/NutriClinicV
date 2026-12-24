@@ -18,6 +18,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import VLogo from './VLogo.jsx';
+import { useFormulaInspector } from './FormulaTrace.jsx';
 
 const MODULE_ICONS = {
   paciente: User,
@@ -65,6 +66,7 @@ export default function AppDrawer({
   accountEmail
 }) {
   const [search, setSearch] = useState('');
+  const formulaCtx = useFormulaInspector();
   const drawerRef = useRef(null);
   const closeBtnRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -124,7 +126,11 @@ export default function AppDrawer({
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
       if (shouldRestoreFocusRef.current && triggerEl && typeof triggerEl.focus === 'function') {
-        triggerEl.focus();
+        window.requestAnimationFrame(() => {
+          if (triggerEl.isConnected && !triggerEl.closest('[inert]')) {
+            triggerEl.focus();
+          }
+        });
       }
     };
   }, [isOpen, onClose, triggerRef]);
@@ -298,6 +304,25 @@ export default function AppDrawer({
               );
             })}
           </nav>
+
+          {/* Acceso compacto al catálogo global de fórmulas transparentes (fx) */}
+          {formulaCtx && (
+            <button
+              type="button"
+              onClick={() => {
+                shouldRestoreFocusRef.current = false;
+                onClose();
+                formulaCtx.openCatalog('all', triggerRef?.current || null);
+              }}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-ok-border bg-brand-soft/75 hover:bg-brand-soft text-brand-dark text-xs font-semibold flex items-center justify-between gap-2 transition-colors touch-manipulation"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="font-mono font-bold text-[11px] px-1.5 py-0.5 rounded bg-surface border border-ok-border text-brand-dark shrink-0">fx</span>
+                <span className="truncate">Fórmulas, origen y pasos</span>
+              </span>
+              <span className="font-mono tabular-nums text-[11px] text-brand-dark shrink-0">{formulaCtx.totalCount}</span>
+            </button>
+          )}
 
           {/* 2. Pacientes */}
           <section className="pt-4 border-t border-line grid gap-3" aria-label="Lista de pacientes">

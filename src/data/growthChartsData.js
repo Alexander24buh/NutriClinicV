@@ -35,7 +35,7 @@ export function getPatientEffectiveAge(edadYears, edadMonths) {
 
   const isUnder2 = totalMonths <= 24;
   const is2to5 = totalMonths > 24 && totalMonths < 60;
-  const is5to19 = totalMonths >= 60 && totalYears <= 19;
+  const is5to19 = totalMonths >= 60 && totalYears < 19;
   const isAdult = totalYears >= 19;
 
   let group = 'g1';
@@ -461,7 +461,7 @@ export const WHO_2_5_YEARS = {
       { y: 3.5, sd3neg: 89.4, sd2neg: 91.2, m0: 99.0, sd2pos: 106.8 },
       { y: 4, sd3neg: 92.5, sd2neg: 94.1, m0: 102.7, sd2pos: 111.3 },
       { y: 4.5, sd3neg: 95.4, sd2neg: 97.1, m0: 106.2, sd2pos: 115.2 },
-      { y: 5, sd3neg: 98.4, sd2neg: 99.9, m0: 109.4, sd2pos: 118.9 },
+      { y: 5, sd3neg: 95.2, sd2neg: 99.9, m0: 109.4, sd2pos: 118.9 },
     ]
   },
   M: { // Niños 2 a 5 años
@@ -493,7 +493,7 @@ export const WHO_2_5_YEARS = {
       { y: 3.5, sd3neg: 91.2, sd2neg: 93.0, m0: 99.9, sd2pos: 107.5 },
       { y: 4, sd3neg: 94.2, sd2neg: 96.0, m0: 103.3, sd2pos: 111.7 },
       { y: 4.5, sd3neg: 97.0, sd2neg: 98.9, m0: 106.7, sd2pos: 115.5 },
-      { y: 5, sd3neg: 99.9, sd2neg: 100.7, m0: 110.0, sd2pos: 119.2 },
+      { y: 5, sd3neg: 96.1, sd2neg: 100.7, m0: 110.0, sd2pos: 119.2 },
     ]
   }
 };
@@ -512,7 +512,7 @@ export const WHO_5_19_YEARS = {
       { y: 19, sd3neg: 14.7, sd2neg: 16.3, m0: 21.2, sd1pos: 25.0, sd2pos: 29.7, sd3pos: 35.5 },
     ],
     heightForAge: [
-      { y: 5, sd3neg: 98.4, sd2neg: 100.7, m0: 109.4, sd2pos: 118.9, sd3pos: 123.6 },
+      { y: 5, sd3neg: 95.2, sd2neg: 99.9, m0: 109.4, sd2pos: 118.9, sd3pos: 123.6 },
       { y: 7, sd3neg: 109.8, sd2neg: 112.2, m0: 121.7, sd2pos: 131.9, sd3pos: 136.9 },
       { y: 9, sd3neg: 119.9, sd2neg: 122.5, m0: 132.8, sd2pos: 144.1, sd3pos: 149.7 },
       { y: 11, sd3neg: 129.5, sd2neg: 132.5, m0: 144.0, sd2pos: 156.4, sd3pos: 162.7 },
@@ -534,7 +534,7 @@ export const WHO_5_19_YEARS = {
       { y: 19, sd3neg: 16.0, sd2neg: 17.6, m0: 22.2, sd1pos: 25.4, sd2pos: 29.7, sd3pos: 35.3 },
     ],
     heightForAge: [
-      { y: 5, sd3neg: 99.9, sd2neg: 100.7, m0: 110.0, sd2pos: 119.2, sd3pos: 123.9 },
+      { y: 5, sd3neg: 96.1, sd2neg: 100.7, m0: 110.0, sd2pos: 119.2, sd3pos: 123.9 },
       { y: 7, sd3neg: 111.0, sd2neg: 113.4, m0: 121.7, sd2pos: 132.5, sd3pos: 137.4 },
       { y: 9, sd3neg: 120.5, sd2neg: 123.1, m0: 133.3, sd2pos: 144.1, sd3pos: 149.3 },
       { y: 11, sd3neg: 129.2, sd2neg: 132.3, m0: 143.5, sd2pos: 155.6, sd3pos: 161.4 },
@@ -925,7 +925,7 @@ export function evaluateCatalogChart(chartId, { ageYears, ageMonths, sex = 'M', 
       if (ptX != null && ptY != null) {
         interp = interpolateCurve(rawData, 'y', ptX);
         if (interp) {
-          interpCutText = `Mediana: ${interp.m0.toFixed(1)} cm · [-2DE: ${interp.sd2neg.toFixed(1)} | Mediana: ${interp.m0.toFixed(1)}]`;
+          interpCutText = `Mediana: ${interp.m0.toFixed(1)} cm · [-2DE: ${interp.sd2neg.toFixed(1)} | +3DE: ${(interp.sd3pos ?? interp.sd2pos).toFixed(1)}]`;
           if (ptY < interp.sd3neg) { diagnosis = 'Retardo Severo en Talla (RS)'; level = 'crit'; }
           else if (ptY < interp.sd2neg) { diagnosis = 'Retardo en Talla (R)'; level = 'warn'; }
           else if (ptY > (interp.sd3pos || interp.sd2pos)) { diagnosis = 'Talla Alta (A)'; level = 'ok'; }

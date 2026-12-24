@@ -22,6 +22,8 @@ import {
   signOutUser
 } from '../lib/supabase.js';
 import RissDietCard from './RissDietCard.jsx';
+import { buildExchangePlanDerivations } from '../utils/formulaDerivations.js';
+import { FxBtn, FxLine } from './FormulaTrace.jsx';
 
 const num = v => {
   if (v === null || v === undefined || v === '') return null;
@@ -69,6 +71,7 @@ function splitExchanges(total, weights, allowHalf = false) {
 export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
   const [variantIdx, setVariantIdx] = useState(0);
   const [mobileMealIdx, setMobileMealIdx] = useState(0);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [distViewMode, setDistViewMode] = useState(() => {
     try {
       const saved = localStorage.getItem('nutriclinica_dist_view_mode');
@@ -273,20 +276,20 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           : [],
       };
       const normalizedComputed = {
-        vct: c?.get || c?.vct || 2000,
-        choG: c?.cG || c?.choG || 250,
-        chonG: c?.pG || c?.chonG || 75,
-        coohG: c?.lG || c?.coohG || 55,
+        vct: c?.vct || c?.get || 2000,
+        choG: c?.macros?.c?.g ?? c?.cG ?? c?.choG ?? 250,
+        chonG: c?.macros?.p?.g ?? c?.pG ?? c?.chonG ?? 75,
+        coohG: c?.macros?.l?.g ?? c?.lG ?? c?.coohG ?? 55,
       };
       const normalizedExchanges = {
-        almidones: sumGroup('cer'),
-        leguminosas: sumGroup('leg'),
-        carnes: sumGroup('car'),
-        vegetales: sumGroup('ver'),
-        frutas: sumGroup('fru'),
-        lacteos: sumGroup('lac'),
-        grasas: sumGroup('gra'),
-        azucares: sumGroup('azu'),
+        almidones: sumGroup('almidones'),
+        incaparina: sumGroup('incaparina'),
+        carnes: sumGroup('prot_magra') + sumGroup('prot_sm') + sumGroup('prot_grasa'),
+        vegetales: sumGroup('veg_sa'),
+        frutas: sumGroup('frutas'),
+        lacteos: sumGroup('leche_dc') + sumGroup('leche_sd') + sumGroup('leche_entera'),
+        grasas: sumGroup('grasas'),
+        azucares: sumGroup('otros_cho'),
       };
 
       const requestBody = JSON.stringify({
@@ -722,6 +725,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
     return null;
   }, [adequacyDiagnostic, isAnyMacroOutOfRange, vctMeta, choMetaG, chonMetaG, coohMetaG, rissData]);
 
+  const exchangeFxMap = useMemo(
+    () => buildExchangePlanDerivations({ p, c, excelCalc, distCalc, snackConfig, m }),
+    [p, c, excelCalc, distCalc, snackConfig, m]
+  );
+
   // Acción: Recalcular y cuadrar estrictamente al rango de adecuación (95% - 105%)
   const handleRecalculateAndBalanceAdequacy = () => {
     if (!vctMeta) return;
@@ -1006,18 +1014,20 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
       <section className="card p-5 sm:p-6 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Calculator className="w-5 h-5 text-brand shrink-0" />
               <h2 className="h2 mb-0">1. Cálculo de Intercambios de Alimentos (Modelo Clínico)</h2>
+              <FxBtn id="ex_overview" item={exchangeFxMap.ex_overview} variant="chip" label="Proceso completo" />
+              <FxBtn id="ex_autosolver" item={exchangeFxMap.ex_autosolver} variant="chip" label="Algoritmo" />
             </div>
             <p className="hint mt-1">
               Basado en las <strong>Listas de Intercambio para la Diabetes</strong> (CHO, CHON, Grasas y Kcal) y cuadre progresivo por pasos.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className="btn btn-primary min-h-[42px] shadow-sm flex items-center gap-1.5"
+              className="btn btn-primary min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] shadow-sm flex items-center gap-1.5"
               disabled={!m}
               onClick={handleRecalculateAndBalanceAdequacy}
               title="Ajusta automáticamente las porciones para que CHO, Proteína, Lípidos y Kcal se ubiquen estrictamente dentro del rango del 95% al 105%"
@@ -1026,16 +1036,39 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             </button>
             <button
               type="button"
-              className="btn btn-secondary btn-sm min-h-[42px]"
+              className="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px]"
               disabled={!m}
               onClick={handleAutoCalculateExchanges}
               title="Cuadre secuencial paso a paso"
             >
               Cuadre secuencial
             </button>
-            <button type="button" className="btn btn-sm min-h-[42px]" onClick={handleClearAll}>
-              Limpiar
-            </button>
+            {!confirmClearAll ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger min-h-[44px] sm:min-h-[44px] sm:min-h-[42px]"
+                onClick={() => setConfirmClearAll(true)}
+              >
+                Limpiar
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5" role="group" aria-label="Confirmar limpieza de intercambios">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] font-semibold"
+                  onClick={() => { setConfirmClearAll(false); handleClearAll(); }}
+                >
+                  ¿Confirmar?
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px]"
+                  onClick={() => setConfirmClearAll(false)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1060,7 +1093,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 {!dynamicConflictDiagnosis.success && (
                   <button
                     type="button"
-                    className="btn btn-sm btn-primary min-h-[42px] text-xs"
+                    className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[42px] text-xs"
                     onClick={handleRecalculateAndBalanceAdequacy}
                   >
                     Forzar recálculo
@@ -1068,7 +1101,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 )}
                 <button
                   type="button"
-                  className="btn btn-sm min-h-[42px] text-xs"
+                  className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs"
                   onClick={() => setShowConflictExplainer(!showConflictExplainer)}
                 >
                   {showConflictExplainer ? 'Ocultar explicación clínica' : 'Ver explicación clínica'}
@@ -1101,12 +1134,19 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         )}
 
         {/* Resumen de Metas de Macronutrientes (Tabla derecha superior del Excel) */}
-        <div className="grid gap-5 lg:grid-cols-12 mb-6 items-start">
-          <div className="p-4 rounded-xl border border-line bg-sunken lg:col-span-7 xl:col-span-8 min-w-0">
-            <div className="eyebrow mb-3">Fórmula de Cuadre Progresivo (Pasos 1 → 4)</div>
+        <div className="grid gap-5 grid-cols-1 xl:grid-cols-12 mb-6 items-start">
+          <div className="p-4 rounded-xl border border-line bg-sunken xl:col-span-8 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="eyebrow mb-0">Fórmula de Cuadre Progresivo (Pasos 1 → 4)</div>
+              <FxBtn id="ex_step1" item={exchangeFxMap.ex_step1} variant="chip" label="Ver Paso 1" />
+            </div>
+            <FxLine id="ex_overview" item={exchangeFxMap.ex_overview} className="mb-3" />
             <div className="grid gap-3 grid-cols-1 sm:grid-cols-3 text-xs">
               <div className="p-3.5 rounded-xl bg-surface border border-line">
-                <div className="text-muted font-medium">1. Cuadre de Almidones (CHO)</div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="text-muted font-medium">1. Cuadre de Almidones (CHO)</div>
+                  <FxBtn id="ex_step2" item={exchangeFxMap.ex_step2} />
+                </div>
                 <div className="num tabular-nums text-sm font-semibold text-ink mt-1">
                   CHO rest: {f1(excelCalc.choRestante)} g
                 </div>
@@ -1124,7 +1164,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
 
               <div className="p-3.5 rounded-xl bg-surface border border-line">
-                <div className="text-muted font-medium">2. Cuadre de Proteínas (CHON)</div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="text-muted font-medium">2. Cuadre de Proteínas (CHON)</div>
+                  <FxBtn id="ex_step3" item={exchangeFxMap.ex_step3} />
+                </div>
                 <div className="num tabular-nums text-sm font-semibold text-ink mt-1">
                   CHON rest: {f1(excelCalc.chonRestante)} g
                 </div>
@@ -1142,7 +1185,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
 
               <div className="p-3.5 rounded-xl bg-surface border border-line">
-                <div className="text-muted font-medium">3. Cuadre de Grasas (COOH)</div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="text-muted font-medium">3. Cuadre de Grasas (COOH)</div>
+                  <FxBtn id="ex_step4" item={exchangeFxMap.ex_step4} />
+                </div>
                 <div className="num tabular-nums text-sm font-semibold text-ink mt-1">
                   COOH rest: {f1(excelCalc.coohRestante)} g
                 </div>
@@ -1161,46 +1207,69 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             </div>
           </div>
 
-          {/* Cuadro de Macronutrientes Meta */}
-          <div className="table-responsive lg:col-span-5 xl:col-span-4 min-w-0">
-            <table className="tbl text-xs w-full">
-              <thead>
-                <tr>
-                  <th>Macronutrientes (Meta)</th>
-                  <th className="r">%</th>
-                  <th className="r">Kcal</th>
-                  <th className="r">gr</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td className="font-medium text-ink">CHO (Carbohidratos)</td>
-                  <td className="r num tabular-nums">{m ? f0(choMetaPct) + '%' : '—'}</td>
-                  <td className="r num tabular-nums">{m ? f0(choMetaKcal) : '—'}</td>
-                  <td className="r num tabular-nums font-semibold">{m ? f2(choMetaG) : '—'}</td>
-                </tr>
-                <tr>
-                  <td className="font-medium text-ink">CHON (Proteínas)</td>
-                  <td className="r num tabular-nums">{m ? f0(chonMetaPct) + '%' : '—'}</td>
-                  <td className="r num tabular-nums">{m ? f0(chonMetaKcal) : '—'}</td>
-                  <td className="r num tabular-nums font-semibold">{m ? f2(chonMetaG) : '—'}</td>
-                </tr>
-                <tr>
-                  <td className="font-medium text-ink">COOH (Grasas)</td>
-                  <td className="r num tabular-nums">{m ? f0(coohMetaPct) + '%' : '—'}</td>
-                  <td className="r num tabular-nums">{m ? f0(coohMetaKcal) : '—'}</td>
-                  <td className="r num tabular-nums font-semibold">{m ? f2(coohMetaG) : '—'}</td>
-                </tr>
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td>Total Meta</td>
-                  <td className="r num tabular-nums">{m ? f0(m.totalPct) + '%' : '—'}</td>
-                  <td className="r num tabular-nums">{vctMeta ? f0(vctMeta) : '—'}</td>
-                  <td className="r num tabular-nums">{m ? f1(choMetaG + chonMetaG + coohMetaG) : '—'}</td>
-                </tr>
-              </tfoot>
-            </table>
+          {/* Cuadro de Macronutrientes Meta (Tarjetas móvil + Tabla tablet/PC) */}
+          <div className="xl:col-span-4 min-w-0">
+            <div className="sm:hidden grid gap-2 text-xs">
+              <div className="eyebrow">Macronutrientes (Meta)</div>
+              {[
+                { label: 'CHO (Carbohidratos)', pct: choMetaPct, kcal: choMetaKcal, g: choMetaG },
+                { label: 'CHON (Proteínas)', pct: chonMetaPct, kcal: chonMetaKcal, g: chonMetaG },
+                { label: 'COOH (Grasas)', pct: coohMetaPct, kcal: coohMetaKcal, g: coohMetaG }
+              ].map((row) => (
+                <div key={row.label} className="p-3 rounded-xl bg-surface border border-line flex items-center justify-between gap-2">
+                  <span className="font-medium text-ink min-w-0">{row.label}</span>
+                  <span className="num tabular-nums whitespace-nowrap shrink-0 text-right text-muted">
+                    {m ? `${f0(row.pct)}% · ${f0(row.kcal)} kcal · ` : ''}<strong className="text-ink">{m ? `${f1(row.g)} g` : '—'}</strong>
+                  </span>
+                </div>
+              ))}
+              <div className="p-3 rounded-xl bg-sunken border border-line flex items-center justify-between gap-2 font-semibold">
+                <span className="text-ink">Total Meta</span>
+                <span className="num tabular-nums whitespace-nowrap shrink-0 text-ink">
+                  {m ? `${f0(m.totalPct)}% · ${vctMeta ? f0(vctMeta) : '—'} kcal` : '—'}
+                </span>
+              </div>
+            </div>
+            <div className="hidden sm:block table-responsive">
+              <table className="tbl text-xs w-full">
+                <thead>
+                  <tr>
+                    <th>Macronutrientes (Meta)</th>
+                    <th className="r">%</th>
+                    <th className="r">Kcal</th>
+                    <th className="r">gr</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="font-medium text-ink">CHO (Carbohidratos)</td>
+                    <td className="r num tabular-nums">{m ? f0(choMetaPct) + '%' : '—'}</td>
+                    <td className="r num tabular-nums">{m ? f0(choMetaKcal) : '—'}</td>
+                    <td className="r num tabular-nums font-semibold">{m ? f2(choMetaG) : '—'}</td>
+                  </tr>
+                  <tr>
+                    <td className="font-medium text-ink">CHON (Proteínas)</td>
+                    <td className="r num tabular-nums">{m ? f0(chonMetaPct) + '%' : '—'}</td>
+                    <td className="r num tabular-nums">{m ? f0(chonMetaKcal) : '—'}</td>
+                    <td className="r num tabular-nums font-semibold">{m ? f2(chonMetaG) : '—'}</td>
+                  </tr>
+                  <tr>
+                    <td className="font-medium text-ink">COOH (Grasas)</td>
+                    <td className="r num tabular-nums">{m ? f0(coohMetaPct) + '%' : '—'}</td>
+                    <td className="r num tabular-nums">{m ? f0(coohMetaKcal) : '—'}</td>
+                    <td className="r num tabular-nums font-semibold">{m ? f2(coohMetaG) : '—'}</td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total Meta</td>
+                    <td className="r num tabular-nums">{m ? f0(m.totalPct) + '%' : '—'}</td>
+                    <td className="r num tabular-nums">{vctMeta ? f0(vctMeta) : '—'}</td>
+                    <td className="r num tabular-nums">{m ? f1(choMetaG + chonMetaG + coohMetaG) : '—'}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
           </div>
         </div>
 
@@ -1382,7 +1451,12 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 </td>
               </tr>
               <tr>
-                <td className="stick">Porcentaje de adecuación</td>
+                <td className="stick">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Porcentaje de adecuación</span>
+                    <FxBtn id="ex_adequacy" item={exchangeFxMap.ex_adequacy} />
+                  </span>
+                </td>
                 <td style={{ textAlign: 'center' }} className="text-xs text-muted">Meta: 100%</td>
                 <td className="r">{adequacyBadge(excelCalc.adecCho)}</td>
                 <td className="r">{adequacyBadge(excelCalc.adecChon)}</td>
@@ -1396,7 +1470,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 <td className="r text-xs text-muted num">95 – 105%</td>
                 <td className="r text-xs text-muted num">95 – 105%</td>
                 <td className="r text-xs text-muted num">95 – 105%</td>
-                <td className="r text-xs text-muted num">± 100 kcal</td>
+                <td className="r text-xs text-muted num">95 – 105% <span className="text-[10px]">(±100 en ~2,000)</span></td>
                 <td />
               </tr>
               {isAnyMacroOutOfRange && (
@@ -1409,7 +1483,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                       </span>
                       <button
                         type="button"
-                        className="btn btn-sm btn-primary min-h-[42px]"
+                        className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[42px]"
                         onClick={handleRecalculateAndBalanceAdequacy}
                       >
                         <Sparkles className="w-3.5 h-3.5" /> Cuadrar al 95–105%
@@ -1477,7 +1551,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
           {/* Resumen TOTAL GENERAL y Adecuación (95–105%) en móvil */}
           <div className="p-4 bg-brand-soft/60 border border-line rounded-2xl space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="eyebrow text-brand-dark">Total General del Plan</span>
+              <span className="eyebrow text-brand-dark inline-flex items-center gap-1.5">
+                <span>Total General del Plan</span>
+                <FxBtn id="ex_adequacy" item={exchangeFxMap.ex_adequacy} />
+              </span>
               <span className="num tabular-nums text-sm font-bold text-ink">
                 {f0(excelCalc.totalGeneral.kcal)} kcal ({f1(excelCalc.totalGeneral.nInt)} int.)
               </span>
@@ -1510,16 +1587,17 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
       <section className="card p-5 sm:p-6 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Utensils className="w-5 h-5 text-brand shrink-0" />
               <h2 className="h2 mb-0">2. Distribución por Tiempos de Comida y Calorías</h2>
+              <FxBtn id="ex_distribution" item={exchangeFxMap.ex_distribution} variant="chip" label="Pesos y reparto" />
             </div>
             <p className="hint mt-1">
               Distribuya los intercambios en los tiempos de comida activos verificando que la columna <strong>Por distribuir</strong> quede en 0 y el <strong>% de distribución</strong> cumpla la meta.
             </p>
           </div>
           <button
-            className="btn btn-primary btn-sm min-h-[42px]"
+            className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px]"
             onClick={handleDistributeCurrentTotals}
             disabled={excelCalc.totalGeneral.nInt === 0}
           >
@@ -1551,7 +1629,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               <button
                 key={k}
                 type="button"
-                className={`btn btn-sm min-h-[42px] text-xs ${snackConfig === k ? 'btn-primary font-semibold shadow-sm' : ''}`}
+                className={`btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs ${snackConfig === k ? 'btn-primary font-semibold shadow-sm' : ''}`}
                 onClick={() => handleSetSnackConfig(k)}
               >
                 {lbl}
@@ -1567,7 +1645,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             <div className="inline-flex rounded-xl border border-line bg-sunken p-1 gap-1">
               <button
                 type="button"
-                className={`min-h-[42px] px-3 py-1.5 text-xs rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
+                className={`min-h-[44px] sm:min-h-[42px] px-3 py-1.5 text-xs rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
                   distViewMode === 'matrix' ? 'bg-brand text-brand-ink shadow-sm' : 'text-muted hover:text-ink'
                 }`}
                 onClick={() => handleSetDistViewMode('matrix')}
@@ -1577,7 +1655,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </button>
               <button
                 type="button"
-                className={`min-h-[42px] px-3 py-1.5 text-xs rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
+                className={`min-h-[44px] sm:min-h-[42px] px-3 py-1.5 text-xs rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
                   distViewMode === 'cards' ? 'bg-brand text-brand-ink shadow-sm' : 'text-muted hover:text-ink'
                 }`}
                 onClick={() => handleSetDistViewMode('cards')}
@@ -1611,8 +1689,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 return (
                   <div
                     key={mt.k}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setMobileMealIdx(idx)}
-                    className={`p-3 rounded-xl border text-center cursor-pointer transition-colors ${
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMobileMealIdx(idx); } }}
+                    className={`p-3 rounded-xl border text-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                       isSelected
                         ? 'bg-brand text-brand-ink border-brand shadow-sm ring-2 ring-brand/30'
                         : curMeta.active
@@ -1634,7 +1715,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                     {isSnack && (
                       <button
                         type="button"
-                        className={`mt-1.5 text-[11px] underline block mx-auto min-h-[28px] transition-colors ${
+                        className={`mt-1.5 text-[11px] underline block mx-auto min-h-[36px] sm:min-h-[32px] px-2 transition-colors ${
                           isSelected ? 'text-brand-ink/85 hover:text-brand-ink' : 'text-brand hover:text-brand-dark'
                         }`}
                         onClick={(e) => { e.stopPropagation(); handleToggleMeal(mt.k); }}
@@ -2039,9 +2120,10 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
       <section className="card p-5 sm:p-6 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-4 mb-5 pb-4 border-b border-line">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Utensils className="w-5 h-5 text-brand shrink-0" />
               <h2 className="h2 mb-0">3. Menú Salvadoreño: {menuViewMode === 'weekly' ? 'Plan Semanal de 7 Días (Lunes a Domingo)' : `Menú Diario (${snackConfig === 'both' ? '5 Tiempos' : snackConfig === 'none' ? '3 Tiempos' : '4 Tiempos'})`}</h2>
+              <FxBtn id="ex_menu_scaling" item={exchangeFxMap.ex_menu_scaling} variant="chip" label="Escalado casero" />
             </div>
             <p className="hint mt-1">
               Platos típicos salvadoreños adaptados estrictamente a la prescripción RIISS 2014, cuadro de intercambios con medidas caseras exactas y rotación balanceada de fuentes de proteína.
@@ -2069,7 +2151,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             {/* Botón de Exportación a Google Docs (.docx) */}
             <button
               type="button"
-              className="btn btn-sm min-h-[42px]"
+              className="btn btn-sm min-h-[44px] sm:min-h-[42px]"
               onClick={handleExportGoogleDocs}
               disabled={isExportingDocx}
               title="Descargar documento .docx completamente editable y compatible con Google Docs"
@@ -2081,7 +2163,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             {/* Botón Personalizar menú con IA */}
             <button
               type="button"
-              className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px]"
+              className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px]"
               onClick={() => {
                 if (!authSession) {
                   setIsAuthModalOpen(true);
@@ -2105,7 +2187,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             {/* Indicador discreto en píldora de usos disponibles este mes */}
             <button
               type="button"
-              className={`pill cursor-pointer min-h-[44px] sm:min-h-[42px] px-3.5 ${
+              className={`pill cursor-pointer min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] px-3.5 ${
                 !authSession || !aiUsage.loaded || aiUsage.usos_restantes === null
                   ? 'na'
                   : aiUsage.usos_restantes <= 0
@@ -2171,7 +2253,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               {menuViewMode === 'weekly' && (
                 <button
                   type="button"
-                  className="btn btn-sm btn-secondary min-h-[42px] text-xs"
+                  className="btn btn-sm btn-secondary min-h-[44px] sm:min-h-[42px] text-xs"
                   onClick={handleRegenerateWeeklyPlan}
                   title="Genera una nueva combinación semanal rotando las fuentes de proteína"
                 >
@@ -2213,7 +2295,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                     <button
                       key={d.key}
                       type="button"
-                      className={`px-3.5 py-2 min-h-[42px] rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap snap-start border ${
+                      className={`px-3.5 py-2 min-h-[44px] sm:min-h-[42px] rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap snap-start border ${
                         isSelected
                           ? 'bg-brand text-brand-ink border-brand shadow-sm'
                           : 'bg-surface hover:bg-brand-soft border-line text-ink'
@@ -2229,7 +2311,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
               <button
                 type="button"
-                className="btn btn-sm btn-primary min-h-[42px] whitespace-nowrap"
+                className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[42px] whitespace-nowrap"
                 onClick={() => handleApplyDayToPatient(selectedDayKey)}
                 title="Copia las preparaciones del día seleccionado al menú del reporte"
               >
@@ -2310,7 +2392,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                               </div>
                               <button
                                 type="button"
-                                className="btn btn-sm min-h-[42px] shrink-0 text-xs px-3"
+                                className="btn btn-sm min-h-[44px] sm:min-h-[42px] shrink-0 text-xs px-3"
                                 onClick={() => setSwapModal({
                                   dayKey: selectedDayKey,
                                   mealKey: mt.k,
@@ -2462,7 +2544,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
               <button
                 type="button"
-                className="btn btn-sm btn-secondary text-xs min-h-[42px]"
+                className="btn btn-sm btn-secondary text-xs min-h-[44px] sm:min-h-[42px]"
                 onClick={() => setVariantIdx(v => v + 1)}
                 title="Alternar a la siguiente combinación típica"
               >
@@ -2553,7 +2635,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
         {/* MODAL / DIÁLOGO DE INTERCAMBIO RÁPIDO DE PLATILLO SALVADOREÑO   */}
         {/* ============================================================== */}
         {swapModal && (
-          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Intercambiar platillo salvadoreño">
             <div className="bg-surface border border-line rounded-2xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
               <div className="p-5 bg-sunken border-b border-line flex items-center justify-between gap-3">
                 <div>
@@ -2564,7 +2646,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 </div>
                 <button
                   type="button"
-                  className="btn btn-sm min-h-[42px] min-w-[42px] p-1"
+                  className="btn btn-sm min-h-[44px] sm:min-h-[42px] min-w-[42px] p-1"
                   onClick={() => setSwapModal(null)}
                   aria-label="Cerrar selector"
                 >
@@ -2612,7 +2694,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                           </div>
                           <button
                             type="button"
-                            className={`btn btn-sm min-h-[42px] shrink-0 ${isCurrent ? 'btn-secondary' : 'btn-primary'}`}
+                            className={`btn btn-sm min-h-[44px] sm:min-h-[42px] shrink-0 ${isCurrent ? 'btn-secondary' : 'btn-primary'}`}
                             onClick={() => handleSwapDish(swapModal.dayKey, swapModal.mealKey, dish.id)}
                             disabled={isCurrent}
                           >
@@ -2642,7 +2724,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               <div className="p-4 bg-sunken border-t border-line flex justify-end">
                 <button
                   type="button"
-                  className="btn btn-sm min-h-[42px]"
+                  className="btn btn-sm min-h-[44px] sm:min-h-[42px]"
                   onClick={() => setSwapModal(null)}
                 >
                   Cerrar
@@ -2666,7 +2748,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             </div>
           </div>
           <button
-            className="btn btn-sm btn-secondary min-h-[42px]"
+            className="btn btn-sm btn-secondary min-h-[44px] sm:min-h-[42px]"
             onClick={() => setShowCatalog(!showCatalog)}
           >
             {showCatalog ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -2680,14 +2762,14 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
                 <input
-                  className="inp pl-9 text-sm min-h-[42px]"
+                  className="inp pl-9 text-sm min-h-[44px] sm:min-h-[42px]"
                   placeholder="Buscar alimento o porción (ej. tortilla, avena, manzana, aguacate, pollo)..."
                   value={catalogSearch}
                   onChange={e => setCatalogSearch(e.target.value)}
                 />
               </div>
               <select
-                className="inp sm:w-56 text-sm min-h-[42px]"
+                className="inp sm:w-56 text-sm min-h-[44px] sm:min-h-[42px]"
                 value={activeCatalogGroup}
                 onChange={e => setActiveCatalogGroup(e.target.value)}
               >
@@ -2734,11 +2816,11 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
 
       {/* MODAL 1: PERSONALIZACIÓN DE MENÚ CON INTELIGENCIA ARTIFICIAL (GEMINI) */}
       {isAiModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Personalización de menú con IA">
           <div className="card max-w-2xl w-full p-4 sm:p-6 max-h-[90dvh] overflow-y-auto shadow-2xl border border-line">
             <div className="flex items-center justify-between pb-4 mb-5 border-b border-line gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="p-2 rounded-xl bg-brand-soft text-brand shrink-0">
+                <div className="p-2 rounded-xl bg-brand-soft text-brand-dark shrink-0">
                   <Sparkles className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -2748,7 +2830,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
               <button
                 type="button"
-                className="btn btn-sm min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] p-1.5 shrink-0"
+                className="btn btn-sm min-h-[44px] min-w-[44px] sm:min-h-[44px] sm:min-h-[42px] sm:min-w-[42px] p-1.5 shrink-0"
                 onClick={() => {
                   setIsAiModalOpen(false);
                   setAiError(null);
@@ -2882,7 +2964,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   </span>
                   <button
                     type="button"
-                    className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex items-center gap-1.5"
+                    className="btn btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] text-xs flex items-center gap-1.5"
                     onClick={async () => {
                       try {
                         await navigator.clipboard.writeText(aiResultMenu);
@@ -2909,7 +2991,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                 <div className="mt-3 flex justify-end gap-2">
                   <button
                     type="button"
-                    className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center text-xs"
+                    className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center text-xs"
                     onClick={handleApplyAiMenu}
                   >
                     <Check className="w-4 h-4" /> Aplicar al Plan del Paciente
@@ -2922,7 +3004,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-4 border-t border-line">
               <button
                 type="button"
-                className="btn btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center"
+                className="btn btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center"
                 onClick={() => setIsAiModalOpen(false)}
                 disabled={isAiLoading}
               >
@@ -2930,7 +3012,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-1.5 shadow-sm"
+                className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-1.5 shadow-sm"
                 onClick={handlePersonalizeWithAi}
                 disabled={isAiLoading || (aiUsage.loaded && aiUsage.usos_restantes !== null && aiUsage.usos_restantes <= 0)}
               >
@@ -2961,7 +3043,7 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
               </div>
               <button
                 type="button"
-                className="btn btn-sm min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] shrink-0"
+                className="btn btn-sm min-h-[44px] min-w-[44px] sm:min-h-[44px] sm:min-h-[42px] sm:min-w-[42px] shrink-0"
                 onClick={() => setIsAuthModalOpen(false)}
                 aria-label="Cerrar modal"
               >
@@ -2988,8 +3070,8 @@ export default function ExchangePlanSection({ p, c, set, upd, Pill }) {
                   </div>
                 </div>
                 <div className="flex justify-between items-center gap-2 pt-2">
-                  <button type="button" className="btn btn-sm min-h-[44px] sm:min-h-[42px]" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
-                  <button type="button" className="btn btn-sm btn-danger min-h-[44px] sm:min-h-[42px] flex items-center gap-1" onClick={handleSignOut}>
+                  <button type="button" className="btn btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px]" onClick={() => setIsAuthModalOpen(false)}>Cerrar</button>
+                  <button type="button" className="btn btn-sm btn-danger min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] flex items-center gap-1" onClick={handleSignOut}>
                     <LogOut className="w-3.5 h-3.5" /> Cerrar sesión
                   </button>
                 </div>

@@ -213,9 +213,20 @@ export function lookupRiissReference(edadAnos, edadMeses, sexo = 'M', semGestaci
   const a = edadAnos != null ? edadAnos : 30;
 
   // 1. Población pediátrica 0 a 9.9 años (Anexo 1A)
-  if (edadAnos != null && edadAnos < 10) {
-    if (edadAnos < 1 || (edadMeses != null && edadMeses < 12 && (edadAnos == null || edadAnos === 0))) {
-      const meses = edadMeses != null ? edadMeses : (edadAnos != null ? edadAnos * 12 : 5);
+  const hasYears = edadAnos !== null && edadAnos !== undefined && Number.isFinite(Number(edadAnos));
+  const hasMonths = edadMeses !== null && edadMeses !== undefined && Number.isFinite(Number(edadMeses));
+  const totalMeses = hasYears && hasMonths
+    ? Number(edadAnos) * 12 + Number(edadMeses)
+    : hasYears
+      ? Number(edadAnos) * 12
+      : hasMonths
+        ? Number(edadMeses)
+        : null;
+  const effectiveYears = totalMeses != null ? totalMeses / 12 : a;
+
+  if (totalMeses != null && totalMeses < 120) {
+    if (totalMeses < 12) {
+      const meses = Math.max(0, totalMeses);
       const match = RIISS_PEDIATRIC_TABLE.find(item => item.minMeses !== undefined && meses >= item.minMeses && meses <= item.maxMeses)
         || RIISS_PEDIATRIC_TABLE[1];
       return {
@@ -225,9 +236,9 @@ export function lookupRiissReference(edadAnos, edadMeses, sexo = 'M', semGestaci
         additions: null
       };
     } else {
-      const match = RIISS_PEDIATRIC_TABLE.find(item => item.minAnos !== undefined && a >= item.minAnos && a <= item.maxAnos)
+      const match = RIISS_PEDIATRIC_TABLE.find(item => item.minAnos !== undefined && effectiveYears >= item.minAnos && effectiveYears <= item.maxAnos)
         || RIISS_PEDIATRIC_TABLE[RIISS_PEDIATRIC_TABLE.length - 1];
-      const subCat = a < 5 ? 'Niños/as de 1 a 4.9 años' : 'Niños/as de 5 a 9.9 años';
+      const subCat = effectiveYears < 5 ? 'Niños/as de 1 a 4.9 años' : 'Niños/as de 5 a 9.9 años';
       return {
         ...match,
         tablaOrigen: `Anexo 1A: ${subCat}`,
@@ -239,7 +250,7 @@ export function lookupRiissReference(edadAnos, edadMeses, sexo = 'M', semGestaci
 
   // 2. Adolescentes y Adultos (Anexo 1B)
   const tableList = RIISS_ADULT_TABLE[isFemale ? 'F' : 'M'];
-  const match = tableList.find(item => a >= item.minAnos && a <= item.maxAnos)
+  const match = tableList.find(item => effectiveYears >= item.minAnos && effectiveYears <= item.maxAnos)
     || tableList[tableList.length - 1];
 
   let additions = null;
@@ -353,10 +364,13 @@ export function calculateRiissEnergyAndMacros(p, c = {}, options = {}) {
 
   // 5. CÁLCULO Y CUADRE EXACTO DE LÍPIDOS Y CARBOHIDRATOS
   // a) Proteína:
-  // Si la patología fija un % exacto (ej. baja en CHO fija 25%, hipoproteica < 10%)
+  // Si la patología fija un % exacto (ej. baja en CHO fija 25%, líquidos claros 3%)
+  const baseProtBeforeOverride = finalProtG;
+  let protOverridePct = null;
   let protPct = Math.round(((finalProtG * 4) / finalKcal) * 1000) / 10;
   if (dietRule.targetProtRange && dietRule.targetProtRange[0] === dietRule.targetProtRange[1]) {
-    protPct = dietRule.targetProtRange[0];
+    protOverridePct = dietRule.targetProtRange[0];
+    protPct = protOverridePct;
     finalProtG = Math.round(((finalKcal * (protPct / 100)) / 4) * 10) / 10;
   }
 
@@ -368,8 +382,11 @@ export function calculateRiissEnergyAndMacros(p, c = {}, options = {}) {
   let lipidG = Math.round((lipidKcal / 9) * 10) / 10;
 
   // c) Carbohidratos: se calculan por diferencia exacta para que la suma sea exactamente 100% y cuadre con el VCT
-  let choPct = Math.round((100 - protPct - lipidPct) * 10) / 10;
+  const rawChoPct = Math.round((100 - protPct - lipidPct) * 10) / 10;
+  let choPct = rawChoPct;
+  let choClamped = false;
   if (choPct < 0) {
+    choClamped = true;
     choPct = 40;
     lipidPct = Math.max(0, Math.round((100 - protPct - choPct) * 10) / 10);
     lipidKcal = Math.round(finalKcal * (lipidPct / 100));
@@ -391,6 +408,10 @@ export function calculateRiissEnergyAndMacros(p, c = {}, options = {}) {
     dietaNombre: dietRule.name,
     dietaKey: activeDietKey,
     baseMode,
+    protOverridePct,
+    baseProtBeforeOverride: Math.round(baseProtBeforeOverride * 10) / 10,
+    choClamped,
+    rawChoPct,
     refRow: {
       kcalKg: ref.kcalKg,
       kcalTotal: ref.kcalTotal,

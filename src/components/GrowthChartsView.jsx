@@ -11,6 +11,8 @@ import {
   evaluatePregnancyStatus,
   evaluatePediatricNutrition
 } from '../data/growthChartsData.js';
+import { buildGrowthChartDerivation } from '../utils/formulaDerivations.js';
+import { FxBtn } from './FormulaTrace.jsx';
 
 const num = v => {
   if (v === null || v === undefined || v === '') return null;
@@ -109,6 +111,18 @@ export default function GrowthChartsView({ p, c, set, upd }) {
       hcCm: pc
     });
   }, [evaluationModel, selectedChartId, edadAnos, edadMeses, sexo, peso, talla, pc]);
+
+  const curveFxItem = useMemo(() => buildGrowthChartDerivation({
+    evaluationModel,
+    chartEval,
+    pregnancyResult,
+    effectiveAge,
+    sexo,
+    peso,
+    talla,
+    pc,
+    imc
+  }), [evaluationModel, chartEval, pregnancyResult, effectiveAge, sexo, peso, talla, pc, imc]);
 
   // Dimensiones del gráfico SVG
   const svgWidth = 640;
@@ -294,7 +308,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                     key={scId}
                     type="button"
                     onClick={() => setSelectedChartId(scId)}
-                    className={`min-h-[42px] px-3 py-1.5 text-xs rounded-xl transition-colors flex items-center gap-1.5 border ${
+                    className={`min-h-[44px] sm:min-h-[42px] px-3 py-1.5 text-xs rounded-xl transition-colors flex items-center gap-1.5 border ${
                       isActive
                         ? 'bg-brand text-brand-ink border-brand font-semibold shadow-sm'
                         : 'bg-surface text-ink border-line hover:border-brand'
@@ -341,7 +355,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                           key={chart.id}
                           type="button"
                           onClick={() => setSelectedChartId(chart.id)}
-                          className={`w-full text-left p-2.5 min-h-[42px] rounded-xl border text-xs transition-colors flex items-center justify-between gap-2 ${
+                          className={`w-full text-left p-2.5 min-h-[44px] sm:min-h-[42px] rounded-xl border text-xs transition-colors flex items-center justify-between gap-2 ${
                             isChartActive
                               ? 'bg-brand text-brand-ink border-brand font-semibold shadow-sm'
                               : 'bg-sunken text-ink border-line hover:bg-surface hover:border-brand'
@@ -542,6 +556,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
               <span className="text-xs font-bold text-ink uppercase tracking-wider">
                 Calibrador Visual de IMC {isAdultoMayor ? '(Criterios OPS · Adulto Mayor ≥ 60 años)' : '(Puntos de Corte Estándar OMS)'}
               </span>
+              <FxBtn id="imc" className="ml-1.5" />
               <div className="text-[11px] text-muted num tabular-nums mt-0.5">
                 {isAdultoMayor
                   ? 'Bajo peso < 23.0 · Normal 23.0 a 27.9 · Sobrepeso 28.0 a 31.9 · Obesidad ≥ 32.0 kg/m²'
@@ -613,10 +628,13 @@ export default function GrowthChartsView({ p, c, set, upd }) {
         </div>
 
         {/* Tarjetas de Parámetros Antropométricos de Adulto */}
-        <div className="grid gap-4 grid-cols-1 md:grid-cols-3">
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           <div className="p-4 bg-surface rounded-xl border border-line shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
-              <span className="text-xs font-semibold text-ink">Circunferencia de Cintura</span>
+              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                Circunferencia de Cintura
+                <FxBtn id="cintura" />
+              </span>
               {c.cinturaCl && <span className={`pill ${c.cinturaCl.level} text-[10px] py-0.5 px-2`}>{c.cinturaCl.label}</span>}
             </div>
             <div className="flex items-baseline gap-1.5">
@@ -624,13 +642,16 @@ export default function GrowthChartsView({ p, c, set, upd }) {
               <span className="text-xs text-muted">cm</span>
             </div>
             <div className="text-[11px] text-muted mt-1 num tabular-nums">
-              {sexo === 'M' ? 'Corte: Normal < 94 · Riesgo ≥ 102 cm' : 'Corte: Normal < 80 · Riesgo ≥ 88 cm'}
+              {sexo === 'M' ? 'Normal < 94 · Aumentado 94–101 · Muy alto ≥ 102 cm' : 'Normal < 80 · Aumentado 80–87 · Muy alto ≥ 88 cm'}
             </div>
           </div>
 
           <div className="p-4 bg-surface rounded-xl border border-line shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
-              <span className="text-xs font-semibold text-ink">Índice Cintura / Cadera</span>
+              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                Índice Cintura / Cadera
+                <FxBtn id="icc" />
+              </span>
               {c.iccCl && <span className={`pill ${c.iccCl.level} text-[10px] py-0.5 px-2`}>{c.iccCl.label}</span>}
             </div>
             <div className="flex items-baseline gap-1.5">
@@ -641,16 +662,28 @@ export default function GrowthChartsView({ p, c, set, upd }) {
             </div>
           </div>
 
-          <div className="p-4 bg-surface rounded-xl border border-line shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
-              <span className="text-xs font-semibold text-ink">Masa Muscular / Grasa</span>
-              {c.gc != null && <span className="pill ok text-[10px] py-0.5 px-2 num tabular-nums">{f1(c.gc)}% grasa</span>}
+          <div className="p-4 bg-surface rounded-xl border border-line shadow-sm grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                <span>AMBc (Heymsfield)</span>
+                <FxBtn id="ambc" />
+              </span>
+              <span className="num tabular-nums text-base font-bold text-ink">
+                {c.ambc != null ? `${f1(c.ambc)} cm²` : '—'}
+              </span>
             </div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="num tabular-nums text-lg font-bold text-ink">{c.ambc != null ? `${f1(c.ambc)} cm²` : '—'}</span>
-              <span className="text-[11px] text-muted">cAMB (Heymsfield)</span>
+            <div className="pt-2 border-t border-line flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                <span>% Grasa (D-W + Siri)</span>
+                <FxBtn id="grasa_corporal" title="Ver fórmula de % grasa (Durnin-Womersley + Siri)" />
+              </span>
+              {c.gc != null ? (
+                <span className="pill ok text-[10.5px] py-0.5 px-2 num tabular-nums">{f1(c.gc)}%</span>
+              ) : (
+                <span className="num tabular-nums text-xs text-muted">—</span>
+              )}
             </div>
-            <div className="text-[11px] text-muted mt-1 num tabular-nums">
+            <div className="text-[11px] text-muted num tabular-nums">
               {c.pesoSeco != null ? `Peso seco activo: ${f1(c.pesoSeco)} kg` : (c.pAj != null ? `Peso ajustado: ${f1(c.pAj)} kg` : 'Reserva muscular y grasa')}
             </div>
           </div>
@@ -664,7 +697,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
       {/* Encabezado del Módulo Antropométrico Gráfico */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-line">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand-dark flex items-center justify-center shrink-0">
             <TrendingUp className="w-5 h-5" />
           </div>
           <div className="min-w-0">
@@ -746,6 +779,9 @@ export default function GrowthChartsView({ p, c, set, upd }) {
         <span className="pill ok shrink-0">
           {evaluationModel === 'pediatrico' ? 'OMS < 19 AÑOS' : evaluationModel === 'adulto' ? 'IMC ADULTO ≥ 19' : 'GESTACIONAL'}
         </span>
+        {curveFxItem && (
+          <FxBtn id="curva_activa" item={curveFxItem} variant="chip" label="Interpolación y origen" />
+        )}
       </div>
 
       {/* Inputs específicos para el modelo */}
@@ -895,7 +931,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
               <strong>Meta de ganancia de peso total (IOM / MINSAL):</strong> {pregnancyResult.targetGain} ({pregnancyResult.weeklyGainRate}).
             </div>
             <div className="text-muted pt-1 border-t border-line">
-              <strong>Impacto en Requerimientos y Prescripción:</strong> Adición energética de {semGestacional < 14 ? '+0 kcal (1er T)' : semGestacional < 28 ? '+340 kcal/día (2do T)' : '+452 kcal/día (3er T)'}, proteína adicional de +25 g/día para síntesis de tejidos materno-fetales, y dieta de consistencia fraccionada rica en folatos, hierro y calcio sin restricción calórica perjudicial.
+              <strong>Impacto en Requerimientos y Prescripción:</strong> Adición energética al <strong>GET</strong> (no se multiplica por FA × FE) de {semGestacional < 14 ? '+0 kcal (1er T)' : semGestacional < 28 ? '+340 kcal/día (2do T)' : '+452 kcal/día (3er T)'} según IOM; proteína adicional +25 g/día (IOM) frente a INCAP 2012/RIISS (+360/+475 kcal y +13 g T2 / +42 g T3). Dieta fraccionada rica en folatos, hierro y calcio sin restricción calórica perjudicial.
             </div>
           </div>
         )}
@@ -940,7 +976,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
               </div>
             )}
             <div className="text-muted pt-1 border-t border-line">
-              <strong>Impacto en Requerimientos y Prescripción:</strong> Determinación del peso de cálculo (peso real, seco, ideal Hamwi o ajustado en obesidad), cálculo de gasto energético con factor de actividad física, factor de estrés y <strong>Factor Térmico de los Alimentos (ETA)</strong>, cuadrando la distribución de macronutrientes e intercambios con los lineamientos de la RIISS.
+              <strong>Impacto en Requerimientos y Prescripción:</strong> Determinación del peso de cálculo (peso real, seco, ideal Hamwi o ajustado en obesidad), cálculo de gasto energético con factor de actividad física, factor de estrés y <strong>Factor Térmico de los Alimentos (ETA, opcional: 0% por defecto)</strong>, cuadrando la distribución de macronutrientes e intercambios con los lineamientos de la RIISS.
             </div>
           </div>
         )}

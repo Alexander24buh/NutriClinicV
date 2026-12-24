@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle, RotateCcw, Sparkles, Stethoscope } from 'lucide-react';
 import { suggestGlimFromPatientData } from '../utils/clinicalCalculations.js';
+import { FxBtn, FxLine } from './FormulaTrace.jsx';
 
 export default function GlimCard({ p, c, set }) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const glimState = p.clin?.glim || {};
   const res = c.glim || {
     completed: false,
@@ -131,9 +133,10 @@ export default function GlimCard({ p, c, set }) {
             <Stethoscope className="w-4 h-4 text-brand shrink-0" />
             <h3 className="h3 mb-0">Diagnóstico de Desnutrición GLIM (2019)</h3>
             <span className={'pill ' + res.level} role="status">{res.label}</span>
+            <FxBtn id="glim" variant="chip" label="Reglas y origen" />
           </div>
           <p className="text-xs text-muted leading-relaxed">
-            Global Leadership Initiative on Malnutrition (Cederholm et al.) — requiere ≥ 1 criterio fenotípico y ≥ 1 criterio etiológico; la gravedad se determina por los criterios fenotípicos.
+            Global Leadership Initiative on Malnutrition (Cederholm et al.) — requiere ≥ 1 criterio fenotípico y ≥ 1 criterio etiológico; la gravedad se determina por los criterios fenotípicos (cortes IMC no asiáticos).
           </p>
         </div>
 
@@ -141,7 +144,7 @@ export default function GlimCard({ p, c, set }) {
           {canAutoFill && (
             <button
               type="button"
-              className="btn btn-sm btn-secondary text-xs min-h-[42px]"
+              className="btn btn-sm btn-secondary text-xs min-h-[44px] sm:min-h-[42px]"
               onClick={handleAutoFill}
               title="Sugerir criterios GLIM desde IMC, pérdida de peso, masa muscular, ingesta y PCR sin asumir respuestas faltantes"
             >
@@ -149,16 +152,34 @@ export default function GlimCard({ p, c, set }) {
               <span>Autocompletar</span>
             </button>
           )}
-          {res.totalAnswered > 0 && (
+          {res.totalAnswered > 0 && !confirmReset && (
             <button
               type="button"
-              className="btn btn-sm btn-danger text-xs min-h-[42px]"
-              onClick={handleReset}
+              className="btn btn-sm btn-danger text-xs min-h-[44px] sm:min-h-[42px]"
+              onClick={() => setConfirmReset(true)}
               aria-label="Reiniciar criterios GLIM"
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               <span>Limpiar</span>
             </button>
+          )}
+          {res.totalAnswered > 0 && confirmReset && (
+            <div className="flex items-center gap-2" role="group" aria-label="Confirmar reinicio GLIM">
+              <button
+                type="button"
+                className="btn btn-sm btn-danger text-xs min-h-[44px] sm:min-h-[42px] font-semibold"
+                onClick={() => { setConfirmReset(false); handleReset(); }}
+              >
+                ¿Confirmar?
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm text-xs min-h-[44px] sm:min-h-[42px]"
+                onClick={() => setConfirmReset(false)}
+              >
+                Cancelar
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -329,6 +350,7 @@ export default function GlimCard({ p, c, set }) {
         )}
 
         <p className="text-xs sm:text-sm text-ink leading-relaxed">{res.action}</p>
+        <FxLine id="glim" />
       </div>
     </section>
   );

@@ -3,6 +3,7 @@ import {
   ShieldAlert, BookOpen, CheckCircle2, XCircle, Info, Sparkles, ChevronDown, ChevronUp, Stethoscope
 } from 'lucide-react';
 import { RISS_DIETS, evaluateRissDietRecommendation } from '../data/rissDatabase.js';
+import { FxBtn } from './FormulaTrace.jsx';
 
 export default function RissDietCard({ p, c, set, upd }) {
   const [showRulesModal, setShowRulesModal] = useState(false);
@@ -92,13 +93,14 @@ export default function RissDietCard({ p, c, set, upd }) {
     <section className="card p-5 sm:p-6 relative overflow-hidden bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-line">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand-dark flex items-center justify-center shrink-0">
             <Stethoscope className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="eyebrow text-brand">MINSAL · RIISS 2014</span>
               <span className="pill ok">Protocolo Clínico</span>
+              <FxBtn id="riss_energy" variant="chip" label="Tabla y proceso" />
             </div>
             <h3 className="h3 mb-0 text-ink">Diagnóstico y Prescripción de Dieta según RISS</h3>
           </div>
@@ -107,7 +109,7 @@ export default function RissDietCard({ p, c, set, upd }) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="btn btn-sm btn-secondary text-xs min-h-[42px]"
+            className="btn btn-sm btn-secondary text-xs min-h-[44px] sm:min-h-[42px]"
             onClick={() => {
               setSelectedDietForDetail(primaryDietObj);
               setShowRulesModal(true);
@@ -117,7 +119,7 @@ export default function RissDietCard({ p, c, set, upd }) {
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-primary text-xs min-h-[42px]"
+            className="btn btn-sm btn-primary text-xs min-h-[44px] sm:min-h-[42px]"
             onClick={handleApplyAutoRecommendation}
             title="Aplica la clasificación recomendada según laboratorios y patologías"
           >
@@ -156,7 +158,7 @@ export default function RissDietCard({ p, c, set, upd }) {
                 <button
                   key={d.id}
                   type="button"
-                  className={`text-left p-2.5 min-h-[42px] rounded-xl border text-xs transition-colors ${
+                  className={`text-left p-2.5 min-h-[44px] sm:min-h-[42px] rounded-xl border text-xs transition-colors ${
                     active
                       ? 'bg-brand text-brand-ink border-brand font-semibold shadow-sm'
                       : 'bg-surface hover:bg-sunken border-line text-ink'
@@ -182,7 +184,7 @@ export default function RissDietCard({ p, c, set, upd }) {
                 <button
                   key={d.id}
                   type="button"
-                  className={`min-h-[42px] px-3.5 py-1.5 rounded-full border text-xs transition-colors inline-flex items-center gap-1.5 ${
+                  className={`min-h-[44px] sm:min-h-[42px] px-3.5 py-1.5 rounded-full border text-xs transition-colors inline-flex items-center gap-1.5 ${
                     active
                       ? 'bg-brand text-brand-ink border-brand font-semibold shadow-sm'
                       : 'bg-surface hover:bg-sunken border-line text-ink'
@@ -265,7 +267,7 @@ export default function RissDietCard({ p, c, set, upd }) {
               </div>
               <button
                 type="button"
-                className="btn btn-sm min-h-[42px] min-w-[42px] px-2"
+                className="btn btn-sm min-h-[44px] sm:min-h-[42px] min-w-[42px] px-2"
                 onClick={() => setShowRulesModal(false)}
                 aria-label="Cerrar manual"
               >
@@ -279,7 +281,7 @@ export default function RissDietCard({ p, c, set, upd }) {
                   <button
                     key={d.id}
                     type="button"
-                    className={`min-h-[42px] px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                    className={`min-h-[44px] sm:min-h-[42px] px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                       selectedDietForDetail?.id === d.id ? 'bg-brand text-brand-ink border-brand shadow-sm font-semibold' : 'bg-sunken border-line text-ink hover:border-brand'
                     }`}
                     onClick={() => setSelectedDietForDetail(d)}
@@ -350,7 +352,7 @@ export default function RissDietCard({ p, c, set, upd }) {
             <div className="p-4 border-t border-line bg-sunken flex justify-end rounded-b-2xl">
               <button
                 type="button"
-                className="btn btn-primary btn-sm min-h-[42px]"
+                className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px]"
                 onClick={() => setShowRulesModal(false)}
               >
                 Cerrar Guía

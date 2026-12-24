@@ -45,9 +45,20 @@ import {
   formatHemogramaUnitAscii
 } from './data/hemogramaDatabase.js';
 import { calculateRiissEnergyAndMacros } from './data/rissFormulas.js';
-import { calculateNRS2002, calculateGLIM, calculateMNA, MNA_DEFAULT_STATE, calculateDryWeight } from './utils/clinicalCalculations.js';
+import {
+  calculateNRS2002,
+  calculateGLIM,
+  calculateMNA,
+  MNA_DEFAULT_STATE,
+  calculateDryWeight,
+  calculateNonProteinNitrogenRatio,
+  getKDOQIProteinRecommendation,
+  determineClinicalCalculationWeight
+} from './utils/clinicalCalculations.js';
 import { scanClinicalDocument } from './utils/documentScanner.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
+import { FormulaInspectorProvider, FxBtn, FxLine, useFormulaInspector } from './components/FormulaTrace.jsx';
+import { buildFollowUpRowDerivation } from './utils/formulaDerivations.js';
 
 // ==== LOGIC START ====
 const KEY = 'nutriclinica.v1';
@@ -156,7 +167,7 @@ const BIO = [
 const SINT = [['nauseas', 'Náuseas'], ['vomito', 'Vómito'], ['diarrea', 'Diarrea'], ['estrenimiento', 'Estreñimiento'], ['disfagia', 'Disfagia'], ['odinofagia', 'Odinofagia'], ['dolor', 'Dolor abdominal'], ['distension', 'Distensión / flatulencia'], ['pirosis', 'Pirosis / reflujo'], ['hiporexia', 'Anorexia / hiporexia'], ['saciedad', 'Saciedad temprana'], ['disgeusia', 'Disgeusia (alteración del gusto)'], ['mucositis', 'Mucositis / lesiones orales'], ['masticacion', 'Dificultad para masticar']];
 const PATOL = [['dm2', 'Diabetes mellitus tipo 2'], ['dm1', 'Diabetes mellitus tipo 1'], ['hta', 'Hipertensión arterial'], ['dislipidemia', 'Dislipidemia'], ['obesidad', 'Obesidad'], ['erc', 'Enfermedad renal crónica'], ['hepato', 'Hepatopatía'], ['icc', 'Insuficiencia cardíaca'], ['epoc', 'EPOC'], ['cancer', 'Cáncer'], ['gastro', 'Gastritis / enfermedad ácido-péptica'], ['celiaca', 'Celiaquía / intolerancias'], ['tiroides', 'Enfermedad tiroidea'], ['vih', 'VIH / inmunosupresión'], ['ecv', 'Enfermedad cardiovascular']];
 const SEV = [['normal', 'Sin pérdida'], ['leve', 'Leve'], ['moderada', 'Moderada'], ['severa', 'Severa']];
-const EDEMA = [['no', 'Ausente'], ['+', '+ (leve)'], ['++', '++ (moderado)'], ['+++', '+++ (severo)']];
+const EDEMA = [['no', 'Ausente'], ['+', '+ (leve)'], ['++', '++ (moderado)'], ['+++', '+++ (severo)'], ['++++', '++++ (anasarca)']];
 const FREC = [['d', 'Diario'], ['w46', '4–6 veces/sem'], ['w13', '1–3 veces/sem'], ['r', 'Rara vez / nunca']];
 const GRUPOS_FREC = [['cer', 'Cereales y tubérculos'], ['ver', 'Verduras'], ['fru', 'Frutas'], ['lac', 'Lácteos'], ['car', 'Carnes, pescado y huevo'], ['leg', 'Leguminosas'], ['gra', 'Grasas y frituras'], ['azu', 'Azúcares y bebidas azucaradas'], ['ult', 'Ultraprocesados y comida rápida']];
 const INGESTA = [['', 'Sin dato'], ['>75', 'Mayor al 75 % de lo requerido'], ['50-75', 'Entre 50 y 75 %'], ['<50', 'Menor al 50 %']];
@@ -292,13 +303,14 @@ function calc(p) {
   const edadMeses = num(g.edadMeses);
 
   // Determinación del modelo: automático y estricto según edad/gestación
+  const effAgeGlobal = getPatientEffectiveAge(edad, edadMeses);
   let modelo = g.modeloEvaluacion || 'auto';
-  if (sexo === 'F' && (g.embarazada === true || g.embarazada === 'true')) {
+  if (sexo === 'F' && (g.embarazada === true || g.embarazada === 'true' || (semGest != null && semGest > 0))) {
     modelo = 'embarazada';
-  } else if ((edad != null && edad < 19) || (edadMeses != null && edadMeses > 0 && (edad == null || edad < 19))) {
+  } else if (effAgeGlobal.totalYears != null && effAgeGlobal.totalYears < 19) {
     // Menores de 19 años -> evaluación mediante gráficas de crecimiento OMS (0 a 19 años)
     modelo = 'pediatrico';
-  } else if (edad != null && edad >= 19) {
+  } else if (effAgeGlobal.totalYears != null && effAgeGlobal.totalYears >= 19) {
     // Mayores o iguales a 19 años -> evaluación mediante IMC de adulto
     modelo = 'adulto';
   } else if (modelo === 'auto') {
@@ -366,7 +378,10 @@ function calc(p) {
   if (o.cambio != null) {
     o.cambioCl = o.cambio > per.sev ? lv('crit', 'Pérdida severa', '↓') : o.cambio >= per.sig ? lv('warn', 'Pérdida significativa', '↓') : o.cambio > 0 ? lv('ok', 'Pérdida no significativa', '✓') : lv('ok', 'Sin pérdida', '✓');
   }
-  o.rango = h ? [18.5 * h * h, 24.9 * h * h] : null;
+  o.rango = (h && !isPediatrico && !isEmbarazada)
+    ? (edad != null && edad >= 60 ? [23.0 * h * h, 27.9 * h * h] : [18.5 * h * h, 24.9 * h * h])
+    : null;
+  o.rangoLabel = edad != null && edad >= 60 ? 'IMC 23.0 a 27.9 (OPS/Lipschitz ≥60 a)' : 'IMC de 18.5 a 24.9 (OMS adulto)';
   o.pi = null;
   if (talla > 0 && (sexo === 'M' || sexo === 'F')) {
     const inch = talla / 2.54;
@@ -377,11 +392,11 @@ function calc(p) {
   const cint = num(a.cintura), cad = num(a.cadera);
   o.cintura = cint;
   o.cinturaCl = null;
-  if (cint != null && sexo) {
+  if (cint != null && cint > 0 && sexo) {
     const t = sexo === 'M' ? [94, 102] : [80, 88];
     o.cinturaCl = cint >= t[1] ? lv('crit', 'Riesgo muy aumentado', '↑') : cint >= t[0] ? lv('warn', 'Riesgo aumentado', '↑') : lv('ok', 'Sin riesgo', '✓');
   }
-  o.icc = cint && cad ? cint / cad : null;
+  o.icc = cint > 0 && cad > 0 ? cint / cad : null;
   o.iccCl = null;
   if (o.icc != null && sexo) {
     const lim = sexo === 'M' ? 0.90 : 0.85;
@@ -391,7 +406,7 @@ function calc(p) {
   // Antropometría muscular y Heymsfield AMBc
   const cb = num(a.cb), tri = num(a.pct);
   o.cmb = cb != null && tri != null ? cb - Math.PI * tri / 10 : null;
-  o.amb = o.cmb != null ? o.cmb * o.cmb / (4 * Math.PI) : null;
+  o.amb = o.cmb != null ? Math.pow(Math.max(0, o.cmb), 2) / (4 * Math.PI) : null;
   o.ambc = null;
   if (o.amb != null && (sexo === 'M' || sexo === 'F')) {
     o.ambc = sexo === 'M' ? Math.max(0, o.amb - 10) : Math.max(0, o.amb - 6.5);
@@ -498,15 +513,17 @@ function calc(p) {
   const F = r.formula, W = o.wCalc, A = edad, M = sexo === 'M';
   o.kgMode = !!(FORMULAS.find(x => x.k === F) || {}).kg;
   let geb = null;
+  let pregTrimAdd = 0;
   if (F === 'riss') {
     geb = riissRes.vct;
   } else if (F === 'embarazo_iom' && W && talla && A != null) {
-    const baseGeb = 10 * W + 6.25 * talla - 5 * A - 161;
+    // GEB basal materno (Mifflin mujer); adición IOM (0 / +340 / +452) se suma al GET, NO se multiplica por FA × FE
+    geb = 10 * W + 6.25 * talla - 5 * A - 161;
     const sem = semGest || 20;
-    const trimAdd = sem < 14 ? 0 : sem < 28 ? 340 : 452;
-    geb = baseGeb + trimAdd;
-  } else if (F === 'who_ped' && W) {
-    const mAge = edadMeses != null ? edadMeses / 12 : (A != null ? A : 5);
+    pregTrimAdd = sem < 14 ? 0 : sem < 28 ? 340 : 452;
+  } else if (F === 'who_ped' && W && (sexo === 'M' || sexo === 'F')) {
+    const effPed = getPatientEffectiveAge(A, edadMeses);
+    const mAge = effPed.totalYears != null ? effPed.totalYears : 5;
     if (M) {
       geb = mAge < 3 ? 59.512 * W - 30.4 : mAge < 10 ? 22.706 * W + 504.3 : 17.686 * W + 658.2;
     } else {
@@ -520,15 +537,16 @@ function calc(p) {
   else if (F === 'cunning' && peso && o.gc != null) geb = 500 + 22 * peso * (1 - o.gc / 100);
   else if (o.kgMode) { const k = num(r.kcalkg); if (W && k) geb = k * W; }
   o.geb = geb;
+  o.pregTrimAdd = pregTrimAdd;
   o.af = num(r.actVal) ?? 1;
   o.fe = num(r.estVal) ?? 1;
 
   // Factor Térmico de los Alimentos (ETA / TEF: 0 % por defecto para evitar duplicación sobre GEB × FA × FE)
   const etaPct = r.etaPct !== undefined && r.etaPct !== '' ? (num(r.etaPct) ?? 0) : 0;
   o.etaPct = etaPct;
-  o.etaKcal = geb == null ? 0 : Math.round(geb * (etaPct / 100));
+  o.etaKcal = geb == null || o.kgMode || F === 'riss' ? 0 : Math.round(geb * (etaPct / 100));
 
-  o.get = geb == null ? null : (o.kgMode || F === 'riss') ? geb : Math.round(geb * o.af * o.fe + o.etaKcal);
+  o.get = geb == null ? null : (o.kgMode || F === 'riss') ? geb : Math.round(geb * o.af * o.fe + o.etaKcal + pregTrimAdd);
   o.ajuste = num(r.ajuste) || 0;
   o.vct = o.get == null ? null : o.get + o.ajuste;
   o.kcalkg = o.vct && W ? o.vct / W : null;
@@ -1041,7 +1059,14 @@ function reportText(p, o) {
   const g = p.gen;
   const lab = (map, list) => list.filter(x => map[x[0]]).map(x => x[1]);
   L.push('FICHA DE VALORACIÓN Y PLAN NUTRICIONAL');
-  L.push(`Paciente: ${g.nombre || '—'} | Edad: ${g.edad || '—'} años | Sexo: ${g.sexo === 'M' ? 'Masculino' : g.sexo === 'F' ? 'Femenino' : '—'} | Fecha: ${g.fecha || '—'}`);
+  const edadTxt = (g.edad !== '' && g.edad != null && g.edadMeses !== '' && g.edadMeses != null)
+    ? `${g.edad} años ${g.edadMeses} meses`
+    : (g.edad !== '' && g.edad != null)
+      ? `${g.edad} años`
+      : (g.edadMeses !== '' && g.edadMeses != null)
+        ? `${g.edadMeses} meses`
+        : '—';
+  L.push(`Paciente: ${g.nombre || '—'} | Edad: ${edadTxt} | Sexo: ${g.sexo === 'M' ? 'Masculino' : g.sexo === 'F' ? 'Femenino' : '—'} | Fecha: ${g.fecha || '—'}`);
   L.push(`Diagnóstico médico: ${g.dx || '—'}`);
   L.push(`Motivo de consulta: ${g.motivo || '—'}`);
   L.push('');
@@ -1109,7 +1134,10 @@ function reportText(p, o) {
   const F = FORMULAS.find(x => x.k === p.req.formula);
   L.push(`Fórmula: ${F.n}${o.kgMode ? ' (' + p.req.kcalkg + ' kcal/kg)' : ''} | Peso de cálculo: ${f1(o.wCalc)} kg`);
   if (o.geb != null) {
-    L.push(`GEB ${f0(o.geb)} kcal${o.kgMode ? '' : ` × AF ${o.af} × FE ${o.fe} + ETA ${f0(o.etaKcal)} kcal (${o.etaPct ?? 10}%) = GET ${f0(o.get)} kcal`} | Ajuste ${o.ajuste > 0 ? '+' : ''}${f0(o.ajuste)} kcal | VCT ${f0(o.vct)} kcal`);
+    const isDirect = o.kgMode || p.req.formula === 'riss';
+    const addIomStr = o.pregTrimAdd > 0 ? ` + ${o.pregTrimAdd} kcal (IOM)` : '';
+    const etaStr = o.etaKcal > 0 ? ` + ETA ${f0(o.etaKcal)} kcal (${o.etaPct ?? 0}%)` : '';
+    L.push(`${isDirect ? (p.req.formula === 'riss' ? 'Tabla RIISS / INCAP' : 'Energía directa') : 'GEB'} ${f0(o.geb)} kcal${isDirect ? ` = GET ${f0(o.get)} kcal` : ` × AF ${o.af} × FE ${o.fe}${etaStr}${addIomStr} = GET ${f0(o.get)} kcal`} | Ajuste ${o.ajuste > 0 ? '+' : ''}${f0(o.ajuste)} kcal | VCT ${f0(o.vct)} kcal`);
   }
   if (o.macros) {
     const m = o.macros;
@@ -1266,11 +1294,14 @@ function Check({ path, label }) {
   );
 }
 
-function Metric({ label, value, unit, flag, note }) {
+function Metric({ label, value, unit, flag, note, fxId }) {
   return (
     <div className="flex items-start justify-between gap-4 py-3 border-b border-line last:border-0">
       <div className="min-w-0">
-        <div className="text-sm font-medium text-ink">{label}</div>
+        <div className="text-sm font-medium text-ink flex flex-wrap items-center gap-1.5">
+          <span>{label}</span>
+          {fxId && <FxBtn id={fxId} />}
+        </div>
         {note && <div className="hint">{note}</div>}
       </div>
       <div className="flex flex-col items-end gap-1.5 text-right shrink-0">
@@ -1689,7 +1720,10 @@ function SubA() {
 
         <div className="grid gap-5 content-start xl:col-span-4 min-w-0">
           <section className="card p-5 sm:p-6">
-            <div className="eyebrow">Índice de masa corporal</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="eyebrow">Índice de masa corporal</div>
+              <FxBtn id="imc" />
+            </div>
             <div className="flex items-end gap-2 mt-2">
               <span className="num tabular-nums text-4xl font-semibold text-ink leading-none">{f1(c.imc)}</span>
               <span className="text-sm text-muted pb-1">kg/m²</span>
@@ -1699,22 +1733,23 @@ function SubA() {
               {c.imcCl && <span className="hint" style={{ margin: 0 }}>{c.imcEscala}</span>}
             </div>
             {!c.imcCl && <p className="hint">Ingrese peso y talla para calcular.</p>}
+            <FxLine id="imc" className="mt-3" />
           </section>
           <section className="card p-5 sm:p-6">
             <div className="eyebrow mb-2">Indicadores antropométricos</div>
             {c.pesoSeco != null && (
-              <Metric label="Peso seco estimado" value={f1(c.pesoSeco)} unit="kg" note={c.imcSeco != null ? `IMC peso seco: ${f1(c.imcSeco)} kg/m²` : 'Para pacientes con edema o ascitis'} />
+              <Metric fxId="peso_seco" label="Peso seco estimado" value={f1(c.pesoSeco)} unit="kg" note={c.imcSeco != null ? `IMC peso seco: ${f1(c.imcSeco)} kg/m²` : 'Para pacientes con edema o ascitis'} />
             )}
-            <Metric label="Cambio de peso" value={c.cambio == null ? '—' : fs(-c.cambio)} unit="%" flag={c.cambioCl} note={c.cambio == null ? 'Requiere peso actual y habitual' : 'Respecto al peso habitual'} />
-            <Metric label="Peso ideal (Hamwi)" value={f1(c.pi)} unit="kg" note={c.pctPI != null ? f0(c.pctPI) + ' % del peso ideal' : 'Requiere talla y sexo'} />
-            <Metric label="Rango de peso saludable" value={c.rango ? f1(c.rango[0]) + ' – ' + f1(c.rango[1]) : '—'} unit="kg" note="IMC de 18.5 a 24.9" />
-            <Metric label="Peso ajustado" value={f1(c.pAj)} unit="kg" note="Ideal + 25 % del exceso; igual al real si está bajo el ideal" />
-            <Metric label="Cintura" value={f1(c.cintura)} unit="cm" flag={c.cinturaCl} />
-            <Metric label="Índice cintura/cadera" value={f2(c.icc)} flag={c.iccCl} />
-            <Metric label="Circunferencia muscular del brazo (CMB)" value={f1(c.cmb)} unit="cm" note="Brazo − π × pliegue tricipital" />
-            <Metric label="Área muscular del brazo (AMB)" value={f1(c.amb)} unit="cm²" note="Fórmula clásica no corregida" />
-            <Metric label="AMB corregida (AMBc Heymsfield)" value={f1(c.ambc)} unit="cm²" note={c.sexo ? (c.sexo === 'M' ? 'AMB − 10 cm² (descuenta hueso en hombres)' : 'AMB − 6.5 cm² (mujeres)') : 'Requiere sexo'} />
-            <Metric label="Grasa corporal estimada" value={f1(c.gc)} unit="%" note={c.mg != null ? `Masa grasa ${f1(c.mg)} kg · masa libre ${f1(c.mlg)} kg` : 'Requiere los 4 pliegues, edad y sexo'} />
+            <Metric fxId="cambio_peso" label="Cambio de peso" value={c.cambio == null ? '—' : fs(-c.cambio)} unit="%" flag={c.cambioCl} note={c.cambio == null ? 'Requiere peso actual y habitual' : 'Respecto al peso habitual'} />
+            <Metric fxId="peso_ideal" label="Peso ideal (Hamwi)" value={f1(c.pi)} unit="kg" note={c.pctPI != null ? f0(c.pctPI) + ' % del peso ideal' : 'Requiere talla y sexo'} />
+            <Metric fxId="rango_saludable" label="Rango de peso saludable" value={c.rango ? f1(c.rango[0]) + ' – ' + f1(c.rango[1]) : '—'} unit="kg" note={c.rangoLabel || 'IMC de 18.5 a 24.9'} />
+            <Metric fxId="peso_ajustado" label="Peso ajustado" value={f1(c.pAj)} unit="kg" note="Ideal + 25 % del exceso; igual al real si está bajo el ideal" />
+            <Metric fxId="cintura" label="Cintura" value={f1(c.cintura)} unit="cm" flag={c.cinturaCl} />
+            <Metric fxId="icc" label="Índice cintura/cadera" value={f2(c.icc)} flag={c.iccCl} />
+            <Metric fxId="cmb" label="Circunferencia muscular del brazo (CMB)" value={f1(c.cmb)} unit="cm" note="CB (cm) − π × [PCT (mm) ÷ 10]" />
+            <Metric fxId="amb" label="Área muscular del brazo (AMB)" value={f1(c.amb)} unit="cm²" note="Fórmula clásica no corregida" />
+            <Metric fxId="ambc" label="AMB corregida (AMBc Heymsfield)" value={f1(c.ambc)} unit="cm²" note={c.sexo ? (c.sexo === 'M' ? 'AMB − 10 cm² (descuenta hueso en hombres)' : 'AMB − 6.5 cm² (mujeres)') : 'Requiere sexo'} />
+            <Metric fxId="grasa_corporal" label="Grasa corporal estimada" value={f1(c.gc)} unit="%" note={c.mg != null ? `Masa grasa ${f1(c.mg)} kg · masa libre ${f1(c.mlg)} kg` : 'Requiere los 4 pliegues, edad y sexo'} />
           </section>
         </div>
       </div>
@@ -1991,7 +2026,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
         <button
           type="button"
           onClick={() => confirmBioField(b.k)}
-          className="min-h-[44px] sm:min-h-[42px] px-3 py-1.5 rounded-full border border-warn-border bg-warn-soft text-warn text-xs font-semibold hover:brightness-95 transition inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] px-3 py-1.5 rounded-full border border-warn-border bg-warn-soft text-warn text-xs font-semibold hover:brightness-95 transition inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           title="Valor autocompletado por escáner. Haga clic para confirmar tras verificar contra el informe."
           aria-label={`Confirmar valor escaneado de ${b.n}`}
         >
@@ -2018,6 +2053,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
   const hemoAlteredItems = c.hemograma?.alteredItems || [];
   const abnormalItems = [...chemAbnormalItems, ...hemoAlteredItems];
   const chemFilledCount = c.bio.filter(b => b.v != null).length;
+  const formulaCtx = useFormulaInspector();
   const hemoFilledCount = c.hemograma?.filledCount || 0;
   const filledCount = chemFilledCount + hemoFilledCount;
   const totalBioParamCount = c.bio.length + (c.hemograma?.items?.length || 0);
@@ -2122,23 +2158,45 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
       {/* Columna principal: Química sanguínea + Hemograma completo SIS (MINSAL) */}
       <div className="grid gap-6 min-w-0 xl:col-span-8">
       <section className="card p-5 sm:p-6 min-w-0">
-        {/* Franja compacta en vivo para móvil/tablet (< xl) */}
+        {/* Franja compacta interactiva en vivo para móvil/tablet (< xl) */}
         <div className="xl:hidden flex flex-wrap items-center gap-2 mb-4">
-          <span className="pill na">
+          <button
+            type="button"
+            onClick={(e) => formulaCtx?.openFormula('egfr', null, e.currentTarget)}
+            className="pill na cursor-pointer hover:border-brand transition-colors min-h-[34px] touch-manipulation"
+            title="Ver fórmula y pasos CKD-EPI 2021"
+          >
             TFG <strong className="num tabular-nums text-ink">{c.egfr != null ? `${f1(c.egfr)} mL/min` : '—'}</strong>
-          </span>
-          <span className="pill na">
+            <span className="font-mono text-[10px] text-brand-dark font-bold ml-0.5" aria-hidden="true">fx</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => formulaCtx?.openFormula('calcio_corregido', null, e.currentTarget)}
+            className="pill na cursor-pointer hover:border-brand transition-colors min-h-[34px] touch-manipulation"
+            title="Ver fórmula de Payne"
+          >
             Ca corr. <strong className="num tabular-nums text-ink">{c.caCorregido != null ? `${f1(c.caCorregido)} mg/dL` : '—'}</strong>
-          </span>
+            <span className="font-mono text-[10px] text-brand-dark font-bold ml-0.5" aria-hidden="true">fx</span>
+          </button>
           {c.hemograma?.rtl && (
-            <span className={`pill ${c.hemograma.rtl.level}`}>
+            <button
+              type="button"
+              onClick={(e) => formulaCtx?.openFormula('rtl', null, e.currentTarget)}
+              className={`pill ${c.hemograma.rtl.level} cursor-pointer min-h-[34px] touch-manipulation`}
+              title="Ver fórmula RTL"
+            >
               RTL <strong className="num tabular-nums">{f0(c.hemograma.rtl.value)}</strong>
-            </span>
+            </button>
           )}
           {c.hemograma?.anemia && (
-            <span className={`pill ${c.hemograma.anemia.level}`}>
+            <button
+              type="button"
+              onClick={(e) => formulaCtx?.openFormula('anemia', null, e.currentTarget)}
+              className={`pill ${c.hemograma.anemia.level} cursor-pointer min-h-[34px] touch-manipulation`}
+              title="Ver clasificación morfológica de anemia"
+            >
               Anemia · <strong className="num tabular-nums">Hb {c.hemograma.anemia.hb}</strong>
-            </span>
+            </button>
           )}
           <span className={`pill ${abnormalItems.length > 0 ? 'warn' : 'ok'}`}>
             Alterados <strong className="num tabular-nums">{abnormalItems.length}</strong>
@@ -2149,6 +2207,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <h3 className="h3 mb-0">Parámetros bioquímicos</h3>
+              <FxBtn id="bio_rangos" variant="chip" label="Origen rangos" />
               {sexLabel ? (
                 <span className="pill na">
                   Ref: {sexLabel}{ageLabel ? ` · ${ageLabel}` : ''}
@@ -2177,7 +2236,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
               />
               <button
                 type="button"
-                className="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-2"
+                className="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center flex items-center gap-2"
                 onClick={() => scanInputRef.current?.click()}
                 disabled={scanLoading}
                 aria-busy={scanLoading}
@@ -2206,7 +2265,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
               <input
                 id="f-bio-fecha"
                 type="date"
-                className="inp min-h-[44px] sm:min-h-[42px]"
+                className="inp min-h-[44px] sm:min-h-[44px] sm:min-h-[42px]"
                 value={p.bio.fecha ?? ''}
                 onChange={e => set('bio.fecha', e.target.value)}
                 aria-label="Fecha de los exámenes de laboratorio"
@@ -2221,7 +2280,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                   ref={searchInputRef}
                   id="f-bio-search"
                   type="text"
-                  className="inp pl-9 pr-11 min-h-[44px] sm:min-h-[42px]"
+                  className="inp pl-9 pr-11 min-h-[44px] sm:min-h-[44px] sm:min-h-[42px]"
                   placeholder="Ej. glucosa, Hb, MCV, plaquetas, TGO..."
                   value={bioSearch}
                   onChange={e => setBioSearch(e.target.value)}
@@ -2238,7 +2297,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                   <button
                     type="button"
                     onClick={() => setBioSearch('')}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center text-muted hover:text-ink"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] sm:min-h-[44px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center text-muted hover:text-ink"
                     aria-label="Limpiar búsqueda"
                   >
                     <X className="w-4 h-4" />
@@ -2265,7 +2324,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             <button
               type="button"
               onClick={handleCancelLabScan}
-              className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs shrink-0"
+              className="btn btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] text-xs shrink-0"
             >
               Cancelar
             </button>
@@ -2284,7 +2343,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             <button
               type="button"
               onClick={() => setScanError('')}
-              className="min-h-[44px] min-w-[44px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center text-muted hover:text-ink shrink-0 -my-2 -mr-2"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[44px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center text-muted hover:text-ink shrink-0 -my-2 -mr-2"
               aria-label="Cerrar aviso del escáner"
             >
               <X className="w-4 h-4" />
@@ -2312,7 +2371,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                   <button
                     type="button"
                     onClick={() => { setBioSearch(''); setCatFilter('unverified'); }}
-                    className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center"
+                    className="btn btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center"
                   >
                     Ver solo por verificar
                   </button>
@@ -2321,7 +2380,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                   <button
                     type="button"
                     onClick={handleUndoLabScan}
-                    className="btn btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
+                    className="btn btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
                   >
                     <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                     <span>Deshacer escaneo</span>
@@ -2330,7 +2389,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                 <button
                   type="button"
                   onClick={confirmAllBioFields}
-                  className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
+                  className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] text-xs flex-1 sm:flex-none justify-center flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   <span>Confirmar todos</span>
@@ -2362,7 +2421,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             <button
               type="button"
               onClick={() => setLastQuickSaved(null)}
-              className="btn btn-sm min-h-[42px] px-2.5 text-muted"
+              className="btn btn-sm min-h-[44px] sm:min-h-[42px] px-2.5 text-muted"
               aria-label="Cerrar confirmación"
             >
               <X className="w-3.5 h-3.5" />
@@ -2409,7 +2468,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                         inputMode="decimal"
                         min="0"
                         step="any"
-                        className={`inp min-h-[44px] sm:min-h-[42px] num tabular-nums ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
+                        className={`inp min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] num tabular-nums ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
                         placeholder="Valor"
                         value={quickVal}
                         onKeyDown={e => {
@@ -2425,7 +2484,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                     <span className="text-xs text-muted shrink-0 max-w-20 truncate">{b.u}</span>
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[42px] px-4 shrink-0"
+                      className="btn btn-primary btn-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] px-4 shrink-0"
                       onClick={() => handleQuickDone(b)}
                     >
                       Listo
@@ -2475,7 +2534,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             <button
               type="button"
               aria-pressed={effectiveFilter === 'all'}
-              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'all' ? 'btn-primary' : ''}`}
+              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'all' ? 'btn-primary' : ''}`}
               onClick={() => { setBioSearch(''); setCatFilter('all'); }}
             >
               Todos (<span className="num tabular-nums">{totalBioParamCount}</span>)
@@ -2483,7 +2542,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
             <button
               type="button"
               aria-pressed={effectiveFilter === 'hemograma'}
-              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'hemograma' ? 'btn-primary' : 'btn-secondary'}`}
+              className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'hemograma' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => { setBioSearch(''); setCatFilter('hemograma'); }}
             >
               Hemograma (SIS)
@@ -2493,7 +2552,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
               <button
                 type="button"
                 aria-pressed={effectiveFilter === 'unverified'}
-                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'unverified' ? 'btn-primary' : 'border-warn text-warn bg-warn-soft/50 hover:bg-warn-soft hover:border-warn hover:text-warn'}`}
+                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'unverified' ? 'btn-primary' : 'border-warn text-warn bg-warn-soft/50 hover:bg-warn-soft hover:border-warn hover:text-warn'}`}
                 onClick={() => { setBioSearch(''); setCatFilter('unverified'); }}
               >
                 Por verificar (<span className="num tabular-nums">{unverifiedKeys.length}</span>)
@@ -2503,7 +2562,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
               <button
                 type="button"
                 aria-pressed={effectiveFilter === 'altered'}
-                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'altered' ? 'btn-primary' : ''}`}
+                className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] ${effectiveFilter === 'altered' ? 'btn-primary' : ''}`}
                 onClick={() => { setBioSearch(''); setCatFilter('altered'); }}
               >
                 Alterados (<span className="num tabular-nums">{abnormalItems.length}</span>)
@@ -2517,7 +2576,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                   key={cat.id}
                   type="button"
                   aria-pressed={effectiveFilter === cat.id}
-                  className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[42px] ${effectiveFilter === cat.id ? 'btn-primary' : ''}`}
+                  className={`btn btn-sm text-xs shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] ${effectiveFilter === cat.id ? 'btn-primary' : ''}`}
                   onClick={() => { setBioSearch(''); setCatFilter(cat.id); }}
                 >
                   {cat.label}
@@ -2538,7 +2597,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
               </div>
               <button
                 type="button"
-                className="btn btn-sm min-h-[42px]"
+                className="btn btn-sm min-h-[44px] sm:min-h-[42px]"
                 onClick={() => { setBioSearch(''); setCatFilter('all'); }}
               >
                 Ver todos los paneles
@@ -2585,7 +2644,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                                     type="number"
                                     min="0"
                                     step="any"
-                                    className={`inp num tabular-nums min-h-[44px] sm:min-h-[42px] text-center ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
+                                    className={`inp num tabular-nums min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] text-center ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
                                     inputMode="decimal"
                                     placeholder="—"
                                     value={p.bio[b.k] ?? ''}
@@ -2648,7 +2707,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
                                       type="number"
                                       min="0"
                                       step="any"
-                                      className={`inp num tabular-nums text-sm min-h-[44px] sm:min-h-[42px] px-2.5 ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
+                                      className={`inp num tabular-nums text-sm min-h-[44px] sm:min-h-[44px] sm:min-h-[42px] px-2.5 ${isUnverified ? 'border-warn bg-warn-soft/40' : ''}`}
                                       inputMode="decimal"
                                       value={p.bio[b.k] ?? ''}
                                       onKeyDown={e => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
@@ -2700,7 +2759,10 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
       {/* Panel lateral en vivo */}
       <aside className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:col-span-4 xl:sticky xl:top-[9.5rem] xl:max-h-[calc(100vh-10.5rem)] xl:overflow-y-auto min-w-0">
         <section className="card p-5 grid gap-2">
-          <div className="eyebrow">Tasa de Filtración Glomerular (CKD-EPI 2021)</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="eyebrow">Tasa de Filtración Glomerular (CKD-EPI 2021)</div>
+            <FxBtn id="egfr" />
+          </div>
           <div className="flex items-baseline gap-2 flex-wrap">
             <span className="num tabular-nums text-2xl font-semibold text-ink">{c.egfr != null ? f1(c.egfr) : '—'}</span>
             <span className="text-xs text-muted">mL/min/1.73 m²</span>
@@ -2709,10 +2771,14 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
           <div className="text-xs text-muted">
             {c.egfrStage || 'Requiere creatinina sérica, edad y sexo del paciente.'}
           </div>
+          <FxLine id="egfr" />
         </section>
 
         <section className="card p-5 grid gap-2">
-          <div className="eyebrow">Calcio Corregido por Albúmina</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="eyebrow">Calcio Corregido por Albúmina</div>
+            <FxBtn id="calcio_corregido" />
+          </div>
           <div className="flex items-baseline gap-2 flex-wrap">
             <span className="num tabular-nums text-2xl font-semibold text-ink">{c.caCorregido != null ? f1(c.caCorregido) : '—'}</span>
             <span className="text-xs text-muted">mg/dL</span>
@@ -2721,10 +2787,14 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
           <div className="text-xs text-muted">
             {c.caCorregido != null ? 'Fórmula de Payne: Ca + 0.8 × (4.0 − Albúmina).' : 'Requiere calcio y albúmina sérica.'}
           </div>
+          <FxLine id="calcio_corregido" />
         </section>
 
         <section className="card p-5 grid gap-2">
-          <div className="eyebrow">Recuento Total de Linfocitos (RTL)</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="eyebrow">Recuento Total de Linfocitos (RTL)</div>
+            <FxBtn id="rtl" />
+          </div>
           <div className="flex items-baseline gap-2 flex-wrap">
             <span className="num tabular-nums text-2xl font-semibold text-ink">
               {c.hemograma?.rtl ? f0(c.hemograma.rtl.value) : '—'}
@@ -2737,10 +2807,14 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
               ? `${c.hemograma.rtl.sourceLabel} (${c.hemograma.rtl.range}).`
               : 'Requiere Linfocitos # o Glóbulos Blancos + Linfocitos % en Hemograma.'}
           </div>
+          <FxLine id="rtl" />
           {c.hemograma?.anemia && (
             <div className="pt-2 mt-1 border-t border-line grid gap-1.5 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="eyebrow">Anemia (orientativa)</div>
+                <div className="eyebrow flex items-center gap-1.5">
+                  <span>Anemia (orientativa)</span>
+                  <FxBtn id="anemia" />
+                </div>
                 <Pill f={{ level: c.hemograma.anemia.level, label: c.hemograma.anemia.shortLabel, dir: '↓' }} />
               </div>
               <div className="text-xs font-semibold text-ink leading-snug break-words">
@@ -2804,12 +2878,13 @@ function SubC() {
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Alto riesgo de síndrome de realimentación (NICE / ASPEN)
             </span>
             <span className="pill warn">Vigilar P, K y Mg cada 12–24 h</span>
+            <FxBtn id="refeeding" variant="chip" label="Criterios y origen" />
           </div>
           <p className="text-sm text-ink leading-relaxed">
             Factores detectados: <strong>{c.refeeding.reasons.join('; ')}</strong>.
           </p>
           <p className="text-xs text-muted leading-relaxed">
-            Recomendación: Iniciar alimentación a <span className="num tabular-nums font-medium text-ink">10–15 kcal/kg/día</span>, suplementar tiamina antes de los hidratos de carbono y monitorizar electrolitos.
+            Recomendación: Iniciar alimentación a <span className="num tabular-nums font-medium text-ink">10–20 kcal/kg/día</span> (ASPEN 2020; iniciar ≤ 10 kcal/kg/día en riesgo muy alto NICE CG32), suplementar tiamina antes de los hidratos de carbono y monitorizar electrolitos.
           </p>
         </section>
       )}
@@ -2855,7 +2930,10 @@ function SubC() {
       <section className="card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="h3" style={{ margin: 0 }}>Tamizaje de desnutrición (criterios ASPEN/AND)</h3>
-          <span className={'pill num tabular-nums ' + t.level}>{t.n} de 6 características</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <FxBtn id="aspen_and" variant="chip" label="Criterios y origen" />
+            <span className={'pill num tabular-nums ' + t.level}>{t.n} de 6 características</span>
+          </div>
         </div>
         <p className="text-sm mt-3 text-ink">{t.msg}</p>
         {t.crit.length > 0 && (
@@ -2914,6 +2992,7 @@ function SubD() {
             </div>
             <div className="mt-4 pt-3 border-t border-line">
               <Metric
+                fxId="adec_kcal_ingesta"
                 label="Adecuación de energía"
                 value={c.adecKcal == null ? '—' : f0(c.adecKcal)}
                 unit="% del VCT"
@@ -2921,6 +3000,7 @@ function SubD() {
                 note={c.vct ? null : 'Calcule el VCT en Requerimientos'}
               />
               <Metric
+                fxId="adec_prot_ingesta"
                 label="Adecuación de proteína"
                 value={c.adecProt == null ? '—' : f0(c.adecProt)}
                 unit="% de la meta"
@@ -3111,7 +3191,7 @@ function TabReq() {
               </p>
             </div>
             {r.formula !== 'embarazo_iom' && (
-              <button className="btn btn-sm btn-primary shrink-0 min-h-[42px]" onClick={() => onFormula('embarazo_iom')}>
+              <button className="btn btn-sm btn-primary shrink-0 min-h-[44px] sm:min-h-[42px]" onClick={() => onFormula('embarazo_iom')}>
                 Usar IOM Gestación
               </button>
             )}
@@ -3129,7 +3209,7 @@ function TabReq() {
               </p>
             </div>
             {r.formula !== 'who_ped' && (
-              <button className="btn btn-sm btn-primary shrink-0 min-h-[42px]" onClick={() => onFormula('who_ped')}>
+              <button className="btn btn-sm btn-primary shrink-0 min-h-[44px] sm:min-h-[42px]" onClick={() => onFormula('who_ped')}>
                 Usar OMS Pediátrico
               </button>
             )}
@@ -3142,10 +3222,11 @@ function TabReq() {
               <span className="pill crit">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Precaución: Síndrome de Realimentación
               </span>
-              <span className="pill warn num tabular-nums">10–15 kcal/kg/día{c.wCalc ? ` (~${f0(c.wCalc * 12)} kcal)` : ''}</span>
+              <span className="pill warn num tabular-nums">10–20 kcal/kg/día{c.wCalc ? ` (~${f0(c.wCalc * 10)}–${f0(c.wCalc * 20)} kcal)` : ''}</span>
+              <FxBtn id="refeeding" variant="chip" label="Criterios y origen" />
             </div>
             <p className="text-xs text-muted leading-relaxed">
-              Pautar inicio gradual con bajo aporte de carbohidratos simples, tiamina previa y progresión cada 48–72 h vigilando fósforo, potasio y magnesio.
+              ASPEN 2020 (≤ 10 kcal/kg/día en riesgo muy alto NICE CG32). Pautar inicio gradual con bajo aporte de carbohidratos simples, tiamina previa y progresión cada 48–72 h vigilando fósforo, potasio y magnesio.
             </p>
           </div>
         )}
@@ -3161,10 +3242,11 @@ function TabReq() {
                 <span className="font-semibold text-sm text-ink">
                   {c.riissCalc.dietaNombre}
                 </span>
+                <FxBtn id="riss_energy" variant="chip" label="Tabla y proceso" />
               </div>
               <button
                 type="button"
-                className="btn btn-sm btn-primary min-h-[42px]"
+                className="btn btn-sm btn-primary min-h-[44px] sm:min-h-[42px]"
                 onClick={() => {
                   if (c.riissCalc?.macros) {
                     upd(x => {
@@ -3238,7 +3320,7 @@ function TabReq() {
               <div className="flex flex-wrap items-center gap-3 text-xs bg-sunken p-3 rounded-xl border border-line">
                 <span className="font-medium text-muted">Estado de lactancia (adicional INCAP):</span>
                 <select
-                  className="inp flex-1 min-h-[42px]"
+                  className="inp flex-1 min-h-[44px] sm:min-h-[42px]"
                   value={p.gen?.lactanciaEtapa || ''}
                   onChange={e => {
                     const val = e.target.value;
@@ -3302,7 +3384,7 @@ function TabReq() {
             </div>
             <button
               type="button"
-              className="btn btn-sm btn-secondary shrink-0 min-h-[42px]"
+              className="btn btn-sm btn-secondary shrink-0 min-h-[44px] sm:min-h-[42px]"
               onClick={() => onFormula('riss')}
             >
               Usar RIISS 2014
@@ -3311,7 +3393,11 @@ function TabReq() {
         )}
 
         <section className="card p-5 sm:p-6">
-          <h3 className="h3">Gasto energético</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h3 className="h3 mb-0">Gasto energético</h3>
+            <FxBtn id="geb" variant="chip" label="Fórmula y origen" />
+          </div>
+          <FxLine id="geb" className="mb-4" />
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Fórmula" className="sm:col-span-2" hint={F.d}>
               <Sel path="req.formula" options={FORMULAS.map(x => [x.k, x.n])} onChange={onFormula} />
@@ -3332,7 +3418,7 @@ function TabReq() {
                 <In path="req.kcalkg" num unit="kcal/kg" />
               </Field>
             )}
-            {!F.kg && (
+            {!F.kg && F.k !== 'riss' && (
               <>
                 <div className="grid gap-2.5">
                   <Field label="Factor de actividad física">
@@ -3384,7 +3470,10 @@ function TabReq() {
 
         <section className="card p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h3 className="h3" style={{ margin: 0 }}>Distribución de macronutrientes</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="h3" style={{ margin: 0 }}>Distribución de macronutrientes</h3>
+              <FxBtn id="macros" variant="chip" label="Atwater y pasos" />
+            </div>
             <div className="seg" role="group" aria-label="Modo de entrada">
               <button aria-pressed={r.modo === 'pct'} onClick={() => switchMode('pct')}>% del VCT</button>
               <button aria-pressed={r.modo === 'gkg'} onClick={() => switchMode('gkg')}>g por kg</button>
@@ -3461,7 +3550,7 @@ function TabReq() {
             </table>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button className="btn btn-sm min-h-[42px]" onClick={choDiff}>Carbohidratos por diferencia</button>
+            <button className="btn btn-sm min-h-[44px] sm:min-h-[42px]" onClick={choDiff}>Carbohidratos por diferencia</button>
             {m && (
               <span className={'pill num tabular-nums ' + (m.okTotal ? 'ok' : 'warn')}>
                 {m.okTotal ? '✓ La distribución cierra con el VCT' : (m.diff > 0 ? '↑ Excede el VCT en ' : '↓ Falta para el VCT: ') + f0(Math.abs(m.diff)) + ' kcal'}
@@ -3471,47 +3560,72 @@ function TabReq() {
         </section>
       </div>
 
-      <div className="grid gap-5 content-start xl:col-span-4 xl:sticky xl:top-[9.5rem] min-w-0">
+      <div className="grid gap-5 content-start xl:col-span-4 xl:sticky xl:top-[9.5rem] xl:max-h-[calc(100vh-10.5rem)] xl:overflow-y-auto xl:pr-1 min-w-0">
         <section className="card p-5 sm:p-6">
-          <div className="eyebrow">Valor calórico total</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="eyebrow">Valor calórico total</div>
+            <FxBtn id="vct" />
+          </div>
           <div className="flex items-end gap-2 mt-2">
             <span className="num tabular-nums text-4xl font-semibold text-ink leading-none">{f0(c.vct)}</span>
             <span className="text-sm text-muted pb-1">kcal/día</span>
           </div>
           {c.kcalkg != null && <div className="text-sm text-muted mt-1.5 num tabular-nums">{f1(c.kcalkg)} kcal/kg de peso de cálculo</div>}
           {need && <p className="hint">{need}</p>}
-          <div className="mt-5 text-sm">
-            <div className="flex justify-between py-2 border-b border-line">
-              <span>{F.kg ? 'Energía por kilo × peso' : 'GEB'}</span>
-              <span className="num tabular-nums">{f0(c.geb)} kcal</span>
+          <FxLine id="vct" className="mt-3" />
+          {r.pesoBase === 'ideal' && c.imc != null && (c.imc < 18.5 || c.imc >= 30) && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <span className="pill warn">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                {c.imc < 18.5 ? 'Peso ideal manual con IMC < 18.5' : 'Peso ideal manual con IMC ≥ 30'}
+              </span>
+              <FxBtn id="peso_calculo_seguridad" />
             </div>
-            {!F.kg && (
+          )}
+          <div className="mt-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-line">
+              <span className="min-w-0 inline-flex items-center gap-1.5 flex-wrap">
+                <span>{F.kg ? 'Energía por kilo × peso' : F.k === 'riss' ? 'Energía RIISS / INCAP' : 'GEB'}</span>
+                <FxBtn id="geb" />
+              </span>
+              <span className="num tabular-nums whitespace-nowrap shrink-0">{f0(c.geb)} kcal</span>
+            </div>
+            {!F.kg && F.k !== 'riss' && (
               <>
-                <div className="flex justify-between py-2 border-b border-line">
-                  <span className="text-muted">× Factor de actividad</span>
-                  <span className="num tabular-nums">{c.af}</span>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-line">
+                  <span className="text-muted min-w-0">× Factor de actividad</span>
+                  <span className="num tabular-nums whitespace-nowrap shrink-0">{c.af}</span>
                 </div>
-                <div className="flex justify-between py-2 border-b border-line">
-                  <span className="text-muted">× Factor de estrés</span>
-                  <span className="num tabular-nums">{c.fe}</span>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-line">
+                  <span className="text-muted min-w-0">× Factor de estrés</span>
+                  <span className="num tabular-nums whitespace-nowrap shrink-0">{c.fe}</span>
                 </div>
-                <div className="flex justify-between py-2 border-b border-line">
-                  <span className="text-muted">+ Factor térmico (ETA)</span>
-                  <span className="num tabular-nums">+{f0(c.etaKcal)} kcal ({c.etaPct ?? 0}%)</span>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-line">
+                  <span className="text-muted min-w-0 inline-flex items-center gap-1.5 flex-wrap">
+                    <span>+ Factor térmico (ETA)</span>
+                    <FxBtn id="eta" />
+                  </span>
+                  <span className="num tabular-nums whitespace-nowrap shrink-0">+{f0(c.etaKcal)} kcal ({c.etaPct ?? 0}%)</span>
                 </div>
-                <div className="flex justify-between py-2 border-b border-line">
-                  <span>= Gasto energético total</span>
-                  <span className="num tabular-nums">{f0(c.get)} kcal</span>
+                {c.pregTrimAdd > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-line">
+                    <span className="text-muted min-w-0">+ Adición IOM gestación</span>
+                    <span className="num tabular-nums whitespace-nowrap shrink-0">+{f0(c.pregTrimAdd)} kcal</span>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-line">
+                  <span className="min-w-0">= Gasto energético total</span>
+                  <span className="num tabular-nums whitespace-nowrap shrink-0">{f0(c.get)} kcal</span>
                 </div>
               </>
             )}
-            <div className="flex justify-between py-2 border-b border-line">
-              <span className="text-muted">± Ajuste</span>
-              <span className="num tabular-nums">{c.ajuste > 0 ? '+' : ''}{f0(c.ajuste)} kcal</span>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-line">
+              <span className="text-muted min-w-0">± Ajuste</span>
+              <span className="num tabular-nums whitespace-nowrap shrink-0">{c.ajuste > 0 ? '+' : ''}{f0(c.ajuste)} kcal</span>
             </div>
-            <div className="flex justify-between py-2.5 font-semibold text-brand">
-              <span>= VCT</span>
-              <span className="num tabular-nums">{f0(c.vct)} kcal</span>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 font-semibold text-brand">
+              <span className="min-w-0">= VCT</span>
+              <span className="num tabular-nums whitespace-nowrap shrink-0">{f0(c.vct)} kcal</span>
             </div>
           </div>
         </section>
@@ -3538,13 +3652,56 @@ function TabReq() {
                 ))}
               </div>
               <div className="mt-4 pt-4 border-t border-line text-sm grid gap-2">
-                <div className="flex justify-between">
-                  <span className="text-muted">Fibra sugerida (14 g/1000 kcal)</span>
-                  <span className="num tabular-nums font-medium">{f0(c.fibra)} g</span>
+                {(() => {
+                  const npn = c.vct && m.p.g > 0 ? calculateNonProteinNitrogenRatio(c.vct, m.p.g) : null;
+                  const pat = p.clin?.pat || {};
+                  const hasErc = Boolean(pat.erc || (c.egfr != null && c.egfr < 60));
+                  const onDial = Boolean(pat.dialisis || pat.hd || pat.dp || /di[aá]lis|hemodi/i.test(`${p.gen?.dx || ''} ${p.gen?.antecedentes || ''}`));
+                  const hasDm = Boolean(pat.dm1 || pat.dm2 || /diabet/i.test(`${p.gen?.dx || ''} ${p.gen?.antecedentes || ''}`));
+                  const ercStage = c.egfr != null ? (c.egfr < 15 ? 5 : c.egfr < 30 ? 4 : c.egfr < 60 ? 3 : c.egfr < 90 ? 2 : 1) : (pat.erc ? 3 : null);
+                  const kdoqiRec = (hasErc || onDial) && ercStage != null
+                    ? getKDOQIProteinRecommendation({ stage: ercStage, onDialysis: onDial, hasDiabetes: hasDm })
+                    : null;
+                  return (
+                    <>
+                      {npn && (
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                          <span className="text-muted min-w-0 inline-flex items-center gap-1.5 flex-wrap">
+                            <span>Relación kcal NP : g N</span>
+                            <FxBtn id="kcal_np_n" />
+                          </span>
+                          <span className={`num tabular-nums whitespace-nowrap shrink-0 font-medium ${npn.isAlert ? 'text-warn' : 'text-ink'}`}>
+                            {npn.ratio.toFixed(1)}:1 {npn.isAlert ? '⚠' : ''}
+                          </span>
+                        </div>
+                      )}
+                      {kdoqiRec && (
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                          <span className="text-muted min-w-0 inline-flex items-center gap-1.5 flex-wrap">
+                            <span>Prot. KDOQI 2020</span>
+                            <FxBtn id="kdoqi_prot" />
+                          </span>
+                          <span className="num tabular-nums whitespace-nowrap shrink-0 font-medium text-brand-dark">
+                            {kdoqiRec.min.toFixed(2)}–{kdoqiRec.max.toFixed(2)} g/kg/d
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="text-muted min-w-0 inline-flex items-center gap-1.5 flex-wrap">
+                    <span>Fibra sugerida (14 g/1000 kcal)</span>
+                    <FxBtn id="fibra" />
+                  </span>
+                  <span className="num tabular-nums whitespace-nowrap shrink-0 font-medium">{f0(c.fibra)} g</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted">Líquidos</span>
-                  <span className="num tabular-nums font-medium">{c.liquidos ? f0(c.liquidos) + ' mL' : '—'}</span>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="text-muted min-w-0 inline-flex items-center gap-1.5 flex-wrap">
+                    <span>Líquidos</span>
+                    <FxBtn id="liquidos" />
+                  </span>
+                  <span className="num tabular-nums whitespace-nowrap shrink-0 font-medium">{c.liquidos ? f0(c.liquidos) + ' mL' : '—'}</span>
                 </div>
               </div>
             </>
@@ -3655,10 +3812,10 @@ function TabPES() {
                   <div className="min-w-0 text-sm"><PesLine it={it} /></div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-line/70">
-                  <button type="button" className="btn btn-sm min-h-[42px]" onClick={() => edit(it)}>Editar diagnóstico</button>
+                  <button type="button" className="btn btn-sm min-h-[44px] sm:min-h-[42px]" onClick={() => edit(it)}>Editar diagnóstico</button>
                   <button
                     type="button"
-                    className="btn btn-sm btn-danger min-h-[42px]"
+                    className="btn btn-sm btn-danger min-h-[44px] sm:min-h-[42px]"
                     onClick={() => {
                       if (window.confirm('¿Desea quitar este diagnóstico PES del paciente?')) {
                         remove(it.id);
@@ -3780,7 +3937,7 @@ function TabPlan() {
               <Field label="Observaciones">
                 <input id="seg-nota" className="inp" value={seg.nota} onChange={e => setSeg({ ...seg, nota: e.target.value })} />
               </Field>
-              <button className="btn btn-primary w-full min-h-[42px]" onClick={addSeg}>Registrar</button>
+              <button className="btn btn-primary w-full min-h-[44px] sm:min-h-[42px]" onClick={addSeg}>Registrar</button>
             </div>
             {/* Vista móvil de controles de peso en tarjetas */}
             <div className="sm:hidden grid gap-2.5">
@@ -3788,9 +3945,14 @@ function TabPlan() {
                 const pw = num(s.peso);
                 return (
                   <div key={s.id} className="p-3.5 rounded-xl bg-sunken border border-line grid gap-2">
-                    <div className="flex items-center justify-between gap-2 text-xs num tabular-nums">
-                      <span className="font-semibold text-ink">{s.fecha}</span>
-                      <span className="font-semibold text-brand">{f1(pw)} kg · IMC {pw && c.talla ? f1(pw / Math.pow(c.talla / 100, 2)) : '—'}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs num tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                        <span>{s.fecha}</span>
+                        <FxBtn id="seg_imc" item={buildFollowUpRowDerivation(s, c.talla)} />
+                      </span>
+                      <span className="font-semibold text-brand">
+                        {f1(pw)} kg · IMC {pw && c.talla ? f1(pw / Math.pow(c.talla / 100, 2)) : '—'}
+                      </span>
                     </div>
                     {s.nota && <p className="text-xs text-muted">{s.nota}</p>}
                     <div className="flex justify-end pt-1">
@@ -3821,7 +3983,12 @@ function TabPlan() {
                       <tr key={s.id}>
                         <td className="num tabular-nums whitespace-nowrap">{s.fecha}</td>
                         <td className="r num tabular-nums">{f1(pw)} kg</td>
-                        <td className="r num tabular-nums">{pw && c.talla ? f1(pw / Math.pow(c.talla / 100, 2)) : '—'}</td>
+                        <td className="r num tabular-nums">
+                          <span className="inline-flex items-center justify-end gap-1.5">
+                            <span>{pw && c.talla ? f1(pw / Math.pow(c.talla / 100, 2)) : '—'}</span>
+                            <FxBtn id="seg_imc" item={buildFollowUpRowDerivation(s, c.talla)} />
+                          </span>
+                        </td>
                         <td>{s.nota}</td>
                         <td className="r">
                           <button className="btn btn-sm btn-danger" onClick={() => delSeg(s.id)} aria-label={'Quitar control del ' + s.fecha}>
@@ -3856,6 +4023,7 @@ function KV({ k, v, mono = false }) {
 
 function TabReporte({ onOpenNoteModal }) {
   const { p, c } = useCtx();
+  const formulaCtx = useFormulaInspector();
   const [state, setState] = useState('');
   const [txt, setTxt] = useState(null);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -3929,6 +4097,17 @@ function TabReporte({ onOpenNoteModal }) {
         <button className="btn" onClick={copy}>
           <Copy className="w-4 h-4 mr-1" /> Copiar como texto
         </button>
+        {formulaCtx && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={(e) => formulaCtx.openCatalog('all', e.currentTarget)}
+            title="Ver todas las fórmulas, origen bibliográfico y pasos de cálculo de este paciente"
+          >
+            <span className="font-mono font-bold text-xs text-brand" aria-hidden="true">fx</span>
+            <span>Trazabilidad ({formulaCtx.totalCount})</span>
+          </button>
+        )}
         {state && <span className="text-sm text-brand font-medium" role="status">{state}</span>}
       </div>
       {txt && (
@@ -3959,7 +4138,18 @@ function TabReporte({ onOpenNoteModal }) {
           <h4>Identificación</h4>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <KV k="Paciente" v={g.nombre} />
-            <KV k="Edad" v={g.edad && g.edad + ' años'} />
+            <KV
+              k="Edad"
+              v={
+                g.edad !== '' && g.edad != null && g.edadMeses !== '' && g.edadMeses != null
+                  ? `${g.edad} años ${g.edadMeses} meses`
+                  : g.edad !== '' && g.edad != null
+                    ? `${g.edad} años`
+                    : g.edadMeses !== '' && g.edadMeses != null
+                      ? `${g.edadMeses} meses`
+                      : ''
+              }
+            />
             <KV k="Sexo" v={g.sexo === 'M' ? 'Masculino' : g.sexo === 'F' ? 'Femenino' : ''} />
             <KV k="Expediente" v={g.expediente} />
             <div className="sm:col-span-2"><KV k="Diagnóstico médico" v={g.dx} /></div>
@@ -3972,9 +4162,13 @@ function TabReporte({ onOpenNoteModal }) {
           <h4>A. Antropometría</h4>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <KV k="Peso / talla" v={`${p.antro.peso || '—'} kg / ${p.antro.talla || '—'} cm`} />
+            {c.pesoSeco != null && (
+              <KV k="Peso seco / IMC seco" v={`${f1(c.pesoSeco)} kg${c.imcSeco != null ? ` · ${f1(c.imcSeco)} kg/m²` : ''}`} />
+            )}
             <div>
               <div className="eyebrow" style={{ fontSize: '.64rem' }}>IMC</div>
               <div className="text-sm"><span className="num">{f1(c.imc)}</span> kg/m² <Pill f={c.imcCl} /></div>
+              {c.imcEscala && <div className="text-[11px] text-muted mt-0.5">{c.imcEscala}</div>}
             </div>
             <div>
               <div className="eyebrow" style={{ fontSize: '.64rem' }}>Cambio de peso</div>
@@ -4261,8 +4455,16 @@ function TabReporte({ onOpenNoteModal }) {
             <KV k="Fórmula" v={F.n} />
             <KV k="Peso de cálculo" v={c.wCalc != null ? f1(c.wCalc) + ' kg' : ''} />
             <KV
-              k={c.kgMode ? 'Energía por kilo' : 'GEB × AF × FE'}
-              v={c.geb != null ? (c.kgMode ? `${p.req.kcalkg} kcal/kg → ${f0(c.geb)} kcal` : `${f0(c.geb)} × ${c.af} × ${c.fe} = ${f0(c.get)} kcal`) : ''}
+              k={p.req.formula === 'riss' ? 'Tabla RIISS / INCAP' : c.kgMode ? 'Energía por kilo' : c.pregTrimAdd > 0 ? 'GEB × AF × FE + IOM' : 'GEB × AF × FE'}
+              v={
+                c.geb != null
+                  ? p.req.formula === 'riss'
+                    ? `RIISS / INCAP → ${f0(c.get)} kcal`
+                    : c.kgMode
+                      ? `${p.req.kcalkg} kcal/kg → ${f0(c.geb)} kcal`
+                      : `${f0(c.geb)} × ${c.af} × ${c.fe}${c.etaKcal > 0 ? ` + ${f0(c.etaKcal)} (ETA)` : ''}${c.pregTrimAdd > 0 ? ` + ${f0(c.pregTrimAdd)} (IOM)` : ''} = ${f0(c.get)} kcal`
+                  : ''
+              }
             />
             <div>
               <div className="eyebrow" style={{ fontSize: '.64rem' }}>VCT</div>
@@ -4318,34 +4520,50 @@ function TabReporte({ onOpenNoteModal }) {
           <h4>Plan nutricional</h4>
           {p.plan.objetivos && <div className="mb-4"><KV k="Objetivos" v={p.plan.objetivos} /></div>}
           {T.tot.eq > 0 ? (
-            <div className="table-responsive">
-              <table className="tbl w-full">
-                <thead>
-                  <tr>
-                    <th>Grupo</th>
-                    {MEALS.map(([k, n]) => <th key={k} style={{ textAlign: 'center' }}>{n}</th>)}
-                    <th className="r">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {T.rows.filter(r => r.tot > 0).map(r => (
-                    <tr key={r.g.k}>
-                      <td>{r.g.n}</td>
-                      {r.eq.map((e, i) => <td key={i} style={{ textAlign: 'center' }} className="num tabular-nums">{e || '·'}</td>)}
-                      <td className="r num tabular-nums">{r.tot}</td>
+            <>
+              <div className="sm:hidden print:hidden grid gap-2">
+                {T.rows.filter(r => r.tot > 0).map(r => (
+                  <div key={r.g.k} className="p-3 rounded-xl border border-line bg-sunken text-xs grid gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">{r.g.n}</span>
+                      <span className="num tabular-nums font-semibold text-brand">{r.tot} int.</span>
+                    </div>
+                    <div className="text-muted num tabular-nums">
+                      {MEALS.map(([k, n], i) => r.eq[i] ? `${n}: ${r.eq[i]}` : null).filter(Boolean).join(' · ')}
+                    </div>
+                  </div>
+                ))}
+                <p className="hint px-1 num tabular-nums">Total del plan: {f0(T.tot.kcal)} kcal · P {f0(T.tot.P)} g · CHO {f0(T.tot.C)} g · L {f0(T.tot.L)} g</p>
+              </div>
+              <div className="hidden sm:block print:block table-responsive">
+                <table className="tbl w-full">
+                  <thead>
+                    <tr>
+                      <th>Grupo</th>
+                      {MEALS.map(([k, n]) => <th key={k} style={{ textAlign: 'center' }}>{n}</th>)}
+                      <th className="r">Total</th>
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td>Aporte (kcal)</td>
-                    {T.meal.map((x, i) => <td key={i} style={{ textAlign: 'center' }} className="num tabular-nums">{f0(x.kcal)}</td>)}
-                    <td className="r num tabular-nums">{f0(T.tot.kcal)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-              <p className="hint px-3 py-2 num tabular-nums">Total del plan: {f0(T.tot.kcal)} kcal · P {f0(T.tot.P)} g · CHO {f0(T.tot.C)} g · L {f0(T.tot.L)} g</p>
-            </div>
+                  </thead>
+                  <tbody>
+                    {T.rows.filter(r => r.tot > 0).map(r => (
+                      <tr key={r.g.k}>
+                        <td>{r.g.n}</td>
+                        {r.eq.map((e, i) => <td key={i} style={{ textAlign: 'center' }} className="num tabular-nums">{e || '·'}</td>)}
+                        <td className="r num tabular-nums">{r.tot}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td>Aporte (kcal)</td>
+                      {T.meal.map((x, i) => <td key={i} style={{ textAlign: 'center' }} className="num tabular-nums">{f0(x.kcal)}</td>)}
+                      <td className="r num tabular-nums">{f0(T.tot.kcal)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+                <p className="hint px-3 py-2 num tabular-nums">Total del plan: {f0(T.tot.kcal)} kcal · P {f0(T.tot.P)} g · CHO {f0(T.tot.C)} g · L {f0(T.tot.L)} g</p>
+              </div>
+            </>
           ) : (
             <p className="text-sm text-muted">Sin distribución de equivalentes.</p>
           )}
@@ -4508,6 +4726,7 @@ export default function App() {
   const [tab, setTab] = useState('paciente');
   const [sub, setSub] = useState('A');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isFormulaOpen, setIsFormulaOpen] = useState(false);
   const drawerTriggerRef = useRef(null);
   const appShellRef = useRef(null);
   const mainRef = useRef(null);
@@ -4527,8 +4746,8 @@ export default function App() {
   useEffect(() => {
     const el = appShellRef.current;
     if (!el) return;
-    el.inert = isDrawerOpen;
-  }, [isDrawerOpen]);
+    el.inert = isDrawerOpen || isFormulaOpen;
+  }, [isDrawerOpen, isFormulaOpen]);
   const [theme, setTheme] = useState(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
@@ -5207,6 +5426,7 @@ export default function App() {
   } else {
     content = (
     <Ctx.Provider value={ctx}>
+      <FormulaInspectorProvider p={p} c={c} onOpenChange={setIsFormulaOpen}>
       <div ref={appShellRef}>
         <Header
           tab={tab}
@@ -5346,6 +5566,7 @@ export default function App() {
           </div>
         </div>
       )}
+      </FormulaInspectorProvider>
     </Ctx.Provider>
     );
   }

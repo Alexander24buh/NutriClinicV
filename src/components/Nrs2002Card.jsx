@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Sparkles } from 'lucide-react';
 import { suggestNrs2002FromPatientData } from '../utils/clinicalCalculations.js';
+import { FxBtn, FxLine } from './FormulaTrace.jsx';
 
 const INITIAL_QUESTIONS = [
   { k: 'bmiLow', label: '¿IMC < 20.5 kg/m²?' },
@@ -56,6 +57,7 @@ const DISEASE_OPTIONS = [
 ];
 
 export default function Nrs2002Card({ p, c, set }) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const nrsState = p.clin?.nrs2002 || {};
   const res = c.nrs2002 || {
     completed: false,
@@ -147,6 +149,7 @@ export default function Nrs2002Card({ p, c, set }) {
             <ClipboardCheck className="w-4 h-4 text-brand shrink-0" />
             <h3 className="h3 mb-0">Cribado Nutricional NRS-2002 (ESPEN)</h3>
             <span className={'pill ' + res.level} role="status">{res.label}</span>
+            <FxBtn id="nrs2002" variant="chip" label="Reglas y origen" />
           </div>
           <p className="text-xs text-muted">
             Nutritional Risk Screening 2002 (Kondrup et al.) — detección estandarizada de riesgo nutricional en adultos hospitalizados.
@@ -157,7 +160,7 @@ export default function Nrs2002Card({ p, c, set }) {
           {canAutoFill && (
             <button
               type="button"
-              className="btn btn-sm btn-secondary text-xs min-h-[42px]"
+              className="btn btn-sm btn-secondary text-xs min-h-[44px] sm:min-h-[42px]"
               onClick={handleAutoFill}
               title="Rellenar datos objetivos disponibles (IMC, pérdida de peso e ingesta) sin asumir respuestas faltantes"
             >
@@ -165,16 +168,34 @@ export default function Nrs2002Card({ p, c, set }) {
               <span>Autocompletar</span>
             </button>
           )}
-          {res.answeredCount > 0 && (
+          {res.answeredCount > 0 && !confirmReset && (
             <button
               type="button"
-              className="btn btn-sm btn-danger text-xs min-h-[42px]"
-              onClick={handleReset}
+              className="btn btn-sm btn-danger text-xs min-h-[44px] sm:min-h-[42px]"
+              onClick={() => setConfirmReset(true)}
               aria-label="Reiniciar cribado NRS-2002"
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               <span>Limpiar</span>
             </button>
+          )}
+          {res.answeredCount > 0 && confirmReset && (
+            <div className="flex items-center gap-2" role="group" aria-label="Confirmar reinicio NRS-2002">
+              <button
+                type="button"
+                className="btn btn-sm btn-danger text-xs min-h-[44px] sm:min-h-[42px] font-semibold"
+                onClick={() => { setConfirmReset(false); handleReset(); }}
+              >
+                ¿Confirmar?
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm text-xs min-h-[44px] sm:min-h-[42px]"
+                onClick={() => setConfirmReset(false)}
+              >
+                Cancelar
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -382,6 +403,7 @@ export default function Nrs2002Card({ p, c, set }) {
           )}
         </div>
         <p className="text-xs sm:text-sm text-ink leading-relaxed">{res.action}</p>
+        <FxLine id="nrs2002" />
       </div>
     </section>
   );

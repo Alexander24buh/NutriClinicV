@@ -78,32 +78,35 @@ export function filterDishesByClinicalCondition(dishes, rissData = {}) {
   });
 }
 
-// Limpia cualquier residuo de decimales para que las porciones siempre se expresen en números enteros (1, 2, 3...)
+// Formatea residuos decimales a fracciones caseras claras (sin duplicar porciones como 0.5 -> 1)
 export function cleanDecimalsToIntegers(text) {
   if (!text || typeof text !== 'string') return text;
+  const toFraction = (val) => {
+    const whole = Math.floor(val);
+    const frac = val - whole;
+    if (frac < 0.12) return whole > 0 ? String(whole) : '0';
+    if (frac < 0.29) return whole > 0 ? `${whole}¼` : '¼';
+    if (frac < 0.41) return whole > 0 ? `${whole}⅓` : '⅓';
+    if (frac < 0.58) return whole > 0 ? `${whole}½` : '½';
+    if (frac < 0.71) return whole > 0 ? `${whole}⅔` : '⅔';
+    if (frac < 0.88) return whole > 0 ? `${whole}¾` : '¾';
+    return String(whole + 1);
+  };
   let res = text
-    .replace(/(\d+)\.\d+\s*(taza|cda|cucharada|cdta|cucharadita|onza|oz|unidad|porcion|porción|rebanada|huevo|tortilla)s?/gi, (match, p1, p2) => {
-      const n = Math.max(1, Math.round(parseFloat(match)));
-      const base = p2.toLowerCase().replace(/s$/, '');
-      if (n === 1) return `1 ${base}`;
-      return `${n} ${base}s`;
-    })
-    .replace(/\b0\.75\s*tazas?\b/gi, '1 taza')
-    .replace(/\b0\.50?\s*tazas?\b/gi, '1 taza')
-    .replace(/\b0\.33\s*tazas?\b/gi, '1 taza')
-    .replace(/\b0\.66\s*tazas?\b/gi, '1 taza')
-    .replace(/\b1\.50?\s*tazas?\b/gi, '2 tazas')
-    .replace(/\b2\.50?\s*tazas?\b/gi, '3 tazas')
-    .replace(/\b0\.75\b/g, '1')
-    .replace(/\b0\.50?\b/g, '1')
-    .replace(/\b0\.33\b/g, '1')
-    .replace(/\b0\.66\b/g, '1')
-    .replace(/\b0\.25\b/g, '1')
-    .replace(/\b1\.50?\b/g, '2')
-    .replace(/\b2\.50?\b/g, '3')
-    .replace(/\b3\.50?\b/g, '4')
-    .replace(/\b4\.50?\b/g, '5')
     .replace(/(\d+)\.0+\b/g, '$1')
+    .replace(/(\d+\.\d+)\s*(taza|cda|cucharada|cdta|cucharadita|onza|oz|unidad|porcion|porción|rebanada|huevo|tortilla)s?/gi, (match, numStr, p2) => {
+      const val = parseFloat(numStr);
+      const fracStr = toFraction(val);
+      const base = p2.toLowerCase().replace(/s$/, '');
+      if (val <= 1.01) return `${fracStr} ${base}`;
+      return `${fracStr} ${base}s`;
+    })
+    .replace(/\b0\.75\b/g, '¾')
+    .replace(/\b0\.66\b/g, '⅔')
+    .replace(/\b0\.50?\b/g, '½')
+    .replace(/\b0\.33\b/g, '⅓')
+    .replace(/\b0\.25\b/g, '¼')
+    .replace(/\b(\d+)\.50?\b/g, '$1½')
     .replace(/\b1\s+tazas\b/gi, '1 taza')
     .replace(/\b1\s+cucharadas\b/gi, '1 cucharada')
     .replace(/\b1\s+cucharaditas\b/gi, '1 cucharadita')
@@ -165,9 +168,11 @@ export function scaleDishToMealExchanges(dish, mealExchanges = {}, options = {})
   const targetGrasa = parseFloat(String(mealExchanges.grasas || 0).replace(',', '.')) || 0;
   const targetVeg = parseFloat(String(mealExchanges.veg_sa || 0).replace(',', '.')) || 0;
   const targetFruta = parseFloat(String(mealExchanges.frutas || 0).replace(',', '.')) || 0;
-  const targetLacteo = (parseFloat(String(mealExchanges.leche_sd || 0).replace(',', '.')) || 0) +
-                       (parseFloat(String(mealExchanges.leche_dc || 0).replace(',', '.')) || 0) +
-                       (parseFloat(String(mealExchanges.leche_entera || 0).replace(',', '.')) || 0);
+  const targetLecheDC = parseFloat(String(mealExchanges.leche_dc || 0).replace(',', '.')) || 0;
+  const targetLecheSD = parseFloat(String(mealExchanges.leche_sd || 0).replace(',', '.')) || 0;
+  const targetLecheEnt = parseFloat(String(mealExchanges.leche_entera || 0).replace(',', '.')) || 0;
+  const targetIncaparina = parseFloat(String(mealExchanges.incaparina || 0).replace(',', '.')) || 0;
+  const targetAlcohol = parseFloat(String(mealExchanges.alcohol || 0).replace(',', '.')) || 0;
   const targetOtrosCho = parseFloat(String(mealExchanges.otros_cho || 0).replace(',', '.')) || 0;
 
   const totalTargetProt = targetPM + targetPSM + targetPG;
@@ -226,8 +231,12 @@ export function scaleDishToMealExchanges(dish, mealExchanges = {}, options = {})
       }
 
       if (otherAlms.length > 0 && remAlm > 0) {
-        const portionEach = Math.max(1, Math.round(remAlm / otherAlms.length));
-        otherAlms.forEach(ing => {
+        const activeOtherAlms = otherAlms.slice(0, remAlm);
+        const baseEach = Math.floor(remAlm / activeOtherAlms.length);
+        const extra = remAlm % activeOtherAlms.length;
+        activeOtherAlms.forEach((ing, idx) => {
+          const portionEach = baseEach + (idx < extra ? 1 : 0);
+          if (portionEach <= 0) return;
           const cleanName = cleanDecimalsToIntegers(ing.name);
           scaledIngredients.push({
             name: cleanName,
@@ -354,18 +363,39 @@ export function scaleDishToMealExchanges(dish, mealExchanges = {}, options = {})
     });
   }
 
-  // 6. Escalar Lácteos (leche descremada, bebida caliente) - enteros
-  if (targetLacteo > 0) {
-    const intCups = Math.max(1, Math.round(targetLacteo));
+  // 6. Escalar Lácteos diferenciados (macros exactos de EXCHANGE_GROUPS)
+  const dairyEntries = [
+    { key: 'leche_dc', qty: targetLecheDC, label: 'Bebida láctea descremada (DC / sin grasa o 1%)', cho: 12, p: 8, l: 2, kcal: 100 },
+    { key: 'leche_sd', qty: targetLecheSD, label: 'Bebida láctea semidescremada (SD / 2%)', cho: 12, p: 8, l: 5, kcal: 120 },
+    { key: 'leche_entera', qty: targetLecheEnt, label: 'Bebida láctea entera (4%)', cho: 12, p: 8, l: 8, kcal: 160 }
+  ];
+  dairyEntries.forEach(d => {
+    if (d.qty > 0) {
+      const displayQty = cleanDecimalsToIntegers(`${d.qty} taza`);
+      scaledIngredients.push({
+        name: d.label,
+        measure: `${displayQty} (aprox. ${Math.round(d.qty * 240)} mL)`,
+        group: d.key,
+        exchanges: d.qty,
+        cho: d.qty * d.cho,
+        p: d.qty * d.p,
+        l: d.qty * d.l,
+        kcal: d.qty * d.kcal
+      });
+    }
+  });
+
+  // 6b. Incaparina (12C / 4P / 1L / 70 kcal por intercambio)
+  if (targetIncaparina > 0) {
     scaledIngredients.push({
-      name: 'Bebida láctea (leche descremada o yogur natural sin grasa)',
-      measure: `${intCups} taza(s) (8 oz)`,
-      group: 'leche_dc',
-      exchanges: targetLacteo,
-      cho: targetLacteo * 12,
-      p: targetLacteo * 8,
-      l: targetLacteo * 2,
-      kcal: targetLacteo * 100
+      name: 'Incaparina preparada en agua (sin azúcar agregada)',
+      measure: `${cleanDecimalsToIntegers(`${targetIncaparina} porción`)} (${Math.round(targetIncaparina * 20)} g polvo aprox.)`,
+      group: 'incaparina',
+      exchanges: targetIncaparina,
+      cho: targetIncaparina * 12,
+      p: targetIncaparina * 4,
+      l: targetIncaparina * 1,
+      kcal: targetIncaparina * 70
     });
   }
 
@@ -384,11 +414,27 @@ export function scaleDishToMealExchanges(dish, mealExchanges = {}, options = {})
     });
   }
 
-  // Sumas nutricionales
+  // 8. Alcohol (si fue pautado explícitamente en la tabla)
+  let alcoholKcal = 0;
+  if (targetAlcohol > 0) {
+    alcoholKcal = targetAlcohol * 100;
+    scaledIngredients.push({
+      name: 'Equivalente alcohólico registrado (uso clínico controlado)',
+      measure: `${cleanDecimalsToIntegers(`${targetAlcohol} porción`)}`,
+      group: 'alcohol',
+      exchanges: targetAlcohol,
+      cho: 0,
+      p: 0,
+      l: 0,
+      kcal: alcoholKcal
+    });
+  }
+
+  // Sumas nutricionales (Atwater exacto + kcal de alcohol si aplica)
   const totalCho = scaledIngredients.reduce((s, i) => s + (i.cho || 0), 0);
   const totalP = scaledIngredients.reduce((s, i) => s + (i.p || 0), 0);
   const totalL = scaledIngredients.reduce((s, i) => s + (i.l || 0), 0);
-  const totalKcal = totalCho * 4 + totalP * 4 + totalL * 9;
+  const totalKcal = totalCho * 4 + totalP * 4 + totalL * 9 + alcoholKcal;
 
   return {
     dishId: dish.id,

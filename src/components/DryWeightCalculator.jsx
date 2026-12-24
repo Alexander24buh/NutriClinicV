@@ -5,6 +5,7 @@ import {
   DRY_WEIGHT_ASCITIS_OPTIONS,
   calculateDryWeight
 } from '../utils/clinicalCalculations.js';
+import { FxBtn, FxLine } from './FormulaTrace.jsx';
 
 const DEFAULT_CALC = {
   activo: false,
@@ -135,6 +136,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
               <span>Calculadora de Peso Seco</span>
             </h3>
             {renderHeaderBadge()}
+            <FxBtn id="peso_seco" variant="chip" label="Fórmula" />
           </div>
           <p className="text-xs text-muted mt-1">
             Ajuste ponderal para pacientes con edema periférico, ascitis o retención hídrica. Actualiza IMC, requerimientos y reportes automáticamente.
@@ -161,7 +163,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
           role="tab"
           aria-selected={activeTab === 'no_aplica'}
           onClick={() => handleSelectMode('no_aplica')}
-          className={`btn btn-sm min-h-[42px] justify-center text-xs font-medium transition-colors ${
+          className={`btn btn-sm min-h-[44px] sm:min-h-[42px] justify-center text-xs font-medium transition-colors ${
             activeTab === 'no_aplica'
               ? 'btn-primary shadow-sm'
               : 'bg-surface text-muted hover:text-ink border-transparent'
@@ -174,7 +176,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
           role="tab"
           aria-selected={activeTab === 'sin_peso_previo'}
           onClick={() => handleSelectMode('sin_peso_previo')}
-          className={`btn btn-sm min-h-[42px] justify-center text-xs font-medium transition-colors ${
+          className={`btn btn-sm min-h-[44px] sm:min-h-[42px] justify-center text-xs font-medium transition-colors ${
             activeTab === 'sin_peso_previo'
               ? 'btn-primary shadow-sm'
               : 'bg-surface text-muted hover:text-ink border-transparent'
@@ -187,7 +189,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
           role="tab"
           aria-selected={activeTab === 'con_peso_previo'}
           onClick={() => handleSelectMode('con_peso_previo')}
-          className={`btn btn-sm min-h-[42px] justify-center text-xs font-medium transition-colors ${
+          className={`btn btn-sm min-h-[44px] sm:min-h-[42px] justify-center text-xs font-medium transition-colors ${
             activeTab === 'con_peso_previo'
               ? 'btn-primary shadow-sm'
               : 'bg-surface text-muted hover:text-ink border-transparent'
@@ -213,7 +215,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
               </span>
               <button
                 type="button"
-                className="btn btn-sm min-h-[42px] shrink-0"
+                className="btn btn-sm min-h-[44px] sm:min-h-[42px] shrink-0"
                 onClick={() => updateCalc({ activo: false })}
               >
                 Limpiar peso seco
@@ -254,7 +256,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
               <label htmlFor="dw-edema" className="lbl">Grado de edema</label>
               <select
                 id="dw-edema"
-                className="inp min-h-[42px] max-w-full truncate"
+                className="inp min-h-[44px] sm:min-h-[42px] max-w-full truncate"
                 value={calcCfg.edemaGrado}
                 onChange={e => updateCalc({ edemaGrado: e.target.value })}
               >
@@ -272,7 +274,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
               <label htmlFor="dw-ascitis" className="lbl">Ascitis (opcional, acumulable)</label>
               <select
                 id="dw-ascitis"
-                className="inp min-h-[42px] max-w-full truncate"
+                className="inp min-h-[44px] sm:min-h-[42px] max-w-full truncate"
                 value={calcCfg.ascitisGrado}
                 onChange={e => updateCalc({ ascitisGrado: e.target.value })}
               >
@@ -341,6 +343,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
                   Sin descuento seleccionado (0 kg). Si el paciente no tiene edema ni ascitis, puede cambiar a «Sin edema / No aplica».
                 </p>
               )}
+              <FxLine id="peso_seco" />
             </div>
           )}
         </div>
@@ -359,7 +362,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
                   inputMode="decimal"
                   step="any"
                   min="0.1"
-                  className="inp pr-10 min-h-[42px] num tabular-nums"
+                  className="inp pr-10 min-h-[44px] sm:min-h-[42px] num tabular-nums"
                   placeholder="Ej. 62.5"
                   value={calcCfg.pesoAnterior}
                   onKeyDown={e => {
@@ -374,7 +377,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
             {hasHabitual && String(calcCfg.pesoAnterior).trim() !== habitualStr && (
               <button
                 type="button"
-                className="btn btn-sm btn-secondary min-h-[42px] text-xs shrink-0 sm:whitespace-nowrap"
+                className="btn btn-sm btn-secondary min-h-[44px] sm:min-h-[42px] text-xs shrink-0 sm:whitespace-nowrap"
                 onClick={() => updateCalc({ pesoAnterior: habitualStr })}
               >
                 Usar peso habitual (<span className="num tabular-nums">{habitualStr} kg</span>)
@@ -421,6 +424,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
                   </div>
                 </div>
               </div>
+              <FxLine id="peso_seco" />
             </div>
           )}
 
@@ -458,6 +462,7 @@ export default function DryWeightCalculator({ p, c, upd }) {
                   {c?.imcSeco != null ? `IMC peso seco: ${c.imcSeco.toFixed(1)} kg/m²` : 'Aplicado al expediente'}
                 </div>
               </div>
+              <FxLine id="peso_seco" />
             </div>
           )}
         </div>

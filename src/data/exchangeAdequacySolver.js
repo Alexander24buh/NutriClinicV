@@ -4,27 +4,17 @@
 
 import { EXCHANGE_GROUPS, MEAL_TIMES } from './exchangeDatabase.js';
 
-// Matriz nutricional de referencia
-const NUTRIENTS = {
-  incaparina: { cho: 15, p: 4, l: 1, kcal: 85 },
-  leche_dc: { cho: 12, p: 8, l: 2, kcal: 100 },
-  leche_sd: { cho: 12, p: 8, l: 5, kcal: 120 },
-  leche_entera: { cho: 12, p: 8, l: 8, kcal: 160 },
-  veg_sa: { cho: 5, p: 2, l: 0, kcal: 25 },
-  frutas: { cho: 15, p: 0, l: 0, kcal: 60 },
-  almidones: { cho: 15, p: 3, l: 1, kcal: 80 },
-  otros_cho: { cho: 15, p: 0, l: 0, kcal: 60 },
-  prot_magra: { cho: 0, p: 7, l: 2, kcal: 45 },
-  prot_sm: { cho: 0, p: 7, l: 5, kcal: 75 },
-  prot_grasa: { cho: 0, p: 7, l: 8, kcal: 100 },
-  grasas: { cho: 0, p: 0, l: 5, kcal: 45 }
-};
+// Matriz nutricional derivada de la fuente única de verdad (EXCHANGE_GROUPS)
+const NUTRIENTS = Object.fromEntries(
+  EXCHANGE_GROUPS.map(g => [g.k, { cho: g.cho, p: g.p, l: g.l, kcal: g.kcal }])
+);
 
 // Calcula los totales y porcentajes de adecuación para un set de intercambios
 export function evaluateAdequacy(totals, targets) {
   let totalCho = 0;
   let totalP = 0;
   let totalL = 0;
+  let alcoholKcal = 0;
 
   Object.entries(totals).forEach(([groupKey, count]) => {
     const n = parseFloat(String(count).replace(',', '.')) || 0;
@@ -32,10 +22,13 @@ export function evaluateAdequacy(totals, targets) {
       totalCho += n * NUTRIENTS[groupKey].cho;
       totalP += n * NUTRIENTS[groupKey].p;
       totalL += n * NUTRIENTS[groupKey].l;
+      if (groupKey === 'alcohol') {
+        alcoholKcal += n * NUTRIENTS[groupKey].kcal;
+      }
     }
   });
 
-  const totalKcal = totalCho * 4 + totalP * 4 + totalL * 9;
+  const totalKcal = totalCho * 4 + totalP * 4 + totalL * 9 + alcoholKcal;
 
   const targetCho = targets.cho || 1;
   const targetP = targets.p || 1;
@@ -251,7 +244,7 @@ export function autoSolveExchangesToAdequacy(targets, options = {}) {
             const targetProtExchanges = remP > 0 ? remP / 7 : 0;
 
             // Repartir proteína entre magra y semimagra
-            // Si la dieta es baja en grasa, usar casi todo magro; si no, repartir 50/50
+            // Si la dieta es baja en grasa, usar 100% magra (0% SM); si no, 40% SM / 60% magra
             const totalProtN = allowHalf
               ? Math.max(0, Math.round(targetProtExchanges * 2) / 2)
               : Math.max(0, Math.round(targetProtExchanges));

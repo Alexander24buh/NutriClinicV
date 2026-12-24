@@ -9,6 +9,7 @@ import {
   Droplets,
   Info
 } from 'lucide-react';
+import { FxBtn } from './FormulaTrace.jsx';
 
 const normalizeSearch = (str) =>
   String(str || '')
@@ -155,6 +156,7 @@ export default function HemogramaSection({
               <span>Hemograma (Biometría Hemática)</span>
             </h3>
             <span className="pill na text-[11px]">SIS · MINSAL</span>
+            <FxBtn id="hemo_rangos" variant="chip" label="Origen SIS" />
           </div>
           <p className="text-xs text-muted tabular-nums">
             {filledCount > 0
@@ -209,9 +211,10 @@ export default function HemogramaSection({
         {/* Recuento Total de Linfocitos (RTL / TLC) */}
         <div className="p-4 rounded-xl bg-sunken border border-line grid gap-1.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="eyebrow flex items-center gap-1.5">
+            <span className="eyebrow flex flex-wrap items-center gap-1.5 min-w-0">
               <Activity className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
               <span>Recuento Total de Linfocitos (RTL)</span>
+              <FxBtn id="rtl" />
             </span>
             {rtl && Pill && <Pill f={rtl.flag} />}
           </div>
@@ -251,13 +254,14 @@ export default function HemogramaSection({
           aria-live={anemia ? 'polite' : undefined}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="eyebrow flex items-center gap-1.5">
+            <span className="eyebrow flex flex-wrap items-center gap-1.5 min-w-0">
               {anemia ? (
                 <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${anemia.level === 'crit' ? 'text-crit' : 'text-warn'}`} aria-hidden="true" />
               ) : (
                 <Info className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
               )}
               <span>Clasificación Morfológica de Anemia</span>
+              <FxBtn id="anemia" />
             </span>
             {anemia && Pill && (
               <Pill f={{ level: anemia.level, label: anemia.shortLabel, dir: '↓' }} />
