@@ -99,10 +99,10 @@ export const ENERGY_FORMULA_META = {
   },
   hb: {
     name: 'Harris-Benedict original (1919)',
-    source: 'Harris JA & Benedict FG (1919) · Carnegie Institution of Washington',
+    source: 'Harris & Benedict (1919) · Revisión: Roza & Shizgal (1984)',
     equation: 'H: 66.5 + 13.75·P + 5.003·T − 6.775·E  |  M: 655.1 + 9.563·P + 1.850·T − 4.676·E',
     shortEquation: 'H: 66.5 + 13.75P + 5.003T − 6.775E',
-    scope: 'Ecuación histórica (variante implementada usa 6.775; publicación original 1919 cita 6.755). Tiende a sobrestimar el GEB en obesidad.'
+    scope: 'Ecuación clásica de gasto energético basal; tiende a sobreestimar el gasto en sobrepeso y obesidad. Priorizar Mifflin-St Jeor (1990) como primera línea en adultos.'
   },
   hbrev: {
     name: 'Harris-Benedict revisada — Roza y Shizgal (1984)',
@@ -442,8 +442,8 @@ export function buildPatientFormulaCatalog(p, c) {
     : c?.isPediatrico
       ? 'Pediátrico (< 19 años): clasificado con patrones OMS 2006/2007 (DE), no con puntos de corte de adulto.'
       : edad != null && edad >= 60
-        ? 'Adulto mayor (≥ 60 años): OPS / Lipschitz — Bajo peso < 23.0 | Normal 23.0–27.9 | Sobrepeso 28.0–31.9 | Obesidad ≥ 32.0 kg/m².'
-        : 'Adulto (< 60 años): OMS — <16.0 DG III | 16–16.9 DG II | 17–18.4 DG I | 18.5–24.9 Normal | 25–29.9 Sobrepeso | 30–34.9 Ob. I | 35–39.9 Ob. II | ≥40 Ob. III.';
+        ? 'Adulto mayor (≥ 60 años): OPS / Lipschitz — Desnutrición < 23.0 | Normopeso 23.0–27.9 | Sobrepeso 28.0–31.9 | Obesidad ≥ 32.0 kg/m². (Etiquetas clínicas simplificadas; confirmar desnutrición con GLIM / NRS-2002 / MNA).'
+        : 'Adulto (< 60 años): cortes OMS con etiquetas clínicas simplificadas — Desnutrición severa < 16.0 | Desnutrición 16.0–18.4 | Normopeso 18.5–24.9 | Sobrepeso 25.0–29.9 | Obesidad ≥ 30.0 kg/m². (Referencia técnica OMS: «thinness» para IMC < 18.5; confirmar desnutrición con GLIM / NRS-2002).';
 
   push({
     id: 'imc',
@@ -561,7 +561,7 @@ export function buildPatientFormulaCatalog(p, c) {
     id: 'peso_ideal',
     group: 'antropometria',
     title: 'Peso ideal (Hamwi)',
-    source: 'Hamwi GJ (1964) · Therapy: Changing Dietary Concepts (ADA)',
+    source: 'Hamwi (1964) · Alternativa clínica: Peso por IMC objetivo (OMS)',
     sourceDetail: 'Hombres: 48 kg para los primeros 5 pies (60 pulg) + 2.7 kg/pulg adicional. Mujeres: 45.5 kg + 2.3 kg/pulg.',
     equation: 'H: 48 + 2.7 × (Talla_pulg − 60)  |  M: 45.5 + 2.3 × (Talla_pulg − 60)',
     shortEquation: sexo === 'F' ? '45.5 + 2.3 × (Talla_pulg − 60)' : '48 + 2.7 × (Talla_pulg − 60)',
@@ -575,7 +575,10 @@ export function buildPatientFormulaCatalog(p, c) {
           ...(c?.pctPI != null ? [{ label: '% del peso ideal', expr: `(${fmt1(peso)} ÷ ${fmt1(c.pi)}) × 100`, result: `${fmt0(c.pctPI)} %` }] : [])
         ]
       : [],
-    notes: ['Si la talla es menor de 60 pulg (152.4 cm), el término (pulg − 60) es negativo y resta proporcionalmente.']
+    notes: [
+      'Regla empírica tradicional de estimación rápida en ámbito hospitalario. Carece de validación poblacional moderna; en práctica actual suele sustituirse o contrastarse con un peso basado en IMC objetivo (22–25 kg/m²).',
+      'Si la talla es menor de 60 pulg (152.4 cm), el término (pulg − 60) es negativo y resta proporcionalmente.'
+    ]
   });
 
   // Rango de peso saludable
@@ -604,7 +607,7 @@ export function buildPatientFormulaCatalog(p, c) {
     id: 'peso_ajustado',
     group: 'antropometria',
     title: 'Peso ajustado (por exceso ponderal)',
-    source: 'Karkeck JM (1984) · Práctica clínica ASPEN / AND',
+    source: 'Karkeck (1984) · Contraste: AND / ASPEN',
     sourceDetail: 'Considera que ~25 % del exceso de masa grasa es metabólicamente activo; no se ajusta si el peso actual ≤ peso ideal.',
     equation: 'Si P_actual > PI: PI + 0.25 × (P_actual − PI)  |  Si no: P_actual',
     shortEquation: 'PI + 0.25 × (P_act − PI)',
@@ -622,7 +625,7 @@ export function buildPatientFormulaCatalog(p, c) {
             { label: 'Resultado', expr: 'Se conserva el peso actual', result: `${fmt1(c.pAj)} kg` }
           ]
       : [],
-    notes: ['Guías ASPEN/AND actuales prefieren Mifflin-St Jeor con peso real en obesidad; el factor 0.25 (Karkeck 1984 / Wilkens) es un ajuste histórico complementario.']
+    notes: ['Fórmula empírica de uso tradicional en obesidad con evidencia limitada. Las guías vigentes prefieren peso real en Mifflin-St Jeor para energía y peso ideal para estimar requerimientos proteicos.']
   });
 
   // Cintura
@@ -671,7 +674,7 @@ export function buildPatientFormulaCatalog(p, c) {
     id: 'cmb',
     group: 'antropometria',
     title: 'Circunferencia muscular del brazo (CMB)',
-    source: 'Jelliffe DB (1966) · Frisancho AR (1981)',
+    source: 'Jelliffe (1966) · Percentiles: Frisancho (1990 / 2008)',
     sourceDetail: 'Asume un brazo cilíndrico; descuenta el grosor del pliegue cutáneo tricipital convertido de mm a cm.',
     equation: 'CMB = CB (cm) − [π × (PCT (mm) ÷ 10)]',
     shortEquation: 'CB − (π × PCT/10)',
@@ -683,7 +686,8 @@ export function buildPatientFormulaCatalog(p, c) {
           { label: 'Aporte graso periférico', expr: `3.1416 × ${fmt2(pctCm)}`, result: `${fmt2(Math.PI * pctCm)} cm` },
           { label: 'Resta sobre CB', expr: `${fmt1(cb)} − ${fmt2(Math.PI * pctCm)}`, result: `${fmt1(c.cmb)} cm` }
         ]
-      : []
+      : [],
+    notes: ['Indicador indirecto de reserva proteica muscular. Interpretar con percentiles actualizados (Frisancho 1990/2008) y valorar con cautela en presencia de edema o alteraciones hídricas.']
   });
 
   // AMB
@@ -793,7 +797,7 @@ export function buildPatientFormulaCatalog(p, c) {
     id: 'calcio_corregido',
     group: 'bioquimica',
     title: 'Calcio corregido por albúmina (Payne)',
-    source: 'Payne RB et al. (1973) · BMJ 4(5893):643–646',
+    source: 'Payne et al. (1973) · Precaución: KDIGO (2017)',
     sourceDetail: 'Solo aplica corrección cuando la albúmina sérica es menor a 4.0 g/dL (hipoalbuminemia). Rango normal: 8.5–10.2 mg/dL.',
     equation: 'Si Alb < 4.0: Ca_corr = Ca + 0.8 × (4.0 − Alb)  |  Si Alb ≥ 4.0: Ca_corr = Ca',
     shortEquation: 'Ca + 0.8 × (4.0 − Alb) si Alb < 4.0',
@@ -811,7 +815,8 @@ export function buildPatientFormulaCatalog(p, c) {
             { label: 'Evaluación de albúmina', expr: alb != null ? `Alb = ${fmt2(alb)} g/dL (≥ 4.0)` : 'Sin dato de albúmina', result: 'Sin corrección' },
             { label: 'Resultado', expr: 'Se mantiene el calcio sérico medido', result: `${fmt1(c.caCorregido)} mg/dL` }
           ]
-      : []
+      : [],
+    notes: ['Cálculo orientativo. Suele sobrestimar el calcio sérico en pacientes con hipoalbuminemia severa o ERC; en esos escenarios, preferir siempre la medición de calcio iónico.']
   });
 
   // RTL
@@ -821,7 +826,7 @@ export function buildPatientFormulaCatalog(p, c) {
     id: 'rtl',
     group: 'bioquimica',
     title: 'Recuento Total de Linfocitos (RTL / TLC)',
-    source: 'Blackburn GL et al. (1977) · Evaluación inmunonutricional estándar',
+    source: 'Blackburn et al. (1977) · Contraste: ASPEN/AND (2012)',
     sourceDetail: 'Prioridad 1: Linfocitos # × 1,000. Prioridad 2/3: GB × Linfocitos % × 10 (equivale a GB × 1,000 × %/100). Cortes: ≥1,500 Normal | 1,200–1,499 Leve | 800–1,199 Moderada | <800 Severa.',
     equation: 'Linf # (10³/uL) × 1,000   ó   GB (10³/uL) × Linf (%) × 10',
     shortEquation: rtl?.sourceLabel || 'Linf# × 1,000  ó  GB × Linf% × 10',
@@ -844,7 +849,7 @@ export function buildPatientFormulaCatalog(p, c) {
             { label: 'Clasificación inmunonutricional', expr: rtl.range, result: rtl.label }
           ]
       : [],
-    notes: [rtl?.clinicalNote || 'Indicador orientativo; puede alterarse por infección aguda, sepsis o corticoides.']
+    notes: ['Marcador inmunológico complementario. Las guías actuales (ASPEN, ESPEN, AND) no lo recomiendan para diagnosticar desnutrición, ya que se altera por infección, inflamación, estrés agudo o uso de corticoides.']
   });
 
   // Anemia morfológica
@@ -1174,7 +1179,7 @@ export function buildPatientFormulaCatalog(p, c) {
     id: 'macros',
     group: 'requerimientos',
     title: 'Distribución de macronutrientes (Atwater)',
-    source: 'Atwater WO (1900) · Factores fisiológicos 4–4–9 (FAO/OMS)',
+    source: 'Atwater (1900) · Ratificación vigente: FAO (2003)',
     sourceDetail: '1 g proteína = 4 kcal · 1 g carbohidrato = 4 kcal · 1 g lípido = 9 kcal. Tolerancia de cierre: ±max(25 kcal, 1% del VCT).',
     equation: r.modo === 'pct'
       ? 'kcal_i = VCT × (%_i ÷ 100)  |  g_i = kcal_i ÷ factor(4|4|9)  |  g/kg = g_i ÷ P_calc'
@@ -1211,7 +1216,8 @@ export function buildPatientFormulaCatalog(p, c) {
             result: `${m.diff >= 0 ? '+' : '−'}${fmt0(Math.abs(m.diff))} kcal ${m.okTotal ? '✓' : '⚠'}`
           }
         ]
-      : []
+      : [],
+    notes: ['Factores fisiológicos universales de conversión energética (4 kcal/g proteína, 4 kcal/g CHO, 9 kcal/g lípidos). Estándar vigente para el cálculo dietético y la distribución de macronutrientes.']
   });
 
   // Fibra y líquidos
@@ -1531,8 +1537,8 @@ export function buildExchangePlanDerivations({ p, c, excelCalc, distCalc, snackC
       id: 'ex_overview',
       group: 'intercambios',
       title: 'Dietocálculo completo por intercambios (Pasos 1 → 4)',
-      source: 'Listas de Intercambio ADA / Diabetes · Modelo clínico Excel',
-      sourceDetail: 'Cada grupo aporta CHO, proteína, lípidos y kcal fijos por 1 intercambio (fuente única: EXCHANGE_GROUPS en exchangeDatabase.js, incluyendo Incaparina 12C/4P/1L/70 kcal y Alcohol 100 kcal). Se cuadran en cascada: (1) Base → (2) Almidones (÷15 g CHO) → (3) Proteínas (÷7 g CHON) → (4) Grasas (÷5 g COOH).',
+      source: 'Listas de Intercambio (ADA / AND) · Adaptación clínica',
+      sourceDetail: 'Cada grupo aporta CHO, proteína, lípidos y kcal fijos por 1 intercambio (fuente única: tabla de referencia por grupo de intercambio, incluyendo Incaparina 12C/4P/1L/70 kcal y Alcohol 100 kcal). Se cuadran en cascada: (1) Base → (2) Almidones (÷15 g CHO) → (3) Proteínas (÷7 g CHON) → (4) Grasas (÷5 g COOH).',
       equation: 'Total = Σ (N_grupo × aporte_unitario)  |  Adecuación = (Total ÷ Meta) × 100',
       shortEquation: 'Paso 1 → CHO÷15 → CHON÷7 → COOH÷5',
       result: excelCalc.adecKcal != null ? `${fmt0(excelCalc.totalGeneral.kcal)} kcal (${fmt1(excelCalc.adecKcal)}%)` : `${fmt0(excelCalc.totalGeneral.kcal)} kcal`,
@@ -1543,7 +1549,10 @@ export function buildExchangePlanDerivations({ p, c, excelCalc, distCalc, snackC
         { label: 'Paso 4 (Grasas)', expr: `COOH rest = ${fmt1(coohMeta)} − ${fmt1(excelCalc.cumStep3.l)} = ${fmt1(excelCalc.coohRestante)} ÷ 5`, result: `${fmt1(excelCalc.grasasSugeridas)} int. sug.` },
         { label: 'Total general del plan', expr: `${fmt1(excelCalc.totalGeneral.nInt)} int. totales`, result: `${fmt0(excelCalc.totalGeneral.kcal)} kcal` }
       ],
-      notes: ['Rango objetivo de adecuación clínica: 95 % a 105 % en CHO, CHON, COOH y kcal (±100 kcal aplica solo como referencia en dietas de ~2,000 kcal).']
+      notes: [
+        'Planificación dietética basada en grupos de alimentos equivalentes en aporte energético y de macronutrientes.',
+        'Rango objetivo de adecuación clínica: 95 % a 105 % en CHO, CHON, COOH y kcal (±100 kcal aplica solo como referencia en dietas de ~2,000 kcal).'
+      ]
     },
 
     ex_step1: {
@@ -1640,8 +1649,8 @@ export function buildExchangePlanDerivations({ p, c, excelCalc, distCalc, snackC
       id: 'ex_autosolver',
       group: 'intercambios',
       title: 'Algoritmo «Recalcular y cuadrar (95–105 %)»',
-      source: 'exchangeAdequacySolver.js · Optimización discreta por grilla',
-      sourceDetail: 'Usa EXCHANGE_GROUPS como fuente única de verdad (Incaparina 12C/4P/1L/70 kcal; Alcohol 100 kcal). Explora combinaciones válidas de lácteo (descremada en baja grasa/renal), vegetales y frutas; resuelve almidones, proteínas (0% SM si baja grasa, 40% SM estándar) y grasas, minimizando el error cuadrático.',
+      source: 'Motor de optimización dietética (Vi) · Rango clínico (95–105%)',
+      sourceDetail: 'Usa los grupos de intercambio configurados como fuente única de verdad (Incaparina 12C/4P/1L/70 kcal; Alcohol 100 kcal). Explora combinaciones válidas de lácteo (descremada en baja grasa/renal), vegetales y frutas; resuelve almidones, proteínas (0% SM si baja grasa, 40% SM estándar) y grasas, minimizando el error cuadrático.',
       equation: 'Minimizar  D = (Adec_CHO−100)² + (Adec_P−100)² + (Adec_L−100)² + (Adec_kcal−100)²',
       shortEquation: 'min Σ (Adec_i − 100)² en 95–105%',
       result: excelCalc.adecKcal != null ? `Actual: ${fmt1(excelCalc.adecKcal)}% kcal` : null,
@@ -1652,7 +1661,10 @@ export function buildExchangePlanDerivations({ p, c, excelCalc, distCalc, snackC
         { label: '4. Grasas', expr: '⌊, round, ⌈ de (L_meta − L_acum) ÷ 5 en pasos de 0.5', result: 'Mín. error' },
         { label: '5. Diagnóstico si choca', expr: 'Detecta saturación proteica renal, restricción <23% lípidos, baja CHO o <1400 kcal', result: 'Sugerencia' }
       ],
-      notes: ['Botón «Cuadre secuencial»: fija leche_sd (2 si ≥1800 kcal, si no 1), veg_sa (4 si ≥2000, si no 3), frutas (3 si ≥1800, si no 2) y usa piso Math.max(1, ...) en almidones y proteínas.']
+      notes: [
+        'Algoritmo interno que ajusta las porciones por grupo de intercambio para aproximar el plan a las metas diarias de energía y macronutrientes.',
+        'Botón «Cuadre secuencial»: fija leche_sd (2 si ≥1800 kcal, si no 1), veg_sa (4 si ≥2000, si no 3), frutas (3 si ≥1800, si no 2) y usa piso Math.max(1, ...) en almidones y proteínas.'
+      ]
     },
 
     ex_distribution: {
@@ -1679,7 +1691,7 @@ export function buildExchangePlanDerivations({ p, c, excelCalc, distCalc, snackC
       id: 'ex_menu_scaling',
       group: 'intercambios',
       title: 'Escalado del Menú Salvadoreño',
-      source: 'salvadoranMenuEngine.js · Listas de Intercambio + RIISS 2014',
+      source: 'Catálogo alimentario local (Vi) · Referencia: TCA INCAP + RIISS 2014',
       sourceDetail: 'Convierte los intercambios asignados a cada tiempo en medidas caseras claras (preserva fracciones ½, ⅓, ¼), diferenciando leche descremada/semidescremada/entera, incaparina y alcohol.',
       equation: 'kcal_platillo = 4·CHO + 4·P + 9·L (+ alcohol kcal)',
       shortEquation: 'Medidas caseras · Atwater 4–4–9',
@@ -1691,7 +1703,10 @@ export function buildExchangePlanDerivations({ p, c, excelCalc, distCalc, snackC
         { label: 'Vegetales / Frutas / Incaparina', expr: 'Veg 25 kcal · Fruta 60 kcal · Incaparina 12C/4P/1G (70 kcal)', result: 'Exacto' },
         { label: 'Grasas', expr: '1 int. = 1 cdta aceite o 2 Cdas aguacate (omite aguacate en baja K)', result: '5G · 45 kcal' }
       ],
-      notes: ['Rotación de proteínas en almuerzos de 7 días: aves → res → pescado → vegetariano/huevo → aves → leguminosa/lácteo → res.']
+      notes: [
+        'Estructuración de menús con alimentos y preparaciones culturalmente pertinentes para El Salvador, con base en composición nutricional regional.',
+        'Rotación de proteínas en almuerzos de 7 días: aves → res → pescado → vegetariano/huevo → aves → leguminosa/lácteo → res.'
+      ]
     }
   };
 

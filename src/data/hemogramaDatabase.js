@@ -244,7 +244,7 @@ export function calculateRTL(hemograma = {}) {
     range,
     isDepleted,
     flag: { level, label, dir },
-    clinicalNote: 'Indicador inmunológico nutricional orientativo; interpretar con cautela en infección aguda, sepsis, estrés quirúrgico, uso de corticoides o hematopatías.'
+    clinicalNote: 'Marcador inmunológico complementario. Las guías actuales (ASPEN, ESPEN, AND) no lo recomiendan para diagnosticar desnutrición, ya que se altera por infección, inflamación, estrés agudo o uso de corticoides.'
   };
 }
 

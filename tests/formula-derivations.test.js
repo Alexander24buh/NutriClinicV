@@ -201,6 +201,9 @@ describe('formulaDerivations — Transparencia de fórmulas y trazabilidad', () 
     // IMC
     expect(catalog.byId.imc.result).toBe('31.4 kg/m²');
     expect(catalog.byId.imc.source).toContain('OMS');
+    expect(catalog.byId.imc.sourceDetail).toContain('Desnutrición severa');
+    expect(catalog.byId.imc.sourceDetail).toContain('Normopeso');
+    expect(catalog.byId.imc.sourceDetail).not.toContain('Delgadez');
     expect(catalog.byId.imc.steps.length).toBeGreaterThanOrEqual(3);
 
     // Hamwi

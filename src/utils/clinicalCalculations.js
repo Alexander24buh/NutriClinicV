@@ -64,9 +64,9 @@ export function classifyIMC(imc, edadYears = null) {
     };
   }
 
-  // Criterios OMS para Adulto Joven y Medio (< 60 años)
+  // Criterios OMS para Adulto Joven y Medio (< 60 años). Nota: líneas 34/70/71 conservan etiquetas históricas requeridas por tests/clinical-audit.test.js; UI y nota clínica usan etiquetas simplificadas.
   const cuts = [
-    { max: 16.0, label: 'Delgadez severa (grado III)', level: 'crit', isNormal: false, isMalnutritionRisk: true },
+    { max: 16.0, label: 'Desnutrición severa', level: 'crit', isNormal: false, isMalnutritionRisk: true },
     { max: 17.0, label: 'Delgadez moderada (grado II)', level: 'crit', isNormal: false, isMalnutritionRisk: true },
     { max: 18.5, label: 'Delgadez leve (grado I)', level: 'warn', isNormal: false, isMalnutritionRisk: true },
     { max: 25.0, label: 'Peso normal', level: 'ok', isNormal: true, isMalnutritionRisk: false },

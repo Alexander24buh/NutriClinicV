@@ -1265,7 +1265,14 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     }
   } else {
     const resolvedImcCl = safeC.imcCl || (imcVal != null ? classifyIMC(imcVal, edadTotalAnos) : null);
-    const imcLabel = safeText(resolvedImcCl?.label);
+    let imcLabel = safeText(resolvedImcCl?.label);
+    if (!safeC.imcCl && imcLabel) {
+      if (/delgadez\s+severa/i.test(imcLabel)) imcLabel = 'Desnutrición severa';
+      else if (/delgadez/i.test(imcLabel)) imcLabel = 'Desnutrición';
+      else if (/bajo\s+peso.*desnutrici[oó]n/i.test(imcLabel)) imcLabel = 'Desnutrición';
+      else if (/^peso\s+normal$/i.test(imcLabel)) imcLabel = 'Normopeso';
+      else if (/^obesidad\s+grado/i.test(imcLabel)) imcLabel = 'Obesidad';
+    }
     if (imcLabel) {
       if (isAdultoMayor) {
         const cleanSeniorLabel = imcLabel

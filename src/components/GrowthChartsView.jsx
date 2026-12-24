@@ -529,20 +529,20 @@ export default function GrowthChartsView({ p, c, set, upd }) {
     const minVal = 14, maxVal = 44;
     const getPosPct = v => Math.min(100, Math.max(0, ((v - minVal) / (maxVal - minVal)) * 100));
 
-    // Rangos según OMS convencional o OPS Adulto Mayor (≥ 60 años)
+    // Rangos según OMS convencional o OPS Adulto Mayor (≥ 60 años) — todos con contraste WCAG AA ≥ 5.0:1 frente a #FFFFFF
     const ranges = isAdultoMayor ? [
-      { name: 'Bajo peso', from: 14, to: 23, color: '#38bdf8' },
-      { name: 'Normal (OPS)', from: 23, to: 28, color: '#22c55e' },
-      { name: 'Sobrepeso', from: 28, to: 32, color: '#eab308' },
-      { name: 'Obesidad', from: 32, to: 44, color: '#ef4444' },
+      { name: 'Desnutrición', from: 14, to: 23, rangeText: '< 23.0', color: '#0369a1' },
+      { name: 'Normopeso', from: 23, to: 28, rangeText: '23.0–27.9', color: '#15803d' },
+      { name: 'Sobrepeso', from: 28, to: 32, rangeText: '28.0–31.9', color: '#b45309' },
+      { name: 'Obesidad', from: 32, to: 44, rangeText: '≥ 32.0', color: '#b91c1c' },
     ] : [
-      { name: 'Bajo peso', from: 14, to: 18.5, color: '#38bdf8' },
-      { name: 'Normal (OMS)', from: 18.5, to: 24.9, color: '#22c55e' },
-      { name: 'Sobrepeso', from: 25.0, to: 29.9, color: '#eab308' },
-      { name: 'Obesidad I', from: 30.0, to: 34.9, color: '#f97316' },
-      { name: 'Obesidad II', from: 35.0, to: 39.9, color: '#ef4444' },
-      { name: 'Obesidad III', from: 40.0, to: 44, color: '#991b1b' },
+      { name: 'Desnutrición severa', from: 14, to: 16, rangeText: '< 16.0', color: '#7e22ce' },
+      { name: 'Desnutrición', from: 16, to: 18.5, rangeText: '16.0–18.4', color: '#0369a1' },
+      { name: 'Normopeso', from: 18.5, to: 25.0, rangeText: '18.5–24.9', color: '#15803d' },
+      { name: 'Sobrepeso', from: 25.0, to: 30.0, rangeText: '25.0–29.9', color: '#b45309' },
+      { name: 'Obesidad', from: 30.0, to: 44, rangeText: '≥ 30.0', color: '#b91c1c' },
     ];
+    const scaleTicks = isAdultoMayor ? [14, 23, 28, 32, 44] : [14, 16, 18.5, 25, 30, 44];
 
     const markerPct = currentImc ? getPosPct(currentImc) : null;
     const secoMarkerPct = imcSecoVal ? getPosPct(imcSecoVal) : null;
@@ -554,13 +554,16 @@ export default function GrowthChartsView({ p, c, set, upd }) {
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <span className="text-xs font-bold text-ink uppercase tracking-wider">
-                Calibrador Visual de IMC {isAdultoMayor ? '(Criterios OPS · Adulto Mayor ≥ 60 años)' : '(Puntos de Corte Estándar OMS)'}
+                Calibrador Visual de IMC {isAdultoMayor ? '(Criterios OPS · Adulto Mayor ≥ 60 años)' : '(Puntos de Corte OMS)'}
               </span>
               <FxBtn id="imc" className="ml-1.5" />
               <div className="text-[11px] text-muted num tabular-nums mt-0.5">
                 {isAdultoMayor
-                  ? 'Bajo peso < 23.0 · Normal 23.0 a 27.9 · Sobrepeso 28.0 a 31.9 · Obesidad ≥ 32.0 kg/m²'
-                  : 'Bajo peso < 18.5 · Normal 18.5 a 24.9 · Sobrepeso 25.0 a 29.9 · Obesidad ≥ 30.0 kg/m²'}
+                  ? 'Desnutrición < 23.0 · Normopeso 23.0–27.9 · Sobrepeso 28.0–31.9 · Obesidad ≥ 32.0 kg/m²'
+                  : 'Desnutrición severa < 16.0 · Desnutrición 16.0–18.4 · Normopeso 18.5–24.9 · Sobrepeso 25.0–29.9 · Obesidad ≥ 30.0 kg/m²'}
+              </div>
+              <div className="text-[10.5px] text-muted mt-0.5">
+                Etiquetas clínicas simplificadas sobre cortes OMS/OPS; confirmar desnutrición con GLIM, NRS-2002 o MNA.
               </div>
             </div>
             {c.imcCl && (
@@ -571,7 +574,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
           </div>
 
           {/* Barra Visual de Espectro de IMC */}
-          <div className="relative pt-6 pb-3">
+          <div className={`relative pt-6 ${secoMarkerPct != null ? 'pb-7' : 'pb-1'}`}>
             {/* Marcador del Paciente */}
             {markerPct != null && (
               <div
@@ -585,7 +588,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
               </div>
             )}
 
-            {/* Barra de segmentos */}
+            {/* Barra de segmentos (texto solo en segmentos anchos >= 15% para evitar truncados) */}
             <div className="h-6 w-full rounded-lg overflow-hidden flex shadow-inner border border-line">
               {ranges.map(rg => {
                 const wPct = ((rg.to - rg.from) / (maxVal - minVal)) * 100;
@@ -593,10 +596,10 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                   <div
                     key={rg.name}
                     style={{ width: `${wPct}%`, backgroundColor: rg.color }}
-                    className="h-full relative group transition-opacity hover:opacity-90 flex items-center justify-center text-[10px] font-semibold text-white drop-shadow"
-                    title={`${rg.name}: ${rg.from} - ${rg.to} kg/m²`}
+                    className="h-full relative flex items-center justify-center text-[10.5px] font-semibold text-white"
+                    title={`${rg.name}: ${rg.rangeText} kg/m²`}
                   >
-                    <span className="hidden sm:inline truncate px-1">{rg.name}</span>
+                    {wPct >= 15 && <span className="hidden md:inline truncate px-1">{rg.name}</span>}
                   </div>
                 );
               })}
@@ -605,7 +608,7 @@ export default function GrowthChartsView({ p, c, set, upd }) {
             {/* Si existe Peso Seco, marcador secundario */}
             {secoMarkerPct != null && (
               <div
-                className="absolute bottom-[-14px] -translate-x-1/2 flex flex-col items-center transition-all duration-300 z-10"
+                className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center transition-all duration-300 z-10"
                 style={{ left: `${secoMarkerPct}%` }}
               >
                 <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[5px] border-b-brand" />
@@ -614,16 +617,40 @@ export default function GrowthChartsView({ p, c, set, upd }) {
                 </div>
               </div>
             )}
+          </div>
 
-            {/* Escala numérica inferior */}
-            <div className="flex justify-between text-[10px] text-muted num tabular-nums mt-1.5 px-1">
-              <span>14</span>
-              <span>18.5</span>
-              <span>25.0</span>
-              <span>30.0</span>
-              <span>35.0</span>
-              <span>40+</span>
-            </div>
+          {/* Escala numérica proporcional alineada a cada corte real */}
+          <div className="relative h-4 mt-1.5 text-[10px] text-muted num tabular-nums" aria-hidden="true">
+            {scaleTicks.map((tick) => {
+              const isStart = tick === minVal;
+              const isEnd = tick === maxVal;
+              const posClass = isStart
+                ? 'left-0'
+                : isEnd
+                  ? 'right-0'
+                  : '-translate-x-1/2';
+              const hideOnTiny = tick === 16 ? 'hidden sm:inline' : '';
+              return (
+                <span
+                  key={tick}
+                  className={`absolute top-0 ${posClass} ${hideOnTiny}`}
+                  style={isStart || isEnd ? undefined : { left: `${getPosPct(tick)}%` }}
+                >
+                  {isEnd ? '44+' : tick}
+                </span>
+              );
+            })}
+          </div>
+
+          {/* Leyenda siempre visible en celular, tablet y PC */}
+          <div className="flex flex-wrap gap-x-3.5 gap-y-1.5 mt-2.5 pt-2.5 border-t border-line/70 text-[11px] text-muted">
+            {ranges.map(rg => (
+              <span key={rg.name} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: rg.color }} aria-hidden="true" />
+                <span className="font-medium text-ink">{rg.name}</span>
+                <span className="num tabular-nums">{rg.rangeText}</span>
+              </span>
+            ))}
           </div>
         </div>
 

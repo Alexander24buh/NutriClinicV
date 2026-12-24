@@ -203,7 +203,7 @@ export const GROWTH_CHARTS_CATALOG = [
         name: 'Índice de Masa Corporal para la Edad (IMC/E)',
         shortCode: 'IMC/E',
         groupId: 'g3',
-        description: 'Diagnóstico de delgadez severa, delgadez, sobrepeso y obesidad en la edad escolar y adolescencia.',
+        description: 'Diagnóstico de desnutrición severa, desnutrición, sobrepeso y obesidad en la edad escolar y adolescencia.',
         xKey: 'y',
         xLabel: 'Edad (Años)',
         yLabel: 'IMC (kg/m²)',
@@ -656,11 +656,11 @@ export function evaluatePediatricNutrition({ ageYears, ageMonths, sex = 'M', wei
     if (imc && data.bmiForAge) {
       const interp = interpolateCurve(data.bmiForAge, 'y', years);
       if (interp) {
-        let diag = 'IMC Normal para la Edad (N)';
+        let diag = 'Normopeso para la Edad (N)';
         let lvl = 'ok';
-        if (imc < interp.sd3neg) { diag = 'Delgadez Severa (DS)'; lvl = 'crit'; }
-        else if (imc < interp.sd2neg) { diag = 'Delgadez (D)'; lvl = 'warn'; }
-        else if (imc > interp.sd2pos) { diag = 'Obesidad (O)'; lvl = 'crit'; }
+        if (imc < interp.sd3neg) { diag = 'Desnutrición Severa (DS)'; lvl = 'crit'; }
+        else if (imc < interp.sd2neg) { diag = 'Desnutrición (D)'; lvl = 'warn'; }
+        else if (imc > interp.sd2pos) { diag = 'Obesidad (OB)'; lvl = 'crit'; }
         else if (imc > interp.sd1pos) { diag = 'Sobrepeso (SP)'; lvl = 'warn'; }
         results.indicators.bmiForAge = { value: imc, interp, diag, lvl, name: 'IMC para la Edad (OMS 2007)' };
       }
@@ -893,19 +893,19 @@ export function evaluateCatalogChart(chartId, { ageYears, ageMonths, sex = 'M', 
         { name: '+3 DE (OB Severa)', points: rawData.map(p => ({ x: p.y, y: p.sd3pos })), color: '#7f1d1d' },
         { name: '+2 DE (Obesidad)', points: rawData.map(p => ({ x: p.y, y: p.sd2pos })), color: '#b91c1c' },
         { name: '+1 DE (Sobrepeso)', points: rawData.map(p => ({ x: p.y, y: p.sd1pos })), color: '#ea580c' },
-        { name: '0 (Normal)', points: rawData.map(p => ({ x: p.y, y: p.m0 })), color: '#16a34a' },
-        { name: '-2 DE (Delgadez)', points: rawData.map(p => ({ x: p.y, y: p.sd2neg })), color: '#f59e0b' },
-        { name: '-3 DE (Delgadez Severa)', points: rawData.map(p => ({ x: p.y, y: p.sd3neg })), color: '#7f1d1d' },
+        { name: '0 (Normopeso)', points: rawData.map(p => ({ x: p.y, y: p.m0 })), color: '#16a34a' },
+        { name: '-2 DE (Desnutrición)', points: rawData.map(p => ({ x: p.y, y: p.sd2neg })), color: '#f59e0b' },
+        { name: '-3 DE (Desnutrición Severa)', points: rawData.map(p => ({ x: p.y, y: p.sd3neg })), color: '#7f1d1d' },
       ];
       if (ptX != null && ptY != null) {
         interp = interpolateCurve(rawData, 'y', ptX);
         if (interp) {
           interpCutText = `Mediana: ${interp.m0.toFixed(1)} kg/m² · [-2DE: ${interp.sd2neg.toFixed(1)} | +1DE: ${interp.sd1pos.toFixed(1)} | +2DE: ${interp.sd2pos.toFixed(1)}]`;
-          if (ptY < interp.sd3neg) { diagnosis = 'Delgadez Severa (DS)'; level = 'crit'; }
-          else if (ptY < interp.sd2neg) { diagnosis = 'Delgadez (D)'; level = 'warn'; }
+          if (ptY < interp.sd3neg) { diagnosis = 'Desnutrición Severa (DS)'; level = 'crit'; }
+          else if (ptY < interp.sd2neg) { diagnosis = 'Desnutrición (D)'; level = 'warn'; }
           else if (ptY > interp.sd2pos) { diagnosis = 'Obesidad (OB)'; level = 'crit'; }
           else if (ptY > interp.sd1pos) { diagnosis = 'Sobrepeso (SP)'; level = 'warn'; }
-          else { diagnosis = 'IMC Normal para la Edad (N)'; level = 'ok'; }
+          else { diagnosis = 'Normopeso para la Edad (N)'; level = 'ok'; }
         }
       }
       break;

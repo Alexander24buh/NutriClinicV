@@ -175,7 +175,7 @@ const INGESTA = [['', 'Sin dato'], ['>75', 'Mayor al 75 % de lo requerido'], ['5
 const FORMULAS = [
   { k: 'mifflin', n: 'Mifflin-St Jeor', d: 'Estima el gasto en reposo en adultos; muy usada en población general y con sobrepeso.' },
   { k: 'riss', n: 'RIISS MINSAL (Dietas Hospitalarias El Salvador)', d: 'Norma Oficial RIISS 2014: Adjudica calorías y proteínas según edad, sexo y patología (Anexos 1A y 1B), y calcula automáticamente carbohidratos y lípidos.', isRiiss: true },
-  { k: 'hb', n: 'Harris-Benedict (1919)', d: 'Ecuación clásica; puede sobrestimar el gasto en obesidad.' },
+  { k: 'hb', n: 'Harris-Benedict (1919)', d: 'Ecuación clásica de gasto energético basal; tiende a sobreestimar el gasto en sobrepeso y obesidad. Priorizar Mifflin-St Jeor (1990) como primera línea en adultos.' },
   { k: 'hbrev', n: 'Harris-Benedict revisada (Roza-Shizgal)', d: 'Actualización de 1984 de la ecuación original.' },
   { k: 'who', n: 'FAO/OMS/UNU (Schofield)', d: 'Usa solo peso, sexo y grupo de edad (18–30, 30–60, más de 60 años).' },
   { k: 'who_ped', n: 'FAO/OMS Pediátrico / Schofield (0–18 años)', d: 'Ecuación estándar internacional por peso y sexo para lactantes, niños y adolescentes.' },
@@ -230,20 +230,20 @@ const DW = {
 function clasifIMC(imc, edad) {
   if (imc == null) return null;
   if (edad != null && edad >= 60) {
-    if (imc < 23) return lv('warn', 'Bajo peso / Riesgo de desnutrición (adulto mayor)', '↓');
-    if (imc < 28) return lv('ok', 'Peso normal', '✓');
+    if (imc < 23) return lv('warn', 'Desnutrición', '↓');
+    if (imc < 28) return lv('ok', 'Normopeso', '✓');
     if (imc < 32) return lv('warn', 'Sobrepeso', '↑');
     return lv('crit', 'Obesidad', '↑');
   }
   const t = [
-    [16, 'Delgadez severa (grado III)', 'crit', '↓'],
-    [17, 'Delgadez moderada (grado II)', 'crit', '↓'],
-    [18.5, 'Delgadez leve (grado I)', 'warn', '↓'],
-    [25, 'Peso normal', 'ok', '✓'],
+    [16, 'Desnutrición severa', 'crit', '↓'],
+    [17, 'Desnutrición', 'crit', '↓'],
+    [18.5, 'Desnutrición', 'warn', '↓'],
+    [25, 'Normopeso', 'ok', '✓'],
     [30, 'Sobrepeso', 'warn', '↑'],
-    [35, 'Obesidad grado I', 'warn', '↑'],
-    [40, 'Obesidad grado II', 'crit', '↑'],
-    [Infinity, 'Obesidad grado III', 'crit', '↑']
+    [35, 'Obesidad', 'warn', '↑'],
+    [40, 'Obesidad', 'crit', '↑'],
+    [Infinity, 'Obesidad', 'crit', '↑']
   ];
   const r = t.find(x => imc < x[0]);
   return lv(r[2], r[1], r[3]);
@@ -602,7 +602,18 @@ function calc(p) {
   if (cl.fuerza) { datos++; if (cl.fuerza === 'disminuida') crit.push('Fuerza de prensión disminuida'); }
 
   const extra = [];
-  if ((o.imc != null && o.imcCl && o.imcCl.label.toLowerCase().includes('bajo peso')) || (o.imc != null && o.imc < 18.5)) extra.push('IMC en rango de bajo peso');
+  const isLowImcByCutoff =
+    o.imc != null && (
+      (o.imcCl && /bajo peso|desnutrici[oó]n/i.test(o.imcCl.label)) ||
+      (!isPediatrico && !isEmbarazada && (edad != null && edad >= 60 ? o.imc < 23.0 : o.imc < 18.5))
+    );
+  if (isLowImcByCutoff) {
+    extra.push(
+      !isPediatrico && !isEmbarazada && edad != null && edad >= 60
+        ? 'IMC en rango de desnutrición (OPS ≥ 60 a: < 23.0 kg/m²)'
+        : 'IMC en rango de desnutrición'
+    );
+  }
   if (alb != null && alb < 3.5) extra.push('Albúmina baja (marcador de inflamación sistémica)');
 
   o.tamizaje = {
