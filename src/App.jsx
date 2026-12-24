@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback, useContext, createCon
 import {
   Plus, Trash2, Copy, Check as CheckIcon, Sun, Moon, Cloud, CloudOff,
   Download, Upload, Search, AlertTriangle, RefreshCw, X, ExternalLink, Activity,
-  FileDown, Printer, CheckCircle2, FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, User,
+  FileDown, Printer, CheckCircle2, FileText, User, Menu,
   Camera, Loader2, RotateCcw, LogOut
 } from 'lucide-react';
 import {
@@ -32,6 +32,7 @@ import AccountModal from './components/AccountModal.jsx';
 import MigrationModal from './components/MigrationModal.jsx';
 import PatientFilesSection from './components/PatientFilesSection.jsx';
 import StickyPatientSummary from './components/StickyPatientSummary.jsx';
+import AppDrawer from './components/AppDrawer.jsx';
 import HemogramaSection from './components/HemogramaSection.jsx';
 import VLogo from './components/VLogo.jsx';
 import VSplashScreen from './components/VSplashScreen.jsx';
@@ -1305,297 +1306,150 @@ const TABS = [
 function SaveStatusBadge({ saveStatus, lastSavedAt, isCloudActive }) {
   if (saveStatus === 'saving') {
     return (
-      <span className="pill warn" role="status">
-        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> Guardando...
+      <span
+        className="pill warn px-2.5 sm:px-3"
+        role="status"
+        aria-label="Guardando cambios"
+        title="Guardando cambios..."
+      >
+        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+        <span className="hidden sm:inline">Guardando...</span>
       </span>
     );
   }
   if (saveStatus === 'syncing_cloud') {
     return (
-      <span className="pill low" role="status">
-        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-        <span className="sm:hidden">Sync</span>
+      <span
+        className="pill low px-2.5 sm:px-3"
+        role="status"
+        aria-label="Sincronizando con la nube"
+        title="Sincronizando con la nube..."
+      >
+        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
         <span className="hidden sm:inline">Sincronizando...</span>
       </span>
     );
   }
   if (saveStatus === 'error') {
     return (
-      <span className="pill crit" role="status">
-        <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Sin sincronizar
+      <span
+        className="pill crit px-2.5 sm:px-3"
+        role="status"
+        aria-label="Sin sincronizar"
+        title="No se pudo sincronizar con la nube; tus datos siguen guardados localmente"
+      >
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span className="hidden sm:inline">Sin sincronizar</span>
       </span>
     );
   }
   if (saveStatus === 'saved_cloud' && isCloudActive) {
     return (
       <span className="pill ok" role="status" title="Sincronizado en este dispositivo y en tu cuenta en la nube">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Nube{lastSavedAt ? <span className="hidden sm:inline"> · {lastSavedAt}</span> : null}
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Nube{lastSavedAt ? <span className="hidden sm:inline"> · {lastSavedAt}</span> : null}
       </span>
     );
   }
   return (
     <span className="pill ok" role="status" title="Datos guardados en el almacenamiento local de este navegador">
-      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Local{lastSavedAt ? <span className="hidden sm:inline"> · {lastSavedAt}</span> : null}
+      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Local{lastSavedAt ? <span className="hidden sm:inline"> · {lastSavedAt}</span> : null}
     </span>
   );
 }
 
 function Header({
   tab,
-  setTab,
   theme,
   toggleTheme,
-  onOpenAccount,
-  onSignOut,
   isCloudActive,
-  accountLabel,
-  accountEmail,
   saveStatus,
   lastSavedAt,
   onOpenNoteModal,
-  sidebarVisible,
-  toggleSidebar,
-  isWideMode,
-  toggleWideMode
+  canGenerateNote,
+  isDrawerOpen,
+  onOpenDrawer,
+  drawerTriggerRef
 }) {
-  const { p } = useCtx();
+  const activeIdx = TABS.findIndex(([k]) => k === tab);
+  const activeLabel = activeIdx >= 0 ? TABS[activeIdx][1] : TABS[0][1];
+  const activeNum = activeIdx >= 0 ? activeIdx + 1 : 1;
+  const isUrgentSyncState = saveStatus === 'saving' || saveStatus === 'syncing_cloud' || saveStatus === 'error';
+
+  const noteButtonTitle = canGenerateNote
+    ? 'Generar nota de atención nutricional editable en Word (.docx)'
+    : 'Completa al menos nombre, expediente, diagnóstico o peso/talla para generar la nota';
+
   return (
-    <header
-      className="bg-surface border-b border-line no-print transition-colors"
-      style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-    >
-      <div className={`w-full mx-auto ${isWideMode ? 'max-w-screen-2xl' : 'max-w-7xl'} px-4 sm:px-6 transition-all duration-200`}>
-        <div className="flex flex-nowrap items-center justify-between gap-x-2 py-2 sm:flex-wrap sm:gap-x-4 sm:gap-y-2.5 sm:py-3">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            {/* Botón para colapsar/expandir barra lateral de pacientes en escritorio */}
+    <header className="sticky top-0 z-40 bg-surface border-b border-line no-print transition-colors">
+      <div className="w-full mx-auto max-w-screen-2xl px-2.5 sm:px-6">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-4 h-[60px]">
+          {/* Izquierda: Menú ☰ + emblema V + módulo activo */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             <button
+              ref={drawerTriggerRef}
               type="button"
-              className={`btn btn-sm hidden xl:inline-flex items-center gap-1.5 min-h-[42px] transition-colors ${
-                !sidebarVisible ? 'btn-secondary font-semibold' : ''
-              }`}
-              onClick={toggleSidebar}
-              title={sidebarVisible ? "Ocultar barra lateral de pacientes (más espacio para tablas anchas)" : "Mostrar barra lateral de pacientes"}
-              aria-label="Alternar barra lateral"
+              onClick={onOpenDrawer}
+              aria-label="Abrir menú clínico"
+              aria-expanded={isDrawerOpen}
+              aria-controls="clinical-drawer"
+              title="Abrir menú clínico (módulos, pacientes, respaldo y cuenta)"
+              className="btn btn-sm bg-sunken hover:bg-brand-soft min-h-[44px] min-w-[44px] px-0 shrink-0 flex items-center justify-center touch-manipulation"
             >
-              {sidebarVisible ? <PanelLeftClose className="w-4 h-4 text-muted" /> : <PanelLeftOpen className="w-4 h-4 text-brand" />}
-              <span className="text-xs">{sidebarVisible ? 'Ocultar pacientes' : 'Pacientes'}</span>
+              <Menu className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
             </button>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="flex items-center shrink-0" title="V">
-                  <VLogo size={40} className="h-9 sm:h-10 w-auto shrink-0" decorative />
-                  <h1 className="sr-only">V</h1>
-                </div>
-                <SaveStatusBadge saveStatus={saveStatus} lastSavedAt={lastSavedAt} isCloudActive={isCloudActive} />
-              </div>
-              <div className="hidden xl:block text-xs text-muted truncate mt-0.5">
-                {[
-                  p.gen.nombre || 'Paciente sin nombre',
-                  p.gen.edad && `${p.gen.edad} a`,
-                  p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : '',
-                  p.ejemplo ? 'ejemplo' : ''
-                ].filter(Boolean).join(' · ')}
-              </div>
+            <div className="flex items-center shrink-0" title="V">
+              <VLogo size={32} className="h-7 sm:h-9 w-auto shrink-0" decorative />
             </div>
+
+            <h1 className="font-display text-sm sm:text-base font-semibold text-ink truncate leading-tight">
+              <span className="num tabular-nums text-muted font-medium mr-1">{activeNum}</span>
+              {activeLabel}
+            </h1>
           </div>
 
+          {/* Derecha: acceso rápido discreto a nota + estado Nube/Local + tema */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Botón de Modo Pantalla Ancha */}
-            <button
-              type="button"
-              className={`btn btn-sm hidden md:inline-flex items-center gap-1.5 min-h-[44px] xl:min-h-[40px] transition-colors ${
-                isWideMode ? 'btn-secondary font-semibold' : ''
-              }`}
-              onClick={toggleWideMode}
-              title={isWideMode ? "Restaurar ancho estándar" : "Expandir ancho para lectura cómoda de tablas"}
-              aria-label="Alternar modo pantalla ancha"
-            >
-              {isWideMode ? <Minimize2 className="w-4 h-4 text-brand" /> : <Maximize2 className="w-4 h-4 text-muted" />}
-              <span className="text-xs hidden xl:inline">{isWideMode ? 'Ancho normal' : 'Expandir'}</span>
-            </button>
-
-            <button
-              className="btn btn-sm btn-primary text-xs flex items-center justify-center gap-1.5 shadow-sm min-h-[44px] w-11 px-0 sm:w-auto sm:px-3.5 xl:min-h-[40px] touch-manipulation"
-              onClick={onOpenNoteModal}
-              title="Generar nota de atención nutricional hospitalaria editable en Word (.docx)"
-              aria-label="Generar nota nutricional"
-            >
-              <FileText className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Generar nota</span>
-            </button>
-
-            <button
-              className={`btn btn-sm min-h-[44px] min-w-[44px] xl:min-h-[40px] xl:min-w-[40px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 touch-manipulation ${isCloudActive ? 'border-brand/40 text-brand' : ''}`}
-              onClick={onOpenAccount}
-              title={isCloudActive ? `Mi cuenta profesional (${accountEmail || accountLabel || 'sesión activa'})` : 'Modo local temporal'}
-              aria-label="Mi cuenta profesional"
-            >
-              {isCloudActive ? (
-                accountLabel ? (
-                  <span className="w-6 h-6 rounded-full bg-brand-soft text-brand-dark text-[11px] font-bold flex items-center justify-center shrink-0">
-                    {accountLabel.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || 'V'}
-                  </span>
-                ) : (
-                  <User className="w-4 h-4 text-brand shrink-0" />
-                )
-              ) : (
-                <CloudOff className="w-4 h-4 text-muted shrink-0" />
-              )}
-              <span className="hidden md:inline max-w-36 truncate">{accountLabel || (isCloudActive ? 'Mi cuenta' : 'Modo local')}</span>
-            </button>
-
-            {isCloudActive && onSignOut && (
+            <span className="inline-flex shrink-0" title={noteButtonTitle}>
               <button
                 type="button"
-                className="btn btn-sm hidden sm:inline-flex min-h-[44px] min-w-[44px] xl:min-h-[40px] xl:min-w-[40px] items-center justify-center px-2.5 text-crit hover:bg-crit-soft touch-manipulation"
-                onClick={onSignOut}
-                title="Cerrar sesión"
-                aria-label="Cerrar sesión"
+                className="btn btn-sm btn-secondary text-xs min-h-[44px] w-11 px-0 md:w-auto md:px-3 shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 touch-manipulation"
+                onClick={onOpenNoteModal}
+                disabled={!canGenerateNote}
+                aria-label="Generar nota nutricional"
               >
-                <LogOut className="w-4 h-4 shrink-0" />
-                <span className="hidden xl:inline text-xs">Salir</span>
+                <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="hidden md:inline">Generar nota</span>
               </button>
-            )}
+            </span>
+
+            <span className={isUrgentSyncState ? 'inline-flex shrink-0' : 'hidden sm:inline-flex shrink-0'}>
+              <SaveStatusBadge saveStatus={saveStatus} lastSavedAt={lastSavedAt} isCloudActive={isCloudActive} />
+            </span>
 
             <button
-              className="btn btn-sm min-h-[44px] min-w-[44px] xl:min-h-[40px] xl:min-w-[40px] flex items-center justify-center px-2.5 touch-manipulation"
+              type="button"
+              className="btn btn-sm min-h-[44px] w-11 px-0 lg:w-auto lg:px-3 shrink-0 inline-flex items-center justify-center gap-1.5 touch-manipulation"
               onClick={toggleTheme}
-              title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              aria-label="Cambiar tema claro / oscuro"
+              title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo Oscuro Botánico'}
+              aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4 text-warn" /> : <Moon className="w-4 h-4 text-brand" />}
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="w-4 h-4 text-warn shrink-0" aria-hidden="true" />
+                  <span className="hidden lg:inline text-xs">Modo claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                  <span className="hidden lg:inline text-xs">Oscuro Botánico</span>
+                </>
+              )}
             </button>
           </div>
         </div>
-
-        <nav role="tablist" aria-label="Módulos" className="flex overflow-x-auto no-scrollbar -mb-px gap-1">
-          {TABS.map(([k, n], i) => (
-            <button
-              key={k}
-              role="tab"
-              aria-selected={tab === k}
-              className="tab"
-              onClick={() => setTab(k)}
-            >
-              <span className="num tabular-nums text-xs mr-1.5 opacity-70">{i + 1}</span>{n}
-            </button>
-          ))}
-        </nav>
       </div>
     </header>
-  );
-}
-
-function Sidebar({ state, setActive, addP, onExportJson, onImportJson, onOpenAccount, onSignOut, isCloudActive, accountLabel, accountEmail }) {
-  const [search, setSearch] = useState('');
-  const fileInputRef = useRef(null);
-
-  const filteredPatients = useMemo(() => {
-    if (!search.trim()) return state.patients;
-    const q = search.toLowerCase();
-    const matchesQuery = (val) => typeof val === 'string' && val.toLowerCase().includes(q);
-    return state.patients.filter(p =>
-      matchesQuery(p?.gen?.nombre) ||
-      matchesQuery(p?.gen?.expediente) ||
-      matchesQuery(p?.gen?.dx)
-    );
-  }, [state.patients, search]);
-
-  return (
-    <aside className="no-print min-w-0">
-      <div className="card p-5 grid gap-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="eyebrow">Pacientes (<span className="num tabular-nums">{state.patients.length}</span>)</span>
-          <span className={`pill ${isCloudActive ? 'ok' : 'na'}`}>
-            {isCloudActive ? 'Nube' : 'Local'}
-          </span>
-        </div>
-
-        <div className="relative">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
-          <input
-            type="text"
-            className="inp text-base lg:text-sm pl-9 min-h-[44px] xl:min-h-[40px]"
-            placeholder="Buscar por nombre o exp..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            aria-label="Buscar paciente por nombre o expediente"
-          />
-        </div>
-
-        <button className="btn btn-primary w-full min-h-[44px]" onClick={addP}>
-          <Plus className="w-4 h-4 shrink-0" /> Nuevo paciente
-        </button>
-
-        <ul className="grid gap-2 max-h-72 overflow-y-auto pr-0.5">
-          {filteredPatients.map(x => {
-            const act = x.id === state.activeId;
-            return (
-              <li key={x.id}>
-                <button
-                  onClick={() => setActive(x.id)}
-                  aria-current={act ? 'true' : undefined}
-                  className={`w-full text-left rounded-xl px-3 py-2.5 border transition-colors min-h-[44px] ${
-                    act
-                      ? 'bg-brand-soft border-brand text-brand-dark'
-                      : 'bg-surface border-line hover:bg-sunken hover:border-brand/50 text-ink'
-                  }`}
-                >
-                  <div className="text-sm font-semibold truncate">{x.gen.nombre || 'Paciente sin nombre'}</div>
-                  <div className="text-xs text-muted truncate mt-0.5 tabular-nums">
-                    {[x.gen.expediente && `Exp: ${x.gen.expediente}`, x.gen.edad && `${x.gen.edad} a`, x.gen.sexo === 'M' ? 'M' : x.gen.sexo === 'F' ? 'F' : ''].filter(Boolean).join(' · ') || 'Sin datos'}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-          {filteredPatients.length === 0 && (
-            <li className="text-xs text-muted p-3 text-center">No se encontraron pacientes.</li>
-          )}
-        </ul>
-
-        {/* Respaldo y Nube */}
-        <div className="pt-4 border-t border-line grid gap-2.5">
-          <div className="eyebrow">Copia de seguridad</div>
-          <div className="grid grid-cols-2 gap-2">
-            <button className="btn btn-sm text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={onExportJson} title="Descargar todos los pacientes en un archivo JSON">
-              <Download className="w-3.5 h-3.5 shrink-0" /> Exportar
-            </button>
-            <button className="btn btn-sm text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={() => fileInputRef.current?.click()} title="Importar pacientes desde un archivo JSON">
-              <Upload className="w-3.5 h-3.5 shrink-0" /> Importar
-            </button>
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={onImportJson}
-              accept=".json"
-              className="hidden"
-            />
-          </div>
-
-          {isCloudActive && (accountLabel || accountEmail) && (
-            <div className="p-2.5 rounded-xl border border-line bg-sunken/70 grid gap-0.5 min-w-0">
-              <div className="text-[11px] text-muted">Sesión activa</div>
-              <div className="text-xs font-semibold text-ink truncate">{accountLabel || 'Profesional'}</div>
-              {accountEmail && <div className="text-[11px] text-muted truncate">{accountEmail}</div>}
-            </div>
-          )}
-
-          <button className="btn btn-sm btn-secondary text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={onOpenAccount}>
-            {isCloudActive ? <User className="w-3.5 h-3.5 text-brand shrink-0" /> : <CloudOff className="w-3.5 h-3.5 text-muted shrink-0" />}
-            <span>{isCloudActive ? 'Mi cuenta y nube' : 'Modo local'}</span>
-          </button>
-
-          {isCloudActive && onSignOut && (
-            <button type="button" className="btn btn-sm btn-danger text-xs justify-center min-h-[44px] xl:min-h-[38px]" onClick={onSignOut}>
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>Cerrar sesión</span>
-            </button>
-          )}
-        </div>
-      </div>
-    </aside>
   );
 }
 
@@ -2844,7 +2698,7 @@ function SubB({ unverifiedBio = {}, setUnverifiedBio }) {
       </div>
 
       {/* Panel lateral en vivo */}
-      <aside className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:col-span-4 xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto min-w-0">
+      <aside className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:col-span-4 xl:sticky xl:top-[9.5rem] xl:max-h-[calc(100vh-10.5rem)] xl:overflow-y-auto min-w-0">
         <section className="card p-5 grid gap-2">
           <div className="eyebrow">Tasa de Filtración Glomerular (CKD-EPI 2021)</div>
           <div className="flex items-baseline gap-2 flex-wrap">
@@ -3617,7 +3471,7 @@ function TabReq() {
         </section>
       </div>
 
-      <div className="grid gap-5 content-start xl:col-span-4 xl:sticky xl:top-24 min-w-0">
+      <div className="grid gap-5 content-start xl:col-span-4 xl:sticky xl:top-[9.5rem] min-w-0">
         <section className="card p-5 sm:p-6">
           <div className="eyebrow">Valor calórico total</div>
           <div className="flex items-end gap-2 mt-2">
@@ -4653,23 +4507,28 @@ export default function App() {
   const [state, setState] = useState(() => (envConfigured ? (() => { const b = blankPatient(); return { patients: [b], activeId: b.id }; })() : loadState()));
   const [tab, setTab] = useState('paciente');
   const [sub, setSub] = useState('A');
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [sidebarVisible, setSidebarVisible] = useState(() => {
-    try {
-      const saved = localStorage.getItem('nutriclinica_sidebar_visible');
-      return saved !== null ? saved === 'true' : true;
-    } catch {
-      return true;
-    }
-  });
-  const [isWideMode, setIsWideMode] = useState(() => {
-    try {
-      const saved = localStorage.getItem('nutriclinica_wide_mode');
-      return saved !== null ? saved === 'true' : false;
-    } catch {
-      return false;
-    }
-  });
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const drawerTriggerRef = useRef(null);
+  const appShellRef = useRef(null);
+  const mainRef = useRef(null);
+  const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
+  const focusMainAfterNav = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    window.requestAnimationFrame(() => {
+      mainRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+  const selectModule = useCallback((nextTab) => {
+    setTab(nextTab);
+    setIsDrawerOpen(false);
+    focusMainAfterNav();
+  }, [focusMainAfterNav]);
+
+  useEffect(() => {
+    const el = appShellRef.current;
+    if (!el) return;
+    el.inert = isDrawerOpen;
+  }, [isDrawerOpen]);
   const [theme, setTheme] = useState(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
@@ -4914,22 +4773,6 @@ export default function App() {
     }
   }, [envConfigured, authLoading, localFallbackMode, recoveryMode, session, routePath, navigateRoute]);
 
-  const toggleSidebar = () => {
-    setSidebarVisible(prev => {
-      const next = !prev;
-      try { localStorage.setItem('nutriclinica_sidebar_visible', String(next)); } catch {}
-      return next;
-    });
-  };
-
-  const toggleWideMode = () => {
-    setIsWideMode(prev => {
-      const next = !prev;
-      try { localStorage.setItem('nutriclinica_wide_mode', String(next)); } catch {}
-      return next;
-    });
-  };
-
   // Gestión del tema (Modo claro / oscuro)
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -5053,11 +4896,24 @@ export default function App() {
     return next;
   }), [upd]);
   const c = useMemo(() => calc(p), [p]);
+  const canGenerateNote = Boolean(
+    (typeof p?.gen?.nombre === 'string' && p.gen.nombre.trim()) ||
+    (typeof p?.gen?.expediente === 'string' && p.gen.expediente.trim()) ||
+    (typeof p?.gen?.dx === 'string' && p.gen.dx.trim()) ||
+    c?.peso != null ||
+    c?.talla != null
+  );
   const setActive = id => {
     if (id !== state.activeId) {
       flushPendingSync();
     }
     setState(s => ({ ...s, activeId: id }));
+  };
+
+  const handleSelectPatient = id => {
+    setActive(id);
+    setIsDrawerOpen(false);
+    focusMainAfterNav();
   };
 
   const addP = () => {
@@ -5067,6 +4923,8 @@ export default function App() {
     if (profName) b.gen.responsable = profName;
     setState(s => ({ patients: [...s.patients, b], activeId: b.id }));
     setTab('paciente');
+    setIsDrawerOpen(false);
+    focusMainAfterNav();
   };
 
   const removeP = async () => {
@@ -5349,113 +5207,58 @@ export default function App() {
   } else {
     content = (
     <Ctx.Provider value={ctx}>
-      <Header
-        tab={tab}
-        setTab={setTab}
-        theme={theme}
-        toggleTheme={toggleTheme}
-        onOpenAccount={() => isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false)}
+      <div ref={appShellRef}>
+        <Header
+          tab={tab}
+          theme={theme}
+          toggleTheme={toggleTheme}
+          isCloudActive={isCloudActive}
+          saveStatus={saveStatus}
+          lastSavedAt={lastSavedAt}
+          onOpenNoteModal={() => setIsNoteModalOpen(true)}
+          canGenerateNote={canGenerateNote}
+          isDrawerOpen={isDrawerOpen}
+          onOpenDrawer={() => setIsDrawerOpen(true)}
+          drawerTriggerRef={drawerTriggerRef}
+        />
+
+        {/* Barra fija superior con los 4 indicadores clínicos clave del paciente activo */}
+        <StickyPatientSummary p={p} c={c} />
+
+        <div className="print-layout w-full mx-auto max-w-screen-2xl px-4 sm:px-6 py-5 sm:py-6">
+          <main ref={mainRef} tabIndex={-1} className="min-w-0 outline-none" key={p.id}>
+            {tab === 'paciente' && <TabPaciente removeP={removeP} userId={userId} isCloudActive={isCloudActive} />}
+            {tab === 'valoracion' && <TabValoracion sub={sub} setSub={setSub} />}
+            {tab === 'req' && <TabReq />}
+            {tab === 'pes' && <TabPES />}
+            {tab === 'plan' && <TabPlan />}
+            {tab === 'reporte' && <TabReporte onOpenNoteModal={() => setIsNoteModalOpen(true)} />}
+            <p className="hint mt-8 no-print">Herramienta de apoyo para profesionales de la nutrición clínica. Los cálculos son orientativos y no reemplazan el juicio clínico.</p>
+          </main>
+        </div>
+      </div>
+
+      <AppDrawer
+        isOpen={isDrawerOpen}
+        onClose={closeDrawer}
+        triggerRef={drawerTriggerRef}
+        tabs={TABS}
+        activeTab={tab}
+        onSelectTab={selectModule}
+        patients={state.patients}
+        activePatientId={state.activeId}
+        onSelectPatient={handleSelectPatient}
+        onAddPatient={addP}
+        onExportJson={handleExportJson}
+        onImportJson={handleImportJson}
+        onOpenAccount={() => (isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false))}
         onSignOut={isCloudActive ? requestSignOut : null}
         isCloudActive={isCloudActive}
-        accountLabel={accountLabel}
-        accountEmail={accountEmail}
         saveStatus={saveStatus}
         lastSavedAt={lastSavedAt}
-        onOpenNoteModal={() => setIsNoteModalOpen(true)}
-        sidebarVisible={sidebarVisible}
-        toggleSidebar={toggleSidebar}
-        isWideMode={isWideMode}
-        toggleWideMode={toggleWideMode}
+        accountLabel={accountLabel}
+        accountEmail={accountEmail}
       />
-
-      {/* Barra fija superior con los 4 indicadores clínicos clave del paciente activo */}
-      <StickyPatientSummary p={p} c={c} isWideMode={isWideMode} />
-
-      <div className={`print-layout w-full mx-auto ${isWideMode ? 'max-w-screen-2xl' : 'max-w-7xl'} px-4 sm:px-6 py-6 grid gap-6 ${sidebarVisible ? 'xl:grid-cols-[16.5rem_minmax(0,1fr)]' : 'grid-cols-1'} transition-all duration-200`}>
-        {/* En móvil / tablet (< xl): Barra colapsable compacta de pacientes para no quitar espacio vertical ni ancho */}
-        <div className="xl:hidden no-print col-span-full min-w-0">
-          <div className="card px-3.5 py-2.5 flex items-center justify-between gap-3">
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-brand shrink-0" aria-hidden="true" />
-              <div className="min-w-0 text-xs text-muted truncate tabular-nums">
-                <span className="font-semibold text-ink">{state.patients.length}</span>{' '}
-                {state.patients.length === 1 ? 'paciente' : 'pacientes'}
-                {p.gen.expediente ? ` · Exp: ${p.gen.expediente}` : ''}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary shrink-0 min-h-[44px] px-3.5 font-semibold"
-              onClick={() => setMobileSidebarOpen(v => !v)}
-            >
-              {mobileSidebarOpen ? 'Ocultar lista ▲' : 'Cambiar paciente ▾'}
-            </button>
-          </div>
-          {mobileSidebarOpen && (
-            <div className="mt-3">
-              <Sidebar
-                state={state}
-                setActive={id => { setActive(id); setMobileSidebarOpen(false); }}
-                addP={() => { addP(); setMobileSidebarOpen(false); }}
-                onExportJson={handleExportJson}
-                onImportJson={handleImportJson}
-                onOpenAccount={() => { setMobileSidebarOpen(false); isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false); }}
-                onSignOut={isCloudActive ? () => { setMobileSidebarOpen(false); requestSignOut(); } : null}
-                isCloudActive={isCloudActive}
-                accountLabel={accountLabel}
-                accountEmail={accountEmail}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* En escritorio amplio (>= xl): Barra lateral fija adherente cuando está visible */}
-        {sidebarVisible && (
-          <div className="hidden xl:block xl:sticky xl:top-24 self-start max-h-[calc(100vh-7rem)] overflow-y-auto pr-1 min-w-0">
-            <Sidebar
-              state={state}
-              setActive={setActive}
-              addP={addP}
-              onExportJson={handleExportJson}
-              onImportJson={handleImportJson}
-              onOpenAccount={() => isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false)}
-              onSignOut={isCloudActive ? requestSignOut : null}
-              isCloudActive={isCloudActive}
-              accountLabel={accountLabel}
-              accountEmail={accountEmail}
-            />
-          </div>
-        )}
-
-        <main className="min-w-0" key={p.id}>
-          {/* Aviso discreto cuando la barra lateral está oculta en pantalla grande */}
-          {!sidebarVisible && (
-            <div className="hidden xl:flex items-center justify-between gap-3 px-4 py-3 mb-5 bg-surface border border-line rounded-2xl shadow-sm">
-              <div className="flex items-center gap-2 text-xs min-w-0">
-                <span className="w-2 h-2 rounded-full bg-brand shrink-0" />
-                <span className="font-medium text-muted">Paciente en consulta:</span>
-                <span className="font-semibold text-ink truncate">{p.gen.nombre || 'Paciente sin nombre'}</span>
-                <span className="text-muted tabular-nums">({[p.gen.expediente && `Exp: ${p.gen.expediente}`, p.gen.edad && `${p.gen.edad} a`, p.gen.sexo === 'M' ? 'Masc' : p.gen.sexo === 'F' ? 'Fem' : ''].filter(Boolean).join(' · ')})</span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary text-xs shrink-0 min-h-[42px]"
-                onClick={toggleSidebar}
-              >
-                <PanelLeftOpen className="w-4 h-4" />
-                <span>Mostrar lista de pacientes</span>
-              </button>
-            </div>
-          )}
-          {tab === 'paciente' && <TabPaciente removeP={removeP} userId={userId} isCloudActive={isCloudActive} />}
-          {tab === 'valoracion' && <TabValoracion sub={sub} setSub={setSub} />}
-          {tab === 'req' && <TabReq />}
-          {tab === 'pes' && <TabPES />}
-          {tab === 'plan' && <TabPlan />}
-          {tab === 'reporte' && <TabReporte onOpenNoteModal={() => setIsNoteModalOpen(true)} />}
-          <p className="hint mt-8 no-print">Herramienta de apoyo para profesionales de la nutrición clínica. Los cálculos son orientativos y no reemplazan el juicio clínico.</p>
-        </main>
-      </div>
 
       <AccountModal
         isOpen={isAccountOpen}
