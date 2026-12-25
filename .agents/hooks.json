@@ -1,8 +1,12 @@
 {
-  "Stop": [
-    {
-      "type": "command",
-      "command": "node .agents/scripts/verify-clinical-tests.mjs"
-    }
-  ]
+  "clinical-tests-verifier": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node scripts/verify-clinical-tests.mjs",
+        "timeout": 60
+      }
+    ]
+  }
 }
