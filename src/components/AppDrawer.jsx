@@ -9,8 +9,7 @@ import {
   FileText,
   Plus,
   Search,
-  Download,
-  Upload,
+  Settings,
   CloudOff,
   LogOut,
   CheckCircle2,
@@ -40,7 +39,7 @@ const FOCUSABLE_SELECTOR = [
 
 /**
  * Cajón lateral izquierdo unificado (Drawer) activado desde el botón hamburguesa (☰).
- * - Incluye: 6 módulos clínicos, buscador/lista de pacientes, copias de seguridad JSON y cuenta/sesión.
+ * - Incluye: 6 módulos clínicos, buscador/lista de pacientes, acceso a Configuración y cierre de sesión.
  * - Accesible: role="dialog", aria-modal="true", cierre con Esc, botón × y clic fuera,
  *   bloqueo de scroll del body y trampa de foco con restauración al botón disparador.
  */
@@ -55,9 +54,7 @@ export default function AppDrawer({
   activePatientId,
   onSelectPatient,
   onAddPatient,
-  onExportJson,
-  onImportJson,
-  onOpenAccount,
+  onOpenSettings,
   onSignOut,
   isCloudActive,
   saveStatus,
@@ -69,7 +66,6 @@ export default function AppDrawer({
   const formulaCtx = useFormulaInspector();
   const drawerRef = useRef(null);
   const closeBtnRef = useRef(null);
-  const fileInputRef = useRef(null);
   const shouldRestoreFocusRef = useRef(true);
 
   const filteredPatients = useMemo(() => {
@@ -178,7 +174,7 @@ export default function AppDrawer({
       return (
         <span className="inline-flex items-center gap-1 text-[11px] text-muted truncate">
           <CheckCircle2 className="w-3 h-3 text-brand shrink-0" aria-hidden="true" />
-          <span className="truncate">Cuenta profesional · Nube{lastSavedAt ? ` · ${lastSavedAt}` : ''}</span>
+          <span className="truncate">Nube{lastSavedAt ? ` · ${lastSavedAt}` : ''}</span>
         </span>
       );
     }
@@ -205,10 +201,10 @@ export default function AppDrawer({
     onAddPatient();
   };
 
-  const handleAccountClick = () => {
+  const handleSettingsClick = () => {
     shouldRestoreFocusRef.current = false;
     onClose();
-    onOpenAccount();
+    if (onOpenSettings) onOpenSettings();
   };
 
   const handleSignOutClick = () => {
@@ -326,7 +322,7 @@ export default function AppDrawer({
 
           {/* 2. Pacientes */}
           <section className="pt-4 border-t border-line grid gap-3" aria-label="Lista de pacientes">
-            <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
               <span className="eyebrow">
                 Pacientes (<span className="num tabular-nums">{patients.length}</span>)
               </span>
@@ -336,7 +332,7 @@ export default function AppDrawer({
                 className="btn btn-primary btn-sm min-h-[44px] xl:min-h-[40px] px-3 text-xs font-semibold shrink-0 touch-manipulation"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Nuevo paciente</span>
+                <span>Nuevo<span className="hidden min-[360px]:inline"> paciente</span></span>
               </button>
             </div>
 
@@ -344,8 +340,8 @@ export default function AppDrawer({
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" aria-hidden="true" />
               <input
                 type="search"
-                className="inp pl-9 pr-11 min-h-[44px] xl:min-h-[40px] text-base lg:text-sm [&::-webkit-search-cancel-button]:hidden"
-                placeholder="Buscar por nombre o Exp..."
+                className={`inp pl-9 ${search ? 'pr-11' : 'pr-3'} min-h-[44px] xl:min-h-[40px] text-base xl:text-sm [&::-webkit-search-cancel-button]:hidden`}
+                placeholder="Nombre o expediente..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 aria-label="Buscar paciente por nombre, expediente o diagnóstico"
@@ -362,7 +358,7 @@ export default function AppDrawer({
               )}
             </div>
 
-            <ul className="grid gap-1.5 max-h-60 lg:max-h-[42vh] overflow-y-auto pr-0.5">
+            <ul className="grid gap-1.5">
               {filteredPatients.map((pt) => {
                 const isActive = pt.id === activePatientId;
                 return (
@@ -408,59 +404,36 @@ export default function AppDrawer({
               )}
             </ul>
           </section>
-
-          {/* 3. Copias de seguridad */}
-          <section className="pt-4 border-t border-line grid gap-2.5" aria-label="Copias de seguridad">
-            <div className="eyebrow px-0.5">Copias de seguridad (JSON)</div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                className="btn btn-sm min-h-[44px] xl:min-h-[40px] text-xs justify-center px-2.5 whitespace-nowrap touch-manipulation"
-                onClick={onExportJson}
-                title="Descargar todos los pacientes en un archivo JSON"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Exportar</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm min-h-[44px] xl:min-h-[40px] text-xs justify-center px-2.5 whitespace-nowrap touch-manipulation"
-                onClick={() => fileInputRef.current?.click()}
-                title="Importar pacientes desde un archivo JSON"
-              >
-                <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Importar</span>
-              </button>
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={onImportJson}
-                accept=".json"
-                className="hidden"
-              />
-            </div>
-          </section>
         </div>
 
-        {/* Pie fijo: Cuenta profesional / Modo local y cerrar sesión */}
-        <footer className="border-t border-line bg-sunken/70 px-3.5 py-3 flex items-center justify-between gap-2.5 shrink-0">
+        {/* Pie fijo: Cuenta profesional / Modo local + Configuración (único foco) y cerrar sesión */}
+        <footer className="border-t border-line bg-sunken/70 px-3.5 py-3 grid gap-2 shrink-0">
           <button
             type="button"
-            onClick={handleAccountClick}
-            className="min-w-0 flex-1 text-left rounded-xl px-2 py-1.5 min-h-[44px] flex flex-col justify-center hover:bg-surface-high transition-colors touch-manipulation"
-            title={isCloudActive ? `Mi cuenta profesional (${accountEmail || accountLabel || 'sesión activa'})` : 'Opciones de acceso / cuenta'}
+            onClick={handleSettingsClick}
+            className="w-full min-h-[44px] rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2.5 text-left hover:bg-surface-high border border-transparent hover:border-line transition-colors touch-manipulation"
+            title={isCloudActive ? `Configuración — ${accountEmail || accountLabel || 'Cuenta profesional'}` : 'Configuración — Modo local'}
+            aria-label={`${accountLabel || (isCloudActive ? 'Cuenta profesional' : 'Modo local')} — Abrir configuración`}
           >
-            <span className="text-xs font-semibold text-ink truncate">
-              {accountLabel || (isCloudActive ? 'Cuenta profesional' : 'Modo local')}
+            <span className="min-w-0 flex-1 flex flex-col justify-center">
+              <span className="text-xs font-semibold text-ink truncate">
+                {accountLabel || (isCloudActive ? 'Cuenta profesional' : 'Modo local')}
+              </span>
+              {renderSyncHint()}
             </span>
-            {renderSyncHint()}
+            <span
+              aria-hidden="true"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-line bg-surface text-muted shrink-0"
+            >
+              <Settings className="w-4 h-4" />
+            </span>
           </button>
 
           {isCloudActive && onSignOut && (
             <button
               type="button"
               onClick={handleSignOutClick}
-              className="btn btn-sm btn-danger min-h-[44px] xl:min-h-[40px] px-3 text-xs font-semibold shrink-0 touch-manipulation"
+              className="btn btn-sm btn-danger w-full min-h-[44px] xl:min-h-[38px] px-3 text-xs font-semibold justify-center touch-manipulation"
               title="Cerrar sesión"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

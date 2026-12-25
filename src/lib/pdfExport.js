@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { MEAL_TIMES } from '../data/exchangeDatabase.js';
 import { RISS_DIETS } from '../data/rissDatabase.js';
+import { formatLicenseLabel } from '../utils/professionalProfile.js';
 
 const num = v => {
   if (v === null || v === undefined || v === '') return null;
@@ -30,7 +31,7 @@ const cleanStr = (s) => {
     .trim() || '—';
 };
 
-export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, pesText }) {
+export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, pesText, professionalProfile = null }) {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -82,9 +83,27 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
   doc.setTextColor(255, 255, 255);
   doc.text('V', margin, 12.2);
 
+  const prof = professionalProfile && typeof professionalProfile === 'object' ? professionalProfile : {};
+  const profName = typeof prof.full_name === 'string' ? prof.full_name.trim() : '';
+  const profTitle = typeof prof.professional_title === 'string' ? prof.professional_title.trim() : '';
+  const profLicense = typeof prof.license_number === 'string' ? prof.license_number.trim() : '';
+  const profClinic = typeof prof.clinic_name === 'string' ? prof.clinic_name.trim() : '';
+  const profContact = typeof prof.contact_info === 'string' ? prof.contact_info.trim() : '';
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
-  doc.text('FICHA CLÍNICA DE VALORACIÓN Y PLAN NUTRICIONAL', margin, 18.2);
+  doc.text('FICHA CLÍNICA DE VALORACIÓN Y PLAN NUTRICIONAL', margin, profClinic ? 16.8 : 18.2);
+  if (profClinic) {
+    doc.setFontSize(8.2);
+    doc.setTextColor(231, 244, 235);
+    const maxClinicWidth = contentWidth - 52;
+    const clinicParts = doc.splitTextToSize(cleanStr(profClinic), maxClinicWidth);
+    const clippedClinic = clinicParts.length > 1
+      ? `${clinicParts[0].slice(0, Math.max(0, clinicParts[0].length - 3)).trimEnd()}...`
+      : (clinicParts[0] || cleanStr(profClinic));
+    doc.text(clippedClinic, margin, 21.8);
+    doc.setTextColor(255, 255, 255);
+  }
 
   const g = p.gen || {};
   const fechaTexto = `Fecha: ${g.fecha || '—'}`;
@@ -676,23 +695,76 @@ export function exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, p
   }
 
   // ==== 10. SEGUIMIENTO Y FIRMA ====
-  checkPageBreak(35);
+  const sigColWidth = 74;
+  const sigLineHeight = 4.1;
+  const rawSigEntries = [];
+  if (profName) rawSigEntries.push({ text: cleanStr(profName), bold: true, fontSize: 8.8 });
+  rawSigEntries.push({ text: cleanStr(profTitle || 'Nutricionista Clínico'), bold: false, fontSize: 8.1 });
+  const profLicenseLabel = formatLicenseLabel(profLicense);
+  if (profLicenseLabel) rawSigEntries.push({ text: cleanStr(profLicenseLabel), bold: false, fontSize: 8.1 });
+  if (profContact) rawSigEntries.push({ text: cleanStr(profContact), bold: false, fontSize: 8.1 });
+
+  const wrappedSigEntries = rawSigEntries.map((entry) => {
+    doc.setFont('helvetica', entry.bold ? 'bold' : 'normal');
+    doc.setFontSize(entry.fontSize);
+    return { ...entry, lines: doc.splitTextToSize(entry.text, sigColWidth) };
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  const wrappedRightClinic = profClinic ? doc.splitTextToSize(cleanStr(profClinic), sigColWidth) : [];
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  const proximaText = p.plan?.proxima ? cleanStr(`Próxima cita programada: ${p.plan.proxima}`) : '';
+  const wrappedProxima = proximaText ? doc.splitTextToSize(proximaText, contentWidth) : [];
+
+  const leftTotalLines = wrappedSigEntries.reduce((sum, entry) => sum + entry.lines.length, 0);
+  const leftHeight = Math.max(sigLineHeight, leftTotalLines * sigLineHeight);
+  const rightHeight = 4.4 + (wrappedRightClinic.length * sigLineHeight);
+  const nextApptHeight = wrappedProxima.length > 0 ? 4 + (wrappedProxima.length * 4.2) : 0;
+
+  checkPageBreak(22 + Math.max(leftHeight, rightHeight) + nextApptHeight);
   y += 14;
   doc.setDrawColor(160, 175, 180);
   doc.setLineWidth(0.3);
   doc.line(margin + 10, y, margin + 80, y);
   doc.line(pageWidth - margin - 80, y, pageWidth - margin - 10, y);
 
+  let sigY = y + 5;
+  wrappedSigEntries.forEach((entry) => {
+    doc.setFont('helvetica', entry.bold ? 'bold' : 'normal');
+    doc.setFontSize(entry.fontSize);
+    doc.setTextColor(...(entry.bold ? inkColor : mutedColor));
+    entry.lines.forEach((subLine) => {
+      doc.text(subLine, margin + 45, sigY, { align: 'center' });
+      sigY += sigLineHeight;
+    });
+  });
+
+  let rightY = y + 5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...mutedColor);
-  doc.text('Nutricionista Clínico', margin + 45, y + 5, { align: 'center' });
-  doc.text('Firma y Sello Profesional', pageWidth - margin - 45, y + 5, { align: 'center' });
+  doc.text('Firma y Sello Profesional', pageWidth - margin - 45, rightY, { align: 'center' });
+  rightY += 4.4;
+  if (wrappedRightClinic.length > 0) {
+    doc.setFontSize(8);
+    wrappedRightClinic.forEach((subLine) => {
+      doc.text(subLine, pageWidth - margin - 45, rightY, { align: 'center' });
+      rightY += sigLineHeight;
+    });
+  }
 
-  if (p.plan?.proxima) {
+  if (wrappedProxima.length > 0) {
     doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
     doc.setTextColor(...brandColor);
-    doc.text(`Próxima cita programada: ${p.plan.proxima}`, pageWidth / 2, y + 12, { align: 'center' });
+    let nextApptY = Math.max(sigY, rightY) + 4;
+    wrappedProxima.forEach((subLine) => {
+      doc.text(subLine, pageWidth / 2, nextApptY, { align: 'center' });
+      nextApptY += 4.2;
+    });
   }
 
   // Numeración de páginas

@@ -734,12 +734,14 @@ export async function updateUserProfile(userId, fields, userEmail = '') {
       const payload = {
         id: sess.userId,
         email: userEmail || sess.session.user.email || '',
-        full_name: String(fields.full_name || '').trim(),
-        license_number: String(fields.license_number || '').trim(),
-        clinic_name: String(fields.clinic_name || '').trim(),
-        specialty: String(fields.specialty || 'Nutrición Clínica').trim(),
+        full_name: String(fields.full_name || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 120),
+        license_number: String(fields.license_number || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 60),
+        clinic_name: String(fields.clinic_name || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 140),
         updated_at: new Date().toISOString(),
       };
+      if (typeof fields.specialty === 'string' && fields.specialty.trim()) {
+        payload.specialty = fields.specialty.replace(/[\r\n]+/g, ' ').trim().slice(0, 120);
+      }
       return client
         .from('profiles')
         .upsert(payload, { onConflict: 'id' })
@@ -1298,7 +1300,7 @@ export async function deletePatientFile(fileRecord, expectedUserId = null) {
 // CONSULTA DE LÍMITES DE USO DE IA (RLS SELECT)
 // ==========================================
 
-export async function getMonthlyAiUsage() {
+export async function getMonthlyAiUsage(expectedUserId = null) {
   const client = getSupabaseClient();
   if (!client) {
     return { success: false, unconfigured: true, usos_actuales: 0, limite_mensual: 20, usos_restantes: 20 };
@@ -1307,7 +1309,7 @@ export async function getMonthlyAiUsage() {
   const periodo = new Date().toISOString().slice(0, 7);
 
   try {
-    const exec = await runWithCloudSessionRetry(null, (sess) =>
+    const exec = await runWithCloudSessionRetry(expectedUserId, (sess) =>
       client
         .from('uso_ia_mensual')
         .select('usos_actuales, limite_mensual')

@@ -112,7 +112,8 @@ export default function ClinicalNoteModal({
   set,
   upd,
   userId = null,
-  defaultAuthorName = ''
+  defaultAuthorName = '',
+  professionalProfile = null
 }) {
   const g = asPlainObj(p?.gen);
   const a = asPlainObj(p?.antro);
@@ -161,7 +162,7 @@ export default function ClinicalNoteModal({
   const resolvedMetodoEstimacion = metodoPreset === '__custom__' ? metodoCustom.trim() : metodoPreset;
   const isEstimadoNext = Boolean(resolvedMetodoEstimacion);
   const fallbackTitular = prefDefaults.titularNota || DEFAULT_TITULAR_NOTA;
-  const fallbackAuthor = prefDefaults.responsable || asStr(defaultAuthorName).trim() || DEFAULT_AUTHOR_NAME;
+  const fallbackAuthor = asStr(professionalProfile?.full_name).trim() || prefDefaults.responsable || asStr(defaultAuthorName).trim() || DEFAULT_AUTHOR_NAME;
 
   // Sincronizar campos al abrir el modal o cambiar de paciente/usuario
   useEffect(() => {
@@ -395,9 +396,10 @@ export default function ClinicalNoteModal({
     if (!isOpen || !patientWithMeta) return null;
     return generateClinicalNoteData(patientWithMeta, c, {
       includeEducationAndDetailedMacros,
-      defaultAuthor: fallbackAuthor
+      defaultAuthor: fallbackAuthor,
+      professionalProfile
     });
-  }, [isOpen, patientWithMeta, c, includeEducationAndDetailedMacros, fallbackAuthor]);
+  }, [isOpen, patientWithMeta, c, includeEducationAndDetailedMacros, fallbackAuthor, professionalProfile]);
 
   const parsedCustomBlocks = useMemo(() => {
     if (!isOpen || !hasRawEdits) return [];
@@ -635,6 +637,10 @@ export default function ClinicalNoteModal({
         );
       }
 
+      if (noteData.footerContactLine) {
+        htmlParts.push(`<p style="margin-top: 0.9em; color: #4b5563; font-size: 9.5pt;">${escapeHtml(noteData.footerContactLine)}</p>`);
+      }
+
       bodyHtml = htmlParts.join('\n');
     }
 
@@ -646,7 +652,8 @@ export default function ClinicalNoteModal({
           <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
           <title>Nota Nutricional - ${escapeHtml(safeNombre || 'Paciente')}</title>
           <style>
-            body { font-family: Arial, sans-serif; font-size: 11pt; line-height: 1.3; color: #111; margin: 2.5cm; }
+            body { font-family: Arial, sans-serif; font-size: 11pt; line-height: 1.3; color: #111; margin: 2.5cm; overflow-wrap: anywhere; word-break: break-word; }
+            p, div, li { overflow-wrap: anywhere; word-break: break-word; }
             p { margin-top: 0; margin-bottom: 0.7em; text-align: justify; }
             ul { margin-top: 0.25em; margin-bottom: 0.8em; padding-left: 1.4em; }
             li { margin-bottom: 0.2em; }
@@ -856,7 +863,7 @@ export default function ClinicalNoteModal({
                       type="button"
                       aria-expanded={showAuthorFields}
                       onClick={() => setShowAuthorFields(prev => !prev)}
-                      className="btn btn-sm min-h-[44px] lg:min-h-[30px] px-2.5 text-xs lg:text-[11px] shrink-0 text-brand-dark"
+                      className="btn btn-sm min-h-[44px] xl:min-h-[30px] px-2.5 text-xs xl:text-[11px] shrink-0 text-brand-dark"
                     >
                       {showAuthorFields ? 'Ocultar' : 'Cambiar'}
                     </button>
@@ -1298,10 +1305,10 @@ export default function ClinicalNoteModal({
                   ) : (
                     <div className="space-y-3">
                       {/* Encabezado 3 líneas */}
-                      <div className="space-y-0.5">
-                        <div className="font-bold text-sm tracking-wide">{noteData.headerLine1}</div>
-                        <div className="font-bold text-sm">{noteData.headerLine2}</div>
-                        <div className="font-bold text-sm tracking-wider">{noteData.headerLine3}</div>
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-sm tracking-wide break-words [overflow-wrap:anywhere]">{noteData.headerLine1}</div>
+                        <div className="font-bold text-sm break-words [overflow-wrap:anywhere]">{noteData.headerLine2}</div>
+                        <div className="font-bold text-sm tracking-wider break-words [overflow-wrap:anywhere]">{noteData.headerLine3}</div>
                       </div>
 
                       {/* Estado vacío útil en la vista previa si aún no hay datos clínicos registrados */}
@@ -1392,6 +1399,10 @@ export default function ClinicalNoteModal({
                             <p key={idx} className="text-left sm:text-justify leading-relaxed">{parr}</p>
                           ))}
                         </div>
+                      )}
+
+                      {noteData.footerContactLine && (
+                        <p className="text-xs text-muted pt-2 border-t border-line/60 break-words [overflow-wrap:anywhere]">{noteData.footerContactLine}</p>
                       )}
                     </div>
                   )}

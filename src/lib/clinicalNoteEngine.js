@@ -16,6 +16,7 @@ import {
 } from '../data/hemogramaDatabase.js';
 import { RISS_DIETS } from '../data/rissDatabase.js';
 import { classifyIMC } from '../utils/clinicalCalculations.js';
+import { formatLicenseLabel } from '../utils/professionalProfile.js';
 
 export const DEFAULT_TITULAR_NOTA = 'Licda. Diana Cortez';
 export const DEFAULT_AUTHOR_NAME = 'Victor Rosales';
@@ -696,9 +697,35 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
   const notaPrefix = buildNotaTitularPrefix(titularNota);
   const camaOIdentificador = buildBedOrIdentifier({ servicio, cama, expediente });
 
+  const cleanOneLine = (v) => safeText(v).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const profObj = isPlainObject(opts.professionalProfile) ? opts.professionalProfile : {};
+  const profFullName = cleanOneLine(profObj.full_name);
+  const profTitle = cleanOneLine(profObj.professional_title);
+  const rawProfLicense = cleanOneLine(profObj.license_number);
+  const profLicenseLabel = formatLicenseLabel(rawProfLicense);
+  const profClinic = cleanOneLine(profObj.clinic_name);
+  const profContact = cleanOneLine(profObj.contact_info);
+
+  const explicitResp = cleanAuthorName(safeText(g.responsable));
+  const isSameAuthorAsProfile = !explicitResp || !profFullName || explicitResp.toLowerCase() === profFullName.toLowerCase();
+  const escapedLicense = rawProfLicense.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const licenseTokenRe = rawProfLicense ? new RegExp(`(?:^|[^a-z0-9])${escapedLicense}(?:$|[^a-z0-9])`, 'i') : null;
+
+  const respLower = responsable.toLowerCase();
+  const header2Parts = [`Hecho por: ${cleanOneLine(responsable)}`];
+  if (isSameAuthorAsProfile) {
+    if (profTitle && !respLower.includes(profTitle.toLowerCase())) {
+      header2Parts.push(profTitle);
+    }
+    if (profLicenseLabel && (!licenseTokenRe || !licenseTokenRe.test(responsable))) {
+      header2Parts.push(profLicenseLabel);
+    }
+  }
+
   const headerLine1 = `${notaPrefix} - ${camaOIdentificador}`;
-  const headerLine2 = `Hecho por: ${responsable}`;
-  const headerLine3 = 'NUTRICIÓN';
+  const headerLine2 = header2Parts.join(' · ');
+  const headerLine3 = profClinic ? `NUTRICIÓN · ${profClinic}` : 'NUTRICIÓN';
+  const footerContactLine = profContact ? `Contacto: ${profContact}` : '';
 
   // B. Párrafo 1: Datos del paciente (nombre, sexo, edad, estancia) con sus diagnósticos médicos
   const hasPosYears = edadAnosNum != null && edadAnosNum > 0;
@@ -1531,6 +1558,10 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     rawLines.push('Educación alimentaria y nutricional:', ...eduParagraphs);
   }
 
+  if (footerContactLine) {
+    rawLines.push(footerContactLine);
+  }
+
   const fullRawText = rawLines.join('\n');
 
   return {
@@ -1548,6 +1579,7 @@ export function generateClinicalNoteData(p = {}, c = {}, options = {}) {
     headerLine1,
     headerLine2,
     headerLine3,
+    footerContactLine,
     parrafoIntro1,
     parrafoIntro2,
     usedDefaultOrientacion,
@@ -1586,7 +1618,7 @@ export function splitLabelValue(line) {
   };
 }
 
-const SECTION_HEADER_RE = /^(Nota de |Hecho por:|NUTRICIÓN$|Datos de laboratorio:|Datos antropométricos:|Requerimientos nutricionales:|Prescripción dietoterapéutica:|Educación alimentaria y nutricional:)/i;
+const SECTION_HEADER_RE = /^(Nota de |Hecho por:|NUTRICIÓN(?:$|\s·)|Datos de laboratorio:|Datos antropométricos:|Requerimientos nutricionales:|Prescripción dietoterapéutica:|Educación alimentaria y nutricional:)/i;
 
 // Parsea texto editado manualmente en bloques semánticos compartidos por vista previa, impresión y .docx
 export function parseRawClinicalNoteLines(rawText) {
@@ -1723,6 +1755,7 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
   const headerLine1 = safeText(note.headerLine1);
   const headerLine2 = safeText(note.headerLine2);
   const headerLine3 = safeText(note.headerLine3) || 'NUTRICIÓN';
+  const footerContactLine = safeText(note.footerContactLine);
   const parrafoIntro1 = safeText(note.parrafoIntro1);
   const parrafoIntro2 = safeText(note.parrafoIntro2);
   const labDateShort = safeText(note.labDateShort);
@@ -1880,6 +1913,15 @@ export async function generateClinicalNoteDocx(p, c, customNoteData = null, rawT
         spacing: { after: 120 },
         children: [new TextRun({ text: sanitizeXmlText(pText) })]
       }))
+    );
+  }
+
+  if (footerContactLine) {
+    children.push(
+      new Paragraph({
+        spacing: { before: 120, after: 40 },
+        children: [new TextRun({ text: sanitizeXmlText(footerContactLine), size: 19, color: '4B5563' })]
+      })
     );
   }
 

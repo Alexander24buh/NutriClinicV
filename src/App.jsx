@@ -57,6 +57,15 @@ import {
 } from './utils/clinicalCalculations.js';
 import { scanClinicalDocument } from './utils/documentScanner.js';
 import { exportClinicalReportPDF } from './lib/pdfExport.js';
+import {
+  EMPTY_PROFESSIONAL_PROFILE,
+  clearLocalProfessionalProfile,
+  formatLicenseLabel,
+  formatProfessionalSignatureLines,
+  hasProfessionalProfileDetails,
+  loadLocalProfessionalProfile,
+  resolveProfessionalProfile
+} from './utils/professionalProfile.js';
 import { FormulaInspectorProvider, FxBtn, FxLine, useFormulaInspector } from './components/FormulaTrace.jsx';
 import { buildFollowUpRowDerivation } from './utils/formulaDerivations.js';
 
@@ -1065,11 +1074,12 @@ function loadState() {
   return { patients, activeId: patients[0].id };
 }
 
-function reportText(p, o) {
+function reportText(p, o, professionalProfile = null) {
   const L = [];
   const g = p.gen;
   const lab = (map, list) => list.filter(x => map[x[0]]).map(x => x[1]);
   L.push('FICHA DE VALORACIÓN Y PLAN NUTRICIONAL');
+  if (professionalProfile?.clinic_name) L.push(`Clínica / Hospital: ${professionalProfile.clinic_name}`);
   const edadTxt = (g.edad !== '' && g.edad != null && g.edadMeses !== '' && g.edadMeses != null)
     ? `${g.edad} años ${g.edadMeses} meses`
     : (g.edad !== '' && g.edad != null)
@@ -1179,6 +1189,11 @@ function reportText(p, o) {
   }
   if (p.plan.indicadores) L.push('Indicadores de seguimiento: ' + p.plan.indicadores);
   if (p.plan.proxima) L.push('Próxima cita: ' + p.plan.proxima);
+  if (hasProfessionalProfileDetails(professionalProfile)) {
+    L.push('');
+    L.push('---');
+    formatProfessionalSignatureLines(professionalProfile).forEach(line => L.push(line));
+  }
   return L.join('\n');
 }
 // ==== LOGIC END ====
@@ -1434,7 +1449,7 @@ function Header({
               aria-label="Abrir menú clínico"
               aria-expanded={isDrawerOpen}
               aria-controls="clinical-drawer"
-              title="Abrir menú clínico (módulos, pacientes, respaldo y cuenta)"
+              title="Abrir menú clínico (módulos, pacientes, configuración y cuenta)"
               className="btn btn-sm bg-sunken hover:bg-brand-soft min-h-[44px] min-w-[44px] px-0 shrink-0 flex items-center justify-center touch-manipulation"
             >
               <Menu className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
@@ -4032,7 +4047,7 @@ function KV({ k, v, mono = false }) {
   );
 }
 
-function TabReporte({ onOpenNoteModal }) {
+function TabReporte({ onOpenNoteModal, professionalProfile = null }) {
   const { p, c } = useCtx();
   const formulaCtx = useFormulaInspector();
   const [state, setState] = useState('');
@@ -4044,7 +4059,7 @@ function TabReporte({ onOpenNoteModal }) {
     try {
       setExportingPdf(true);
       setState('Generando documento PDF estructurado...');
-      exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, pesText });
+      exportClinicalReportPDF({ p, c, SINT, PATOL, RECALL, FORMULAS, pesText, professionalProfile });
       setState('✓ PDF clínico descargado correctamente.');
       setTxt(null);
     } catch (err) {
@@ -4056,7 +4071,7 @@ function TabReporte({ onOpenNoteModal }) {
   };
 
   const copy = async () => {
-    const t = reportText(p, c);
+    const t = reportText(p, c, professionalProfile);
     let ok = false;
     try {
       await navigator.clipboard.writeText(t);
@@ -4132,15 +4147,17 @@ function TabReporte({ onOpenNoteModal }) {
         />
       )}
       <article className="paper rep p-6 sm:p-8 grid gap-7">
-        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <VLogo size={38} className="shrink-0" decorative />
+        <header className="flex flex-wrap items-start sm:items-end justify-between gap-3 border-b border-line pb-4">
+          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+            <VLogo size={38} className="shrink-0 mt-0.5 sm:mt-0" decorative />
             <div className="min-w-0">
-              <div className="eyebrow">V · Ficha clínica nutricional</div>
-              <h2 className="serif text-3xl" style={{ fontWeight: 600, lineHeight: 1.15 }}>Valoración y plan nutricional</h2>
+              <div className="eyebrow break-words [overflow-wrap:anywhere]">
+                V · Ficha clínica nutricional{professionalProfile?.clinic_name ? ` · ${professionalProfile.clinic_name}` : ''}
+              </div>
+              <h2 className="serif text-2xl sm:text-3xl break-words" style={{ fontWeight: 600, lineHeight: 1.15 }}>Valoración y plan nutricional</h2>
             </div>
           </div>
-          <div className="text-sm text-muted text-right">
+          <div className="text-sm text-muted text-left sm:text-right shrink-0">
             Fecha de consulta
             <div className="num text-ink">{g.fecha || '—'}</div>
           </div>
@@ -4602,9 +4619,27 @@ function TabReporte({ onOpenNoteModal }) {
             </div>
           )}
         </section>
-        <footer className="grid gap-8 sm:grid-cols-2 pt-6 mt-2">
-          <div className="border-t border-line pt-2 text-sm text-muted">Nutricionista</div>
-          <div className="border-t border-line pt-2 text-sm text-muted">Firma y sello</div>
+        <footer className="grid gap-8 sm:grid-cols-2 print:grid-cols-2 pt-6 mt-8 print:mt-14 break-inside-avoid">
+          <div className="border-t border-line pt-2 text-sm text-muted grid gap-0.5 min-w-0 break-words [overflow-wrap:anywhere]">
+            {professionalProfile?.full_name && (
+              <div className="font-semibold text-ink break-words [overflow-wrap:anywhere]">{professionalProfile.full_name}</div>
+            )}
+            <div className="break-words [overflow-wrap:anywhere]">{professionalProfile?.professional_title || 'Nutricionista Clínico'}</div>
+            {professionalProfile?.license_number && (
+              <div className="text-xs break-words [overflow-wrap:anywhere]">
+                {formatLicenseLabel(professionalProfile.license_number)}
+              </div>
+            )}
+            {professionalProfile?.contact_info && (
+              <div className="text-xs break-words [overflow-wrap:anywhere]">{professionalProfile.contact_info}</div>
+            )}
+          </div>
+          <div className="border-t border-line pt-2 text-sm text-muted grid gap-0.5 content-start min-w-0 break-words [overflow-wrap:anywhere]">
+            <div>Firma y sello</div>
+            {professionalProfile?.clinic_name && (
+              <div className="text-xs break-words [overflow-wrap:anywhere]">{professionalProfile.clinic_name}</div>
+            )}
+          </div>
         </footer>
         <div className="hidden print:block text-[9pt] text-muted text-center pt-4 border-t border-line">
           V · Reporte Clínico Confidencial
@@ -4702,6 +4737,9 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(envConfigured);
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [localProfProfile, setLocalProfProfile] = useState(() => (
+    envConfigured ? { ...EMPTY_PROFESSIONAL_PROFILE } : loadLocalProfessionalProfile(null)
+  ));
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [authNoticeError, setAuthNoticeError] = useState(() => readUrlAuthNotice().urlError);
   const [authNoticeInfo, setAuthNoticeInfo] = useState('');
@@ -4754,11 +4792,6 @@ export default function App() {
     focusMainAfterNav();
   }, [focusMainAfterNav]);
 
-  useEffect(() => {
-    const el = appShellRef.current;
-    if (!el) return;
-    el.inert = isDrawerOpen || isFormulaOpen;
-  }, [isDrawerOpen, isFormulaOpen]);
   const [theme, setTheme] = useState(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
@@ -4786,8 +4819,26 @@ export default function App() {
   const [saveStatus, setSaveStatus] = useState('saved_local');
   const [lastSavedAt, setLastSavedAt] = useState(formatTimeHHMM);
 
+  useEffect(() => {
+    const el = appShellRef.current;
+    if (!el) return;
+    el.inert = isDrawerOpen || isFormulaOpen || isAccountOpen || isNoteModalOpen || isSignOutConfirmOpen || isMigrationOpen;
+  }, [isDrawerOpen, isFormulaOpen, isAccountOpen, isNoteModalOpen, isSignOutConfirmOpen, isMigrationOpen]);
+
   const userId = session?.user?.id || null;
   const isCloudActive = Boolean(envConfigured && userId && !localFallbackMode);
+  const resolvedProfProfile = useMemo(
+    () => resolveProfessionalProfile({ profile, localProfile: localProfProfile, user: session?.user }),
+    [profile, localProfProfile, session?.user]
+  );
+
+  useEffect(() => {
+    if (envConfigured && !localFallbackMode && !userId) {
+      setLocalProfProfile({ ...EMPTY_PROFESSIONAL_PROFILE });
+      return;
+    }
+    setLocalProfProfile(loadLocalProfessionalProfile(isCloudActive ? userId : null));
+  }, [envConfigured, localFallbackMode, isCloudActive, userId]);
   const pendingSyncRef = useRef(null);
   const activeUserIdRef = useRef(null);
   const hydrationSeqRef = useRef(0);
@@ -4822,6 +4873,7 @@ export default function App() {
     const seq = ++hydrationSeqRef.current;
     activeUserIdRef.current = uidVal;
     setCloudHydrated(false);
+    setProfile(null);
 
     // 1. Cargar caché aislada del usuario mientras responde Supabase
     const cached = loadStateForUser(uidVal);
@@ -4836,9 +4888,9 @@ export default function App() {
     // Descartar respuesta si hubo un cambio de sesión o una hidratación más reciente
     if (hydrationSeqRef.current !== seq || activeUserIdRef.current !== uidVal) return;
 
-    const userProf = profRes.success ? profRes.profile : null;
-    if (userProf) setProfile(userProf);
+    if (profRes.success) setProfile(profRes.profile || null);
 
+    const userProf = profRes.success ? profRes.profile : null;
     if (cloudRes.success) {
       if (cloudRes.patients.length > 0) {
         const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
@@ -4929,10 +4981,12 @@ export default function App() {
         if (prevUid) {
           try { localStorage.removeItem(getUserStorageKey(prevUid)); } catch {}
           try { localStorage.removeItem(getClinicalNotePrefsKey(prevUid)); } catch {}
+          clearLocalProfessionalProfile(prevUid);
         }
         try { localStorage.removeItem(LEGACY_NOTE_PREFS_KEY); } catch {}
         setSession(null);
         setProfile(null);
+        setLocalProfProfile({ ...EMPTY_PROFESSIONAL_PROFILE });
         setRecoveryMode(false);
         setCloudHydrated(false);
         setIsAccountOpen(false);
@@ -5276,6 +5330,7 @@ export default function App() {
       }
     }
     const cloudRes = await fetchAllPatientsFromCloud(userId);
+    const userProf = profRes.success ? profRes.profile : null;
     if (cloudRes.success) {
       if (cloudRes.patients.length > 0) {
         const valid = cloudRes.patients.map(x => migrateLegacyPlan(merge(blankPatient(), x)));
@@ -5350,8 +5405,18 @@ export default function App() {
 
   const ctx = useMemo(() => ({ p, c, set, upd }), [p, c, set, upd]);
   const handleCloseNoteModal = useCallback(() => setIsNoteModalOpen(false), []);
-  const accountLabel = profile?.full_name
-    ? profile.full_name.split(' ').slice(0, 2).join(' ')
+  const handleCloseAccountModal = useCallback(() => setIsAccountOpen(false), []);
+  const handleProfileUpdated = useCallback((updatedProfile, targetUid) => {
+    if (!targetUid || activeUserIdRef.current !== targetUid) return;
+    setProfile(updatedProfile || null);
+  }, []);
+  const handleLocalProfileUpdated = useCallback((updatedLocal, targetUid) => {
+    if (targetUid && activeUserIdRef.current !== targetUid) return;
+    if (!targetUid && activeUserIdRef.current) return;
+    setLocalProfProfile(updatedLocal || { ...EMPTY_PROFESSIONAL_PROFILE });
+  }, []);
+  const accountLabel = resolvedProfProfile.full_name
+    ? resolvedProfProfile.full_name.split(' ').slice(0, 2).join(' ')
     : session?.user?.user_metadata?.full_name
       ? session.user.user_metadata.full_name.split(' ').slice(0, 2).join(' ')
       : session?.user?.email?.split('@')[0] || '';
@@ -5463,7 +5528,12 @@ export default function App() {
             {tab === 'req' && <TabReq />}
             {tab === 'pes' && <TabPES />}
             {tab === 'plan' && <TabPlan />}
-            {tab === 'reporte' && <TabReporte onOpenNoteModal={() => setIsNoteModalOpen(true)} />}
+            {tab === 'reporte' && (
+              <TabReporte
+                onOpenNoteModal={() => setIsNoteModalOpen(true)}
+                professionalProfile={resolvedProfProfile}
+              />
+            )}
             <p className="hint mt-8 no-print">Herramienta de apoyo para profesionales de la nutrición clínica. Los cálculos son orientativos y no reemplazan el juicio clínico.</p>
           </main>
         </div>
@@ -5480,9 +5550,7 @@ export default function App() {
         activePatientId={state.activeId}
         onSelectPatient={handleSelectPatient}
         onAddPatient={addP}
-        onExportJson={handleExportJson}
-        onImportJson={handleImportJson}
-        onOpenAccount={() => (isCloudActive ? setIsAccountOpen(true) : setLocalFallbackMode(false))}
+        onOpenSettings={() => setIsAccountOpen(true)}
         onSignOut={isCloudActive ? requestSignOut : null}
         isCloudActive={isCloudActive}
         saveStatus={saveStatus}
@@ -5493,16 +5561,22 @@ export default function App() {
 
       <AccountModal
         isOpen={isAccountOpen}
-        onClose={() => setIsAccountOpen(false)}
+        onClose={handleCloseAccountModal}
+        returnFocusRef={drawerTriggerRef}
         user={session?.user}
+        isCloudActive={isCloudActive}
         profile={profile}
-        onProfileUpdated={setProfile}
+        localProfile={localProfProfile}
+        onProfileUpdated={handleProfileUpdated}
+        onLocalProfileUpdated={handleLocalProfileUpdated}
         patientsCount={state.patients.length}
         saveStatus={saveStatus}
         lastSavedAt={lastSavedAt}
         onForceSync={handleForceSync}
         onExportJson={handleExportJson}
-        onSignOut={handleSignOut}
+        onImportJson={handleImportJson}
+        onSignOut={isCloudActive ? requestSignOut : null}
+        onConnectCloud={!isCloudActive && envConfigured ? () => { setIsAccountOpen(false); setLocalFallbackMode(false); } : null}
       />
 
       <MigrationModal
@@ -5522,11 +5596,12 @@ export default function App() {
         upd={upd}
         userId={session?.user?.id || null}
         defaultAuthorName={
-          profile?.full_name
+          resolvedProfProfile.full_name
           || session?.user?.user_metadata?.full_name
           || session?.user?.user_metadata?.name
           || ''
         }
+        professionalProfile={resolvedProfProfile}
       />
 
       {isSignOutConfirmOpen && (
